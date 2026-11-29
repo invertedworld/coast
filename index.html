@@ -3484,8 +3484,11 @@ function churchRoom(ch,cx,cz,rot,base,W,L,h,wz,seed){
   const n=12; for (let i=0;i<n;i++){ const t=Math.PI/2+Math.PI*(i+0.5)/n, rr=r+0.25, [x,z]=localToWorld(C,Math.sin(t)*rr,-hl+Math.cos(t)*rr);
     C.walls.push({x,z,hw:Math.PI*rr/n/2+0.08,hd:0.25,rot:rot+t,top:Infinity}); }
   { const [x,z]=localToWorld(C,0,-ra/2); C.area={x,z,hw:hw,hd:hl+ra/2,rot}; }
-  // what is cut away inside: the nave below its roof, and the apse below its dome, clear of the walls round them
-  C.clip=[[0,0,iw,hl-WTC,h-0.3,WTC],[0,-hl-0.05-r*0.33,r*0.68,r*0.33,s+r+0.05]]; C.top=h-0.3;
+  // what is cut away inside: the nave below its roof, and the apse below its dome, the latter as a box over the half
+  // circle cut to the circle, out to 2 cm short of the apse's outer face, so that no hillside behind the church shows
+  // in the apse beside the altar; the ground alone is cut a further 8 cm towards the nave, across the foot of the arch
+  const ro=ra-0.02, ad=(ro-0.05)/2;
+  C.clip=[[0,0,iw,hl-WTC,h-0.3,WTC],[0,-hl-0.05-ad,ro,ad,s+r+0.05,0.1,[0,-hl,ro]]]; C.top=h-0.3;
   (ch.rooms||(ch.rooms=[])).push(C);
   for (const sg of [1,-1]){ const [hx,hz]=localToWorld(C,-sg*CHURCH_DOOR.r,hl-WTC/2);
     const lf={x:cx,z:cz,rot,w:W,d:L,hx,hz,y:base+CF,fl:base+CF,s:sg,lw:CHURCH_DOOR.r,leaf:'church',owner:C,a:0,av:0,idle:9,col:hex('#5a3a28'),idx:-1};
@@ -7294,8 +7297,8 @@ function addRoomClip(sh,ground=false){
   const P=ground?'+uRoomP[i]':'';
   sh.fragmentShader=sh.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
       for (int i=0;i<${ROOM_MAX};i++){ if (i>=uRoomN) break; vec4 A=uRoomA[i], B=uRoomB[i]; vec2 d=vWP.xz-A.xy;
-        if (abs(d.x*A.z-d.y*A.w)<B.x${P} && abs(d.x*A.w+d.y*A.z)<B.y${P} && vWP.y>B.z && vWP.y<B.w) discard; }`)
-    .replace('#include <common>',`#include <common>\nuniform int uRoomN; uniform vec4 uRoomA[${ROOM_MAX}]; uniform vec4 uRoomB[${ROOM_MAX}]; uniform float uRoomP[${ROOM_MAX}];`);
+        if (abs(d.x*A.z-d.y*A.w)<B.x${P} && abs(d.x*A.w+d.y*A.z)<B.y${P} && vWP.y>B.z && vWP.y<B.w && (uRoomC[i].z<=0.0 || length(vWP.xz-uRoomC[i].xy)<uRoomC[i].z)) discard; }`)
+    .replace('#include <common>',`#include <common>\nuniform int uRoomN; uniform vec4 uRoomA[${ROOM_MAX}]; uniform vec4 uRoomB[${ROOM_MAX}]; uniform float uRoomP[${ROOM_MAX}]; uniform vec3 uRoomC[${ROOM_MAX}];`);
 }
 // the window panes of a room that is built are cut away, so that the room can be seen through them
 const winClip={uWinN:{value:0},uWinA:{value:Array.from({length:16},()=>new THREE.Vector4())},uWinB:{value:Array.from({length:16},()=>new THREE.Vector4())}};
@@ -7448,7 +7451,7 @@ const matTrain=new THREE.MeshLambertMaterial({vertexColors:true}); patchBuilding
 const roomU={value:new THREE.Color(1,1,1)};
 // the boxes of the rooms that are built, inside which the ground is not drawn: centre, cosine and sine of the
 // heading in A; half width, half depth and the heights between which the ground is cut away in B
-const ROOM_MAX=16, roomClip={uRoomN:{value:0},uRoomA:{value:Array.from({length:ROOM_MAX},()=>new THREE.Vector4())},uRoomB:{value:Array.from({length:ROOM_MAX},()=>new THREE.Vector4())},uRoomP:{value:new Float32Array(ROOM_MAX)}};
+const ROOM_MAX=16, roomClip={uRoomN:{value:0},uRoomA:{value:Array.from({length:ROOM_MAX},()=>new THREE.Vector4())},uRoomB:{value:Array.from({length:ROOM_MAX},()=>new THREE.Vector4())},uRoomP:{value:new Float32Array(ROOM_MAX)},uRoomC:{value:Array.from({length:ROOM_MAX},()=>new THREE.Vector3())}};
 // stained glass: irregular pieces of coloured glass between lead cames, a border of one colour round each light.
 // p is in metres across the light (x, from -0.3 to 0.3) and up from its sill (y); seed picks four of six colours
 const SG_GLSL=`
@@ -13612,11 +13615,14 @@ function roomsUpdate(dt){
   for (const D of want) if (!D.room && rooms.size<ROOM_MAX-1){ D.room=D.kind==='church'?buildChurch(D):D.kind==='gallery'?buildGallery(D):new THREE.Mesh(buildRoomGeo(D),makeRoomMaterial(false)); setRoomLights(D); D.room.position.set(D.x,0,D.z); D.room.updateMatrix(); D.room.matrixAutoUpdate=false;
     if (D.glassGB && D.glassGB.p.length){ const g=new THREE.Mesh(D.glassGB.geometry(D.x,D.z),glassMat); g.renderOrder=5; D.room.add(g); } D.glassGB=null;
     world.add(D.room); rooms.add(D); break; }
-  // each box is [u,v,half width,half depth,top,wall]: the ground is cut away a further 'wall' beyond it, 2 cm short
-  // of the outer face, so that no gap opens between the hillside and the wall
+  // each box is [u,v,half width,half depth,top,wall,circle]: the ground is cut away a further 'wall' beyond it, 2 cm
+  // short of the outer face, so that no gap opens between the hillside and the wall; a box with a circle [u,v,radius]
+  // is cut away only within that circle
   let n=0; for (const D of rooms) for (const b of (D.clip||[[0,(D.zb+D.zf)/2,D.iw,(D.zf-D.zb)/2,undefined,WT]])){ if (n>=ROOM_MAX) break; const [cx,cz]=localToWorld(D,b[0],b[1]);
     roomClip.uRoomA.value[n].set(cx-ORIGIN.x,cz-ORIGIN.z,Math.cos(D.rot),Math.sin(D.rot)); roomClip.uRoomB.value[n].set(b[2],b[3],D.fl-40,D.base+(b[4]??D.top+0.05));
-    roomClip.uRoomP.value[n]=Math.max(0,(b[5]||0)-0.02); n++; }
+    roomClip.uRoomP.value[n]=Math.max(0,(b[5]||0)-0.02);
+    if (b[6]){ const [ux,uz]=localToWorld(D,b[6][0],b[6][1]); roomClip.uRoomC.value[n].set(ux-ORIGIN.x,uz-ORIGIN.z,b[6][2]); } else roomClip.uRoomC.value[n].set(0,0,0);
+    n++; }
   roomClip.uRoomN.value=n;
   let m=0; for (const D of rooms){ if (m>=ROOM_MAX) continue; const [cx,cz]=[D.x,D.z];
     winClip.uWinA.value[m].set(cx-ORIGIN.x,cz-ORIGIN.z,Math.cos(D.rot),Math.sin(D.rot));
@@ -13987,16 +13993,21 @@ function buildChurch(C){
   for (let i=0;i<8;i++) u.uChW.value[i]=C.wz[i]||0; u.uChN.value=Math.min(8,C.wz.length); u.uChSeed.value=C.seed;
   return mesh;
 }
-// the highest surface the player could stand on at (x,z): terrain, steps, terraces, moles
+// the highest surface the player could stand on at (x,z): terrain, steps, terraces, moles. Inside a room the floor
+// replaces the ground, as in collide, so that the hillside hidden under a floor built over a dip, as under a gallery
+// on the edge of a square, does not refuse a step through the doorway as a climb up a steep face
 function standableAt(x,z){
-  let g=walkGround(x,z,player.y);
+  let g=walkGround(x,z,player.y), fl=null;
   for (const ch of nearbyChunks()){
-    for (const o of ch.obbs){ if (o.top===Infinity||o.top>player.y+STEP) continue;
+    for (const o of ch.obbs){
+      if (o.room && player.y>o.room.fl-1.2 && Math.abs(o.x-x)<o.hw+o.hd+1 && Math.abs(o.z-z)<o.hw+o.hd+1){ const A=o.room.area||o, [au,av]=obbLocal(A,x,z);
+        if (Math.abs(au)<=A.hw && Math.abs(av)<=A.hd) fl=o.room.fl; }
+      if (o.top===Infinity||o.top>player.y+STEP) continue;
       if (Math.abs(o.x-x)>o.hw+o.hd+0.5||Math.abs(o.z-z)>o.hw+o.hd+0.5) continue;
       const [lu,lv]=obbLocal(o,x,z); if (Math.abs(lu)<=o.hw&&Math.abs(lv)<=o.hd) g=Math.max(g,o.top); }
     for (const c of ch.circles){ if (c.top===Infinity||c.top>player.y+STEP) continue; if (Math.hypot(x-c.x,z-c.z)<=c.r) g=Math.max(g,c.top); }
   }
-  return g;
+  return fl===null?g:fl;
 }
 function currentCell(){
   const pcx=Math.floor(player.x/C), pcz=Math.floor(player.z/C);
