@@ -789,7 +789,7 @@ Sounds are routed to four buses: `world`, `train`, `ferry` and `player`. Each bu
 - **Ambience.**
   - Day, night and dawn beds, with cicadas by day and crickets at night. At night on an island, or deep inland (fading in from 250 m to 450 m in from the coast), a quieter night bed without the sea (`amb_night_quiet`) takes the place of the night by the coast; at sea the night by the coast is kept.
   - Wind in the open and in the trees.
-  - Water lapping at the nearest shore, surf on the nearest beach, and waves on the nearest rocks or mole. They fade out between 10 m and 40 m from the water, because from further off, muffled by the air, they would sound like wind.
+  - Water lapping at the nearest shore, surf on the nearest beach, and waves on the nearest rocks or mole. Surf is heard only where the water's edge is a beach, with the ground 8 m in from it below 2.2 m and outside a harbour, so that a harbour's quays have no breaking waves. They fade out between 10 m and 40 m from the water, because from further off, muffled by the air, they would sound like wind.
   - Gulls, and an owl at night.
 - **Places.**
   - The three nearest fountains.
@@ -816,7 +816,7 @@ The full list of 48 sound identifiers, with the category, type, channels, placem
 | `day.mp3` | `amb_day` |
 | `night.mp3` | `amb_night` |
 | `night_quiet.mp3` | `amb_night_quiet` |
-| `shore-waves.mp3` | `water_lap` |
+| `shore-waves.mp3` | `surf` |
 | `fountain.mp3` | `fountain` |
 | `church-bell.mp3` | `church_bell` |
 | `steps-pavement.mp3` | `step_pavement` |
