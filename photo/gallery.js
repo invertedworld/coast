@@ -15,8 +15,13 @@
 
    createGallery({ renderer, scene, camera, origin, onClose }) -> { add(canvas), open(), close(), get isOpen,
      photos, download(item), handleKey(e), backupBlob() -> Promise<Blob>, readBackup(file), restoreConfirmed() }
-   photos: [{ n, canvas, meta, time, works: [{ canvas, meta, time, style }] }], oldest first, at most 100 photos.
+   photos: [{ n, canvas, meta, time, show, works: [{ canvas, meta, time, style, show }] }], oldest first, at most 100
+   photos. show is true for a picture chosen for the exhibition in the village galleries, false for one set aside and
+   absent for one left to the gallery's own choice (pickPictures in artgallery.js); the rosette on each picture shows
+   whether it is hung and changes it.
 */
+
+import { pickPictures, GALLERY_SLOTS } from './artgallery.js';
 
 const KEEP = 100;
 const Q_KEY = 'coast.pictureSettings';
@@ -57,6 +62,7 @@ export const ICON = {
   woodcut: svg('<path d="M3.5 20.5l7-7"/><path d="M9 12l3 3 2.5-2.5L20.5 6.5 17.5 3.5 11.5 9.5z"/><path d="M14 20.5h6.5M16 17.5h4.5"/>'),
   stop: svg('<rect x="7" y="7" width="10" height="10" rx="1.2"/>'),
   copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>'),
+  rosette: svg('<circle cx="12" cy="9.5" r="5.5"/><circle cx="12" cy="9.5" r="2.4"/><path d="M8.6 13.8L7 20.5l2.8-1.4 1.4 2.4 0.8-6.4M15.4 13.8L17 20.5l-2.8-1.4-1.4 2.4"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   compass: svg('<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
   backup: svg('<path d="M4.5 8.5h15v11h-15zM3.5 4.5h17v4h-17zM10 12h4"/>'),
@@ -152,6 +158,14 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 @media (hover:hover){.gal .cw button.cp:hover{background:rgba(20,30,40,.92)}}
 .gal .cw button.cp.done{color:var(--verdigris,#7cc3ad)}
 .gal .cw button.cp.go{top:44px}
+.gal .cw button.ro{position:absolute;top:6px;left:6px;width:28px;height:28px;padding:0;display:grid;place-items:center;border-radius:50%;background:rgba(20,30,40,.72);color:var(--plaster,#f5e9d7);border:1px solid rgba(245,233,215,.25);opacity:0;transition:opacity .15s}
+.gal .cw button.ro svg{width:18px;height:18px}
+.gal .cw button.ro.on{opacity:1;background:#b8862e;color:#fff6e2;border-color:#f0cf86}
+.gal .cw button.ro.on svg circle:first-child{fill:rgba(255,236,190,.28)}
+.gal .cw button.ro:disabled{cursor:default;color:rgba(245,233,215,.4)}
+.gal .cw button.ro:focus-visible{opacity:1}
+@media (hover:hover){.gal .cw:hover button.ro{opacity:1} .gal .cw button.ro:not(.on):not(:disabled):hover{background:rgba(20,30,40,.92)}}
+@media (hover:none){.gal .cw button.ro{opacity:1}}
 .gal .card{align-self:flex-start;display:flex;flex-direction:column;align-items:stretch;gap:6px;height:auto;padding:4px;background:transparent;border:1.5px solid transparent;border-radius:4px;flex:none}
 @media (hover:hover){.gal .card:hover:not(.sel){background:rgba(245,233,215,.08)!important}}
 .gal .card img{display:block;align-self:flex-start;height:84px;width:auto;min-width:104px;max-width:180px;object-fit:cover;border-radius:2px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
@@ -290,6 +304,14 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'cp'; cp.title = 'Copy'; cp.setAttribute('aria-label', 'Copy'); cp.innerHTML = ICON.copy;
     cp.addEventListener('click', e => { e.stopPropagation(); copy(item, cp); });
     const wrap = document.createElement('div'); wrap.className = 'cw'; wrap.append(b, cp);
+    // the rosette at its corner: worn by the pictures hung in the village galleries, whether chosen or chosen
+    // for them; a click hangs the picture or takes it down
+    const on = hung.has(item), full = !on && photos.reduce((k, q) => k + (q.show === true) + q.works.filter(x => x.show === true).length, 0) >= GALLERY_SLOTS;
+    const ro = document.createElement('button'); ro.type = 'button'; ro.className = 'ro' + (on ? ' on' : ''); ro.innerHTML = ICON.rosette;
+    ro.title = on ? 'Take down from the exhibition' : full ? `The exhibition is full (${GALLERY_SLOTS} pictures)` : 'Hang in the exhibition';
+    ro.setAttribute('aria-label', ro.title); ro.setAttribute('aria-pressed', String(on)); ro.disabled = full;
+    ro.addEventListener('click', e => { e.stopPropagation(); item.show = !on; store.put(p); buildSheet(); changed(); });
+    wrap.append(ro);
     // and, beneath it, for a picture that records where and when it was taken (or an artwork made from one), the
     // compass returns there
     const sc = sceneOfItem(p, w);
@@ -335,8 +357,11 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => mark(true), () => mark(false)); }
     catch (e) { mark(false); }
   }
+  // the pictures the village galleries hang now
+  let hung = new Set();
   function buildSheet() {
     sheet.textContent = '';
+    hung = new Set(pickPictures(photos).map(x => x.item.w || x.item.p));
     if (!photos.length) { sheet.innerHTML = '<span class="none">No pictures</span>'; }
     for (let i = photos.length - 1; i >= 0; i--) {
       const p = photos[i], row = document.createElement('div'); row.className = 'set';
@@ -413,8 +438,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       try {
         if (!p.blob) p.blob = await png(p.canvas);
         for (const w of p.works) if (!w.blob) w.blob = await png(w.canvas);
-        const rec = { id: idOf(p), n: p.n, time: p.time, meta: clean(p.meta), png: p.blob,
-          works: p.works.map(w => ({ time: w.time, style: w.style, meta: clean(w.meta || {}), png: w.blob })) };
+        const rec = { id: idOf(p), n: p.n, time: p.time, meta: clean(p.meta), png: p.blob, show: p.show,
+          works: p.works.map(w => ({ time: w.time, style: w.style, meta: clean(w.meta || {}), png: w.blob, show: w.show })) };
         await tx('readwrite', s => s.put(rec));
       } catch (e) { console.warn('The picture could not be kept:', e); }
     }
@@ -427,8 +452,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
         for (const r of recs.slice(-KEEP)) {
           const c = await toCanvas(r.png); c.photo = r.meta;
           const works = [];
-          for (const w of r.works || []) { const wc = await toCanvas(w.png); wc.photo = w.meta; works.push({ canvas: wc, meta: w.meta, time: w.time, style: w.style, blob: w.png }); }
-          photos.push({ id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works, blob: r.png }); count = Math.max(count, r.n);
+          for (const w of r.works || []) { const wc = await toCanvas(w.png); wc.photo = w.meta; works.push({ canvas: wc, meta: w.meta, time: w.time, style: w.style, blob: w.png, show: w.show }); }
+          photos.push({ id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works, blob: r.png, show: r.show }); count = Math.max(count, r.n);
         }
         photos.sort((a, b) => a.time - b.time);
         if (!gal.hidden) build();
@@ -498,8 +523,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       files.push({ name: file, data: await pngOf(p), time: p.time });
       const works = [];
       for (let k = 0; k < p.works.length; k++) { const w = p.works[k], wf = `pictures/${id}-${k + 1}-${w.style}.png`;
-        files.push({ name: wf, data: await pngOf(w), time: w.time }); works.push({ time: w.time, style: w.style, meta: cleanMeta(w.meta), file: wf }); }
-      list.push({ id, n: p.n, time: p.time, meta: cleanMeta(p.meta), file, works });
+        files.push({ name: wf, data: await pngOf(w), time: w.time }); works.push({ time: w.time, style: w.style, meta: cleanMeta(w.meta), file: wf, show: w.show }); }
+      list.push({ id, n: p.n, time: p.time, meta: cleanMeta(p.meta), file, works, show: p.show });
     }
     const manifest = { format: BK_FORMAT, version: 1, made: Date.now(), photos: list };
     files.unshift({ name: 'gallery.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 1)), time: Date.now() });
@@ -555,13 +580,13 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   async function restoreConfirmed() {
     const plan = pendingRestore; pendingRestore = null; rask.hidden = true; if (!plan) return;
     const blobOf = name => new Blob([plan.files.get(name)], { type: 'image/png' });
-    const work = async w => { const blob = blobOf(w.file), c = await store.toCanvas(blob); c.photo = w.meta; return { canvas: c, meta: w.meta, time: w.time, style: w.style, blob }; };
+    const work = async w => { const blob = blobOf(w.file), c = await store.toCanvas(blob); c.photo = w.meta; return { canvas: c, meta: w.meta, time: w.time, style: w.style, blob, show: w.show }; };
     const touched = new Set(), added = new Set();
     let nW = 0;
     try {
       for (const { r, works } of plan.photos) {
         const blob = blobOf(r.file), c = await store.toCanvas(blob); c.photo = r.meta;
-        const p = { id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works: [], blob };
+        const p = { id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works: [], blob, show: r.show };
         for (const w of works) p.works.push(await work(w));
         photos.push(p); touched.add(p); added.add(p); count = Math.max(count, r.n || 0);
       }

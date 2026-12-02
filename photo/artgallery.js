@@ -15,9 +15,11 @@
                 of the walls, the doorway in the middle of the front wall
      pictures   each picture's mesh (for a ray from the pointer), with the item it shows
      walls      the walls as boxes in the building's frame, { x, z, hw, hd }, for whoever keeps a walker out of them
-   pickPictures(set, pictures): the pictures a gallery shows: the paintings, newest first, or the photographs where
-   there are no paintings; set is the gallery's list of photos ({ canvas, time, works: [{ canvas, time }] }). Each is
-   marked glow where it records the scene it was taken in, so that it can be gone to.
+   pickPictures(set): the pictures a gallery shows, at most GALLERY_SLOTS: those chosen for the exhibition (show true),
+   newest first, and after them, while slots remain, the paintings, newest first, or the photographs where there are no
+   paintings, leaving out any set aside (show false); set is the gallery's list of photos ({ canvas, time, show,
+   works: [{ canvas, time, show }] }). Each is marked glow where it records the scene it was taken in, so that it can
+   be gone to.
    pictureGlow(ow, oh): a faint warm glow round a frame ow by oh, on the wall behind it, for a picture marked glow.
 */
 import * as THREE from 'three';
@@ -27,14 +29,19 @@ export const GALLERY_SLOTS = 8;
 
 const LIME = 0xfbfaf7, LIME_IN = 0xfbfaf7, SKIRT = 0xfbfaf7, BLUE = 0x24578f, OAK = 0x8a6a45, STONE = 0xd9cdb6;
 
-// the paintings, newest first, or the photographs where there are none
+// the pictures hung: first those the player has chosen (show true), then, to fill the slots left, the paintings not
+// set aside (show false), newest first, or the photographs where there are no paintings at all
 const hasScene = (p, w) => !!((w && w.meta && w.meta.scene) || (p.meta && p.meta.scene));
 export function pickPictures(photos) {
-  const works = [];
-  for (const p of photos) for (const w of p.works || []) works.push({ image: w.canvas, painting: true, time: w.time || p.time, glow: hasScene(p, w), item: { p, w } });
-  if (works.length) return works.sort((a, b) => b.time - a.time).slice(0, GALLERY_SLOTS);
-  return photos.map(p => ({ image: p.canvas, painting: false, time: p.time, glow: hasScene(p, null), item: { p, w: null } }))
-    .sort((a, b) => b.time - a.time).slice(0, GALLERY_SLOTS);
+  const all = [];
+  for (const p of photos) {
+    all.push({ image: p.canvas, painting: false, time: p.time, glow: hasScene(p, null), show: p.show, item: { p, w: null } });
+    for (const w of p.works || []) all.push({ image: w.canvas, painting: true, time: w.time || p.time, glow: hasScene(p, w), show: w.show, item: { p, w } });
+  }
+  all.sort((a, b) => b.time - a.time);
+  const anyPainting = all.some(x => x.painting);
+  const chosen = all.filter(x => x.show === true), auto = all.filter(x => x.show == null && x.painting === anyPainting);
+  return [...chosen, ...auto].slice(0, GALLERY_SLOTS);
 }
 
 // the glow round a frame ow by oh: a plane GLOW wider on every side, lying just off the wall behind the frame, whose

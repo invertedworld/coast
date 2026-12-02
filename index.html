@@ -3116,6 +3116,39 @@ function citHeights(c){
     for (let q=-CIT_GD/2;q<=CIT_GD/2;q+=CIT_GD/4){ const [x,z]=localToWorld(g.ob,0,q); yR=Math.max(yR,H(x,z)); }
     for (const q of obbSamples(g.ob)) lo=Math.min(lo,H(q[0],q[1]));
     g.yR=yR; g.bot=lo-1.5; g.top=Math.max(yR+3.6+g.r+3.4,wallTop(g.x,g.z)+4.5); }
+  c.founts=citFountains(c);
+}
+// fountains against the outside of the wall beside its gates, where the street leaves the town: beside some of the
+// gates (from the citadel's own hash), a washing trough, a niche or a spout, on a straight run of the wall 3 m or more
+// from the gate's passage on either side, where the ground along it and before it is level; a washing trough that
+// does not fit is tried without its overflow channel, and then as a spout
+function citFountains(c){
+  const out=[], H=heightAtExact, pts=c.pts, N=c.N, cu=[0];
+  for (let k=0;k<N;k++){ const A=pts[k], B=pts[(k+1)%N]; cu.push(cu[k]+Math.hypot(B.x-A.x,B.z-A.z)); }
+  const Lr=cu[N];
+  const at=u=>{ u=((u%Lr)+Lr)%Lr; let k=0; while (k<N-1 && cu[k+1]<u) k++; const A=pts[k], B=pts[(k+1)%N], t=(u-cu[k])/((cu[k+1]-cu[k])||1);
+    const nx=lerp(A.nx,B.nx,t), nz=lerp(A.nz,B.nz,t), l=Math.hypot(nx,nz)||1; return {x:lerp(A.x,B.x,t),z:lerp(A.z,B.z,t),nx:nx/l,nz:nz/l}; };
+  c.gates.forEach((g,gi)=>{
+    if (hash(c.P.cx*7+gi,c.P.cz,1221)>=0.6) return;
+    // the gate's place along the wall
+    let ug=0, bd=1e9; for (let k=0;k<N;k++){ const A=pts[k], B=pts[(k+1)%N], dx=B.x-A.x, dz=B.z-A.z, l2=dx*dx+dz*dz||1, t=clamp(((g.x-A.x)*dx+(g.z-A.z)*dz)/l2,0,1);
+      const d=Math.hypot(A.x+dx*t-g.x,A.z+dz*t-g.z); if (d<bd){ bd=d; ug=cu[k]+t*Math.sqrt(l2); } }
+    const q=hash(c.P.cx*7+gi,c.P.cz,1222), first=hash(c.P.cx*7+gi,c.P.cz,1223)<0.5?1:-1;
+    const kinds=q<0.45?[['wash',true],['wash',false],['spout',false]]:q<0.75?[['niche',false],['spout',false]]:[['spout',false]];
+    for (const [kind,channel] of kinds) for (const s of [first,-first]) for (const extra of [0,2,4,6]){
+      const [x0,x1,,z1]=WF_EXT[channel?'washc':kind], span=x1-x0, um=ug+s*(CIT_GD/2+3+extra+span/2);
+      const m=at(um); let ok=true;
+      for (let i=0;i<=4 && ok;i++){ const p=at(um+(i/4-0.5)*span); if (p.nx*m.nx+p.nz*m.nz<0.9995 || c.gates.some(G=>obbIn({...G.ob,hw:G.ob.hw+1,hd:G.ob.hd+1},p.x,p.z))) ok=false; }
+      if (!ok) continue;
+      const off=CIT_TH/2+0.005, rot=Math.atan2(m.nx,m.nz), cr=Math.cos(rot), sr=Math.sin(rot), lx=-(x0+x1)/2;
+      const fx=m.x+m.nx*off+cr*lx, fz=m.z+m.nz*off-sr*lx, P_=(a,v)=>[fx+cr*a+sr*v, fz-sr*a+cr*v];
+      const base=H(...P_(0,0.4)), nu=Math.ceil(span/0.5);
+      for (let i=0;i<=nu && ok;i++) for (const v of [0.15,z1/2,z1,z1+0.6]){ const [x,z]=P_(x0+span*i/nu,v), gh=H(x,z);
+        if (Math.abs(gh-base)>0.12 || gh<0.5 || (v<=z1 && roadDist(x,z)<-0.3) || streetTread(x,z)!==null){ ok=false; break; } }
+      if (!ok) continue;
+      out.push({x:fx,y:base,z:fz,rot,kind,channel,cx:fx+cr*(x0+x1)/2,cz:fz-sr*(x0+x1)/2}); return; }
+  });
+  return out;
 }
 // a box whose top edge runs from (ax,ay,az) to (bx,by,bz), hgt deep and th thick, square to its length
 function shearBox(gb,ax,az,ay,bx,bz,by,hgt,th,col,surf){
@@ -3191,6 +3224,8 @@ function buildCitadel(gb,ch,cx,cz){
         ironRail(gb,ch,lerp(ax,bx,t0)+nx*ri,lerp(az,bz,t0)+nz*ri,lerp(aw,bw,t0),lerp(ax,bx,t1)+nx*ri,lerp(az,bz,t1)+nz*ri,lerp(aw,bw,t1),true);
         if (i+1<n && gapAt(i+1)) ironPost(gb,lerp(ax,bx,t1)+nx*ri,lerp(az,bz,t1)+nz*ri,lerp(aw,bw,t1)); } }
   }
+  // the fountains against the outside of the wall, beside its gates
+  for (const f of c.founts) if (own(f.cx,f.cz)){ const F=wfFrame(f.x,f.y,f.z,f.rot); F.channel=f.channel; addWallFountain(gb,ch,F,f.kind); wfObb(ch,F,f.kind); }
   // the stairs up to the walk, solid masonry from the ground
   for (const S of c.stairs) for (const st of S){ if (!own(st.x,st.z)) continue;
     const g=Math.min(heightAt(st.x,st.z),baseH(st.x,st.z))-0.4;
@@ -3236,6 +3271,7 @@ const FEATURE_INFO={
   clock:['Piazza dell’Orologio','Flagstone square with a civic clock tower.'],
   well:['Piazza del Pozzo','Square with a public well over the cistern.'],
   fountain:['Piazza della Fontana','Flagstone square with a tiered stone fountain.'],
+  pillar:['Piazza della Fonte','Square with a stone pillar fountain pouring into a long trough.'],
   cross:['Piazza della Croce','Market square with a stepped market cross.'],
   tree:['Piazza dell’Olmo','Square shaded by a single great elm.'],
 };
@@ -4699,6 +4735,8 @@ function addHouse(gb,ch,R,o){
   // the climber draws on its own random sequence so that it leaves the layout of the town unchanged
   if (!o.tower && !o.noDoor){ const RB=rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4401)*4294967296));
     if (RB()<0.3){ climber=true; addBougainvillea(gb,H,RB,w,fz,Math.min(h-0.4,floors>1?4.4:h-0.3)); } }
+  // now and then a fountain against the front, beside the door, on its own random sequence
+  if (!o.tower && doorX!==null && !climber && o.kind!=='station') addHouseFountain(gb,ch,o,w,d,base,doorX,h);
   // hanging baskets, pots and valerian at the front door, on their own random sequence
   if (!o.tower && doorX!==null) addDoorPlants(gb,ch,H,rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4461)*4294967296)),o,w,fz,doorX,h,lampX,climber);
   for (let f=1; f<floors; f++){
@@ -4767,7 +4805,8 @@ function addArch(gb,ch,R,a,build=true){
 // 6 a round stream or jet; 5 the spray of a jet falling back; for these u runs round the flow and f along it, in
 // metres, and w is the fraction of the fall, the water breaking into drops as it nears the bottom. 1 and 2 are pools,
 // with u,f the offset from the pool's centre and w the radius at which the water lands: all round (1), or at four
-// spouts (2). 3 is the splash where water lands (f its height fraction), and 4 the wet stone below a rim.
+// spouts (2). 3 is the splash where water lands (f its height fraction), and 4 the wet stone below a rim. 7 is the
+// still water of a trough, with u,f the offset from the middle of the landings and w=n*100+s: n spouts s apart along u.
 function fwBuf(ch){ return ch.fw||(ch.fw={p:[],a:[],i:[]}); }
 function fwGrid(ch,M,N,fn,kind){   // M steps along the flow, N round it; fn(t,uFrac) gives [x,y,z,u,f,w]
   const W=fwBuf(ch), base=W.p.length/3;
@@ -4846,6 +4885,163 @@ function addFountain(gb,ch,R,px,pz,big){
     ch.circles.push({x:px,z:pz,r:1.5,top:Infinity});
   }
 }
+/* ---------- wall fountains and troughs (developed in testbench/fountains.html) ----------
+   Each is built in its own frame F (wfFrame): x across the face, y up from the ground at F.y, z out from the face of
+   the wall it stands against (the wall's face at z=0). The stone is the walls' (C_.stone), plain (no surface pattern), with trim for the mouldings;
+   the spouts are bronze or iron. The water is the fountains' own (fwStream, fwSplash, fwCurtain, fwPool), with two
+   more pieces: the still water of a trough (fwTrough, kind 7) and a sheet spilling over a straight lip (fwSheet,
+   kind 0). Kinds: spout (a pipe from a tablet into a trough), niche (an arched niche with a mask pouring into a shell
+   basin, which spills into a trough), wash (a washing trough with three pipes) and pillar (a pillar standing free with
+   two spouts into a trough before it). Each gives the sound it is heard by (ch.snd): the fountain's for the niche,
+   whose basin spills all round, the spouts' for the rest. */
+const FW_BRONZE=hex('#8a6a3a'), FW_IRON=hex('#3b4642'), FW_POOL=hex('#5b7f8e');
+function wfFrame(x,y,z,rot){ const c=Math.cos(rot), s=Math.sin(rot);
+  return {x,y,z,rot,M:mat(x,0,z,1,1,1,rot),P:(lx,ly,lz)=>[x+lx*c+lz*s,y+ly,z-lx*s+lz*c]}; }
+// a piece in the frame: its position, size and turn as mat's
+function wfAdd(gb,F,t,lx,ly,lz,sx,sy,sz,col,surf=0,ry=0,rx=0,rz=0){ gb.add(t,mm(F.M,mat(lx,F.y+ly-gb.oy,lz,sx,sy,sz,ry,rx,rz)),col,null,surf); }
+// a round pipe w across from local a to local b, with a ball at b that rounds the bend into the next length
+function wfSeg(gb,F,a,b,w,col){ const p=F.P(...a), q=F.P(...b); p[1]-=gb.oy; q[1]-=gb.oy;
+  const dx=q[0]-p[0], dy=q[1]-p[1], dz=q[2]-p[2], len=Math.hypot(dx,dy,dz);
+  gb.add(T.cylC, mm(mat((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,1,1,1,Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz))),mat(0,0,0,w,len,w,0,Math.PI/2)), col, null);
+  gb.add(T.sphLo, mat(q[0],q[1],q[2],w,w,w), col, null); }
+// a trough of stone, open at the top: from (x0,z0) to (x1,z1), h high, its sides t thick, its floor at a third of its
+// height, with a dark body of water standing to wy; returns the inside, for its water
+function wfTrough(gb,F,x0,x1,z0,z1,h,t,wy,col){
+  const cx=(x0+x1)/2, cz=(z0+z1)/2, W=x1-x0, D=z1-z0;
+  wfAdd(gb,F,T.box,cx,0,cz,W,h*0.34,D,col);
+  wfAdd(gb,F,T.box,cx,0,z0+t/2,W,h,t,col); wfAdd(gb,F,T.box,cx,0,z1-t/2,W,h,t,col);
+  wfAdd(gb,F,T.box,x0+t/2,0,cz,t,h,D-2*t,col); wfAdd(gb,F,T.box,x1-t/2,0,cz,t,h,D-2*t,col);
+  // a rounded edge along the top of the front, the stone worn smooth where buckets and arms have rested on it
+  wfAdd(gb,F,T.cylC,cx,h-0.005,z1-t/2,t*1.15,W+0.01,t*0.7,col,0,0,0,Math.PI/2);
+  wfAdd(gb,F,T.box,cx,h*0.34,cz,W-2*t+0.01,wy-h*0.34-0.012,D-2*t+0.01,FW_POOL);
+  return {x0:x0+t,x1:x1-t,z0:z0+t,z1:z1-t}; }
+// the still water of a trough's inside b at height wy, with its ripples spreading from n spouts s apart along x,
+// centred on lc, landing at z lz (kind 7: u and f the offset from the middle of the landings, w=n*100+s)
+function fwTrough(ch,F,b,wy,lc,lz,n,s){
+  fwGrid(ch,fwLod(6,3,2),fwLod(24,12,6),(t,q)=>{ const lx=lerp(b.x0,b.x1,q), z=lerp(b.z0,b.z1,t), p=F.P(lx,wy,z);
+    return [p[0],p[1],p[2],lx-lc,z-lz,n*100+s]; },7); }
+// a stream from the spout at local a to local b
+function fwStreamL(ch,F,a,b){ fwStream(ch,...F.P(...a),...F.P(...b)); }
+function fwSplashL(ch,F,lx,ly,lz,N=10){ const p=F.P(lx,ly,lz); fwSplash(ch,p[0],p[2],0,p[1],N); }
+// a sheet spilling over a straight lip from local (ax,az) to (bx,bz) at height y0, out along (ox,oz), reaching dr
+// beyond the lip by the time it meets y1
+function fwSheet(ch,F,ax,az,bx,bz,ox,oz,y0,y1,dr){ const h=y0-y1, L=Math.hypot(bx-ax,bz-az);
+  fwGrid(ch,fwLod(12,6,3),fwLod(Math.max(4,Math.round(L*40)),4,2),(s,q)=>{ const o=0.012*Math.min(1,s*8)+dr*s, p=F.P(lerp(ax,bx,q)+ox*o,y0+0.012-h*s*s,lerp(az,bz,q)+oz*o);
+    return [p[0],p[1],p[2],q*L,h*s*s,s]; },0); }
+// a moulded stone tablet on the wall, w wide, from y0 to y1, with a cornice and a sill
+function wfTablet(gb,F,w,y0,y1){
+  wfAdd(gb,F,T.box,0,y0,0.06,w,y1-y0,0.12,C_.stone);
+  wfAdd(gb,F,T.box,0,y0-0.08,0.09,w+0.14,0.08,0.18,C_.trim);
+  wfAdd(gb,F,T.box,0,y1,0.09,w+0.2,0.1,0.2,C_.trim); wfAdd(gb,F,T.box,0,y1+0.1,0.08,w+0.08,0.06,0.16,C_.trim); }
+
+const WF_KINDS=['spout','niche','wash','pillar'];
+// the extent of each kind in its frame (x0..x1 across the face, z0..z1 out from it), for the space it takes
+const WF_EXT={spout:[-0.85,0.85,0,0.74], niche:[-1.0,1.0,0,0.92], wash:[-2.8,2.5,0,1.02], washc:[-5.0,2.5,0,1.02], pillar:[-1.3,1.3,-0.35,1.0]};
+function wfSnd(ch,F,lx,ly,id){ const p=F.P(lx,ly,0.4); (ch.snd||(ch.snd=[])).push({id,x:p[0],y:p[1],z:p[2]}); }
+// the space a fountain takes, as a box that bars the way (its basin or niche stands higher than a step)
+function wfObb(ch,F,kind){ const [x0,x1,z0,z1]=WF_EXT[kind==='wash'&&F.channel?'washc':kind], cx=(x0+x1)/2, cz=(z0+z1)/2, c=Math.cos(F.rot), s=Math.sin(F.rot);
+  ch.obbs.push({x:F.x+cx*c+cz*s,z:F.z-cx*s+cz*c,hw:(x1-x0)/2,hd:(z1-z0)/2,rot:F.rot,top:Infinity}); }
+function addWallFountain(gb,ch,F,kind){
+  const stone=C_.stone, trim=C_.trim;
+  if (kind==='spout'){
+    // a bronze pipe in a round boss on a moulded tablet, pouring into a stone trough against the wall
+    wfTablet(gb,F,1.1,0.85,2.4);
+    wfAdd(gb,F,T.cyl,0,1.55,0.12,0.38,0.07,0.38,trim,0,0,Math.PI/2);
+    wfAdd(gb,F,T.cyl,0,1.55,0.19,0.24,0.03,0.24,stone,0,0,Math.PI/2);
+    wfSeg(gb,F,[0,1.55,0.2],[0,1.53,0.36],0.045,FW_BRONZE); wfSeg(gb,F,[0,1.53,0.36],[0,1.49,0.4],0.045,FW_BRONZE);
+    const b=wfTrough(gb,F,-0.85,0.85,0.02,0.74,0.62,0.08,0.565,stone);
+    fwStreamL(ch,F,[0,1.475,0.405],[0,0.565,0.52]); fwSplashL(ch,F,0,0.565,0.52);
+    fwTrough(ch,F,b,0.567,0,0.52,1,1);
+    wfSnd(ch,F,0,0.5,'spout');
+  } else if (kind==='niche'){
+    // an arched niche framed in stone, a stone mask with a tongue pouring into a shell basin on a pedestal, the basin
+    // spilling all round its lip into a long trough below
+    const r=0.72, yA=2.0;
+    for (const s of [-1,1]){ wfAdd(gb,F,T.box,s*r,0,0.08,0.22,yA,0.16,stone); wfAdd(gb,F,T.box,s*r,yA-0.12,0.1,0.28,0.1,0.2,trim); }
+    for (let i=0;i<=8;i++){ const a=i/8*Math.PI, key=i===4;
+      wfAdd(gb,F,T.boxC,Math.cos(a)*r,yA+Math.sin(a)*r+(key?0.03:0),0.08,key?0.24:0.3,key?0.3:0.22,key?0.2:0.16,key?trim:stone,0,0,0,a+Math.PI/2); }
+    wfAdd(gb,F,T.box,0,0,0.015,2*r-0.2,yA,0.03,C_.stoneDark);
+    wfAdd(gb,F,T.cylC,0,yA,0.015,2*r-0.2,0.03,2*r-0.2,C_.stoneDark,0,0,Math.PI/2);
+    wfAdd(gb,F,T.box,0,yA+r+0.18,0.1,2*r+0.5,0.14,0.22,trim);
+    wfAdd(gb,F,T.sphLo,0,1.62,0.04,0.3,0.34,0.16,stone);
+    wfAdd(gb,F,T.box,0,1.66,0.2,0.09,0.025,0.16,stone);
+    // the basin: a bowl half set into the wall on a short pedestal standing in the trough
+    const bw=1.2, by=0.95, bh=0.36, lip=by+bh, wy=by+bh*0.94;
+    wfAdd(gb,F,T.cyl,0,0.3,0.02,0.3,by-0.28,0.3,stone);
+    gb.add(fwBowl(),mm(F.M,mat(0,F.y+by-gb.oy,0.02,bw,bh,bw)),stone,null);
+    { const p=F.P(0,0,0.02); fwPool(ch,p[0],p[2],0.446*bw,F.y+wy,0.32); }
+    { const p=F.P(0,0,0.02), land=F.P(0,wy,0.34);
+      fwStream(ch,...F.P(0,1.655,0.28),...land); fwSplash(ch,land[0],land[2],0,land[1],10);
+      fwCurtain(ch,p[0],p[2],bw/2,F.y+lip,0.11,F.y+0.452,40); fwWet(ch,p[0],p[2],bw/2,F.y+lip,0.28*bw,F.y+by,0.18);
+      fwSplash(ch,p[0],p[2],bw/2+0.12,F.y+0.452,40); }
+    const b=wfTrough(gb,F,-1.0,1.0,0.0,0.92,0.5,0.08,0.45,stone);
+    // the trough's water, its rings spreading from the circle where the sheet lands (kind 1, about the basin's middle)
+    fwGrid(ch,fwLod(6,3,2),fwLod(24,12,6),(t,q)=>{ const lx=lerp(b.x0,b.x1,q), z=lerp(b.z0,b.z1,t), p=F.P(lx,0.452,z); return [p[0],p[1],p[2],lx,z-0.02,bw/2+0.12]; },1);
+    wfSnd(ch,F,0,1.0,'fountain');
+  } else if (kind==='wash'){
+    // a public washing trough: three iron pipes from the wall pouring into a long stone trough, a sloping scrubbing
+    // ledge along its front, and the overflow at one end running off down a channel in the paving where there is room
+    // for it (F.channel), or else falling to the paving
+    const xs=[-1.6,0,1.6];
+    for (const x of xs){ wfAdd(gb,F,T.box,x,0.82,0.02,0.3,0.3,0.04,trim);
+      wfSeg(gb,F,[x,0.97,0.03],[x,0.97,0.26],0.045,FW_IRON); wfSeg(gb,F,[x,0.97,0.26],[x,0.92,0.3],0.045,FW_IRON);
+      fwStreamL(ch,F,[x,0.9,0.305],[x,0.535,0.42]); fwSplashL(ch,F,x,0.535,0.42); }
+    const b=wfTrough(gb,F,-2.5,2.5,0.02,1.02,0.58,0.09,0.535,stone);
+    fwTrough(ch,F,b,0.537,0,0.42,3,1.6);
+    wfAdd(gb,F,T.box,0,0.5,0.96,5.0,0.07,0.36,stone,0,0,-0.38);
+    // the overflow: a notch at the left end, a sheet into the channel, the channel running out along the wall
+    wfAdd(gb,F,T.box,-2.55,0.5,0.5,0.12,0.035,0.16,stone);
+    if (F.channel){ fwSheet(ch,F,-2.61,0.44,-2.61,0.56,-1,0,0.535,0.075,0.05);
+      const g=wfTrough(gb,F,-5.0,-2.5,0.3,0.7,0.1,0.07,0.075,stone);
+      fwTrough(ch,F,g,0.077,-2.7,0.5,1,1); }
+    else { fwSheet(ch,F,-2.61,0.44,-2.61,0.56,-1,0,0.535,0.01,0.08); fwSplashL(ch,F,-2.69,0.01,0.5,8); }
+    wfSnd(ch,F,0,0.6,'spout');
+  } else if (kind==='pillar'){
+    // a square pillar standing free, with a moulded cap and a ball, two bronze spouts in its face pouring into a
+    // long trough before it
+    wfAdd(gb,F,T.box,0,0,0,1.0,0.22,0.7,stone); wfAdd(gb,F,T.box,0,0.22,0,0.86,1.58,0.56,stone);
+    wfAdd(gb,F,T.box,0,1.8,0,1.0,0.1,0.7,trim); wfAdd(gb,F,T.box,0,1.9,0,0.9,0.12,0.6,stone);
+    wfAdd(gb,F,T.pyr,0,2.02,0,0.74,0.24,0.5,stone); wfAdd(gb,F,T.sphLo,0,2.24,0,0.2,0.2,0.2,stone);
+    for (const x of [-0.22,0.22]){ wfAdd(gb,F,T.cyl,x,1.28,0.28,0.15,0.03,0.15,trim,0,0,Math.PI/2);
+      wfSeg(gb,F,[x,1.28,0.29],[x,1.27,0.43],0.04,FW_BRONZE); wfSeg(gb,F,[x,1.27,0.43],[x,1.23,0.47],0.04,FW_BRONZE);
+      fwStreamL(ch,F,[x,1.215,0.475],[x,0.545,0.62]); fwSplashL(ch,F,x,0.545,0.62); }
+    const b=wfTrough(gb,F,-1.3,1.3,0.28,1.0,0.6,0.08,0.545,stone);
+    fwTrough(ch,F,b,0.547,0,0.62,2,0.44);
+    wfSnd(ch,F,0,1.0,'spout');
+  }
+}
+
+// a fountain against the front of a house, beside its door (WF_P of the houses that can take one), drawn on its own
+// random sequence so that the rest of the town is unchanged: a spout, or a niche where the house is tall enough, on
+// whichever side of the door there is room. It stands at the house's own floor level, so the ground along it and
+// before it must lie at that level; it keeps out of the street, its alleys and steps, and of whatever stands there
+// already, and keeps the houses built after it clear of it. (The washing trough is too long for the front of a house,
+// and stands against the long walls of a citadel and a station.)
+const WF_P=0.08;
+function addHouseFountain(gb,ch,o,w,d,base,dx,h){
+  const RW=rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4471)*4294967296));
+  if (RW()>=WF_P) return;
+  const kind=RW()<0.65||h<3.6?'spout':'niche', first=RW()<0.5?1:-1, [x0,x1,,z1]=WF_EXT[kind];
+  const c=Math.cos(o.rot), sn=Math.sin(o.rot), fz=d/2+0.005, F=wfFrame(o.x+sn*fz,base,o.z+c*fz,o.rot);
+  for (const s of [first,-first]){
+    // the run of the front beside the door that the fountain may take, and its end nearest the door
+    const t0=s>0?dx+1.75:-w/2+0.1, t1=s>0?w/2-0.1:dx-1.75;
+    if (x1-x0>t1-t0) continue;
+    const lx=s>0?t0-x0:t1-x1;
+    let ok=true; const nu=Math.ceil((x1-x0)/0.5);
+    for (let i=0;i<=nu && ok;i++) for (const v of [0.15,z1/2,z1,z1+0.6]){
+      const [x,,z]=F.P(lx+x0+(x1-x0)*i/nu,0,v), g=heightAt(x,z), inside=v<=z1;
+      if (Math.abs(g-base)>0.12 || g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
+        || ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z)) || ch.circles.some(e=>Math.hypot(x-e.x,z-e.z)<e.r)
+        || (inside && ch.place.some(b=>obbIn(b,x,z)))
+        || (inside && alleyInfo(Math.floor(x/C),Math.floor(z/C)).some(A=>(A.dir==='h'?Math.abs(z-A.f(x)):Math.abs(x-A.f(z)))<A.hw+0.1))){ ok=false; break; } }
+    if (!ok) continue;
+    const [fx,,fzz]=F.P(lx,0,0), G=wfFrame(fx,base,fzz,o.rot);
+    addWallFountain(gb,ch,G,kind); wfObb(ch,G,kind);
+    const [px,,pz]=G.P((x0+x1)/2,0,z1/2);
+    ch.place.push({x:px,z:pz,hw:(x1-x0)/2+0.3,hd:z1/2+0.5,rot:o.rot});
+    return; }
+}
 const fountMat=new THREE.ShaderMaterial({
   uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{value:0},uBright:{value:1},uNight:{value:0},uSun:{value:new THREE.Vector3(0,1,0)}}]),
   vertexShader:`#include <fog_pars_vertex>
@@ -4865,7 +5061,7 @@ const fountMat=new THREE.ShaderMaterial({
       float T=mod(uTime,900.0), k=vA.z; vec3 col; float a;
       vec3 V=normalize(cameraPosition-vW), lamp=vec3(1.0,0.72,0.42)*uNight;
       float B=uBright*(1.0-0.65*uNight);   // water by night is darker than the lit stone round it
-      if (k<0.5 || k>4.5){
+      if (k<0.5 || (k>4.5 && k<6.5)){
         // falling water: fine streaks running down at the speed of the fall, in separate streams round a rim, breaking
         // into drops towards the bottom
         float u=vA.x, f=vA.y, t=vA.w, fl=f-T*3.4;
@@ -4882,11 +5078,13 @@ const fountMat=new THREE.ShaderMaterial({
         col=mix(vec3(0.62,0.73,0.79),vec3(0.98,0.99,1.0),hi);
         float gl=smoothstep(0.78,0.95,s2*0.5+s1*0.5)*body;
         col=col*B+lamp*gl*0.12;
-      } else if (k<2.5){
+      } else if (k<2.5 || k>6.5){
         // a pool: ripples spreading from where the water lands, a little chop, reflections of the sky and the sun or
         // the lamps, and foam where the water falls
         vec2 p=vA.xy; float ri=vA.w, r=max(length(p),1e-3); vec2 dir; float d;
-        if (k<1.5){ d=abs(r-ri); dir=p/r*sign(r-ri); }
+        if (k>6.5){ float n=floor(ri/100.0+0.001), s=ri-n*100.0, i=clamp(floor(p.x/s+(n-1.0)*0.5+0.5),0.0,n-1.0); vec2 c=vec2((i-(n-1.0)*0.5)*s,0.0);
+          d=length(p-c); dir=(p-c)/max(d,1e-3); }
+        else if (k<1.5){ d=abs(r-ri); dir=p/r*sign(r-ri); }
         else { float an=0.4+floor((atan(p.y,p.x)-0.4)/1.5708+0.5)*1.5708; vec2 c=ri*vec2(cos(an),sin(an)); d=length(p-c); dir=(p-c)/max(d,1e-3); }
         float ph=d*34.0-T*6.5, amp=exp(-d*3.6)*0.16*(1.0-smoothstep(0.8,2.5,fwidth(ph)))*(0.6+0.8*vnA(vec2(atan(p.y,p.x)*3.0,d*2.0-T*0.4)));
         vec2 g=dir*cos(ph)*amp;
@@ -5164,6 +5362,8 @@ function buildBridge(gb,ch,R,X){
     gb.add(T.boxC, mm(H,mat(fx,yl,zl,0.14,0.85,Math.min(1.1,seg),0,Math.atan2(dz,dy))), k===Math.floor(nv/2)?C_.trim:vsTone(C_.stone,k), null); }
   ch.obbs.push({x:xc,z:zc,hw:W/2+0.2,hd:F,rot,top:deck,bot:deck-0.9});
 }
+// the side of the door (-1 or 1) on which a station's fountain stands
+const stSpout=(S,sd)=>hash(Math.round(S.x),sd,7311)<0.5?-1:1;
 function buildStation(gb,ch,R,S){
   const sd=S.side, stone=shade(C_.stone,R,0.03), canopyC=hex('#6f7f74'), posts=hex('#3b3f3c');
   const at=(x,off)=>{ const z=railZ(x), s=(railZ(x+1)-railZ(x-1))/2, l=Math.hypot(1,s); return [x-(s/l)*off, z+(1/l)*off, Math.atan2(1,s)]; };
@@ -5225,9 +5425,18 @@ function buildStation(gb,ch,R,S){
           ironRail(gb,ch,rx,rz,t0,sx2,sz2,t1,true); if (p1<xb-0.01) ironPost(gb,sx2,sz2,t1); } } } }
   // canopy on iron posts over the middle of the platform
   for (let x=S.x-14; x<=S.x+14; x+=4){ const [px,pz]=at(x,sd*4.1), ry=railY(x); gb.add(T.cyl8, mat(px,platTop(x),pz,0.16,3.3,0.16), posts, null); ch.circles.push({x:px,z:pz,r:0.15,top:Infinity}); }
-  for (let x=S.x-15; x<S.x+15; x+=2){ const [px,pz,rot]=at(x+1,sd*3.6), ry=railY(x+1);
-    gb.add(T.boxC, mat(px,ry+4.35,pz,3.4,0.12,2.06,rot,0,sd*0.12), canopyC, null);
-    gb.add(T.boxC, mat(...at(x+1,sd*1.95).slice(0,1),ry+4.15,at(x+1,sd*1.95)[1],0.08,0.35,2.06,rot), C_.trim, null); }
+  // the roof and the board along its edge over the track are laid in lengths of 2 m, each sheared from the rails'
+  // height at its start to that at its end, so that the lengths meet edge to edge and the canopy runs on unbroken up
+  // and down the grade; the roof falls 0.12 rad towards the track
+  { const tilt=sd*0.12, ca=Math.cos(tilt), sa=Math.sin(tilt);
+    const piece=(x0,x1,off,dy,w,h,tilted,col)=>{ const A=at(x0,off), B=at(x1,off), rot=at((x0+x1)/2,off)[2], cr=Math.cos(rot), sr=Math.sin(rot);
+      const ya=railY(x0)+dy, yb=railY(x1)+dy, ux=B[0]-A[0], uz=B[1]-A[1], l=Math.hypot(ux,uz), e=0.01/l;
+      const c=tilted?ca:1, s_=tilted?sa:0, m=new THREE.Matrix4();
+      m.set(cr*c*w, -cr*s_*h, ux*(1+2*e), (A[0]+B[0])/2,
+            s_*w,    c*h,     (yb-ya)*(1+2*e), (ya+yb)/2,
+            -sr*c*w, sr*s_*h, uz*(1+2*e), (A[1]+B[1])/2, 0,0,0,1);
+      gb.add(T.boxC,m,col,null); };
+    for (let x=S.x-15; x<S.x+15; x+=2){ piece(x,x+2,sd*3.6,4.35,3.4,0.12,true,canopyC); piece(x,x+2,sd*1.95,4.15,0.08,0.35,false,C_.trim); } }
   // benches and lamps
   for (const dx of [-8,8]){ const [bx,bz,rot]=at(S.x+dx,sd*4.3), ry=railY(S.x+dx); gb.add(T.box, mat(bx,platTop(S.x+dx),bz,0.5,0.45,1.8,rot), hex('#7a5a3a'), null, SW);
     // seats facing the track
@@ -5245,6 +5454,7 @@ function buildStation(gb,ch,R,S){
       if (gb.lod===0) (ch.plants||(ch.plants=[])).push({kind,x:px+dx*0.6,y:y+gb.oy-0.7,z:pz+dz*0.6}); }
     for (const gx of [-21,-12,-4,4,12,21]){ const n=2+Math.floor(RF()*2);
       for (let i=0;i<n;i++){ const x=S.x+gx+(i-(n-1)/2)*0.55+(RF()-0.5)*0.1, [px,pz]=at(x,sd*(4.5+(RF()-0.5)*0.1)), sc=1.05+RF()*0.35, y=platTop(x);
+        if (gx===stSpout(S,sd)*4) continue;   // (where the fountain stands against the building, its numbers drawn all the same)
         const r=flPot(gb,new THREE.Matrix4().makeTranslation(px,y,pz).multiply(new THREE.Matrix4().makeRotationY(RF()*6.283)),RF,sc);
         if (gb.lod===0){ ch.circles.push({x:px,z:pz,r:r.r+0.05,top:Infinity}); (ch.plants||(ch.plants=[])).push({kind:'pot',x:px,y:y+gb.oy,z:pz}); } } } }
   // station building facing the track
@@ -5257,6 +5467,9 @@ function buildStation(gb,ch,R,S){
   gb.add(T.box, mat(hx,fl-0.08,hz,14.24,0.16,7.24,rb), C_.trim, null);
   const ob=addHouse(gb,ch,R,{x:hx,z:hz,rot:rb,w:14,d:7,h:7.4,base:fl,roof:'hip',wall:hex('#e2b789'),kind:'station',doorX:0});
   const Hb=mat(hx,fl,hz,1,1,1,rb);
+  // a spout and trough against the front, between two of the canopy's posts 4 m to one side of the door
+  { const lx=stSpout(S,sd)*4, lz=3.505, c=Math.cos(rb), sn=Math.sin(rb), F=wfFrame(hx+c*lx+sn*lz,fl,hz-sn*lx+c*lz,rb);
+    addWallFountain(gb,ch,F,'spout'); wfObb(ch,F,'spout'); }
   gb.add(T.box, mm(Hb,mat(0,5.2,3.52,4.2,0.7,0.12)), C_.white, null);
   gb.add(T.box, mm(Hb,mat(0,5.35,3.6,3.6,0.4,0.06)), hex('#1f3550'), null);
   gb.add(T.cylC, mm(Hb,mat(0,6.4,3.55,0.9,0.1,0.9,0,Math.PI/2)), C_.white, null);
@@ -5740,7 +5953,7 @@ function genChunk(cx,cz,lod=0){
             ch.obbs.push({x:ob.x,z:ob.z,hw:W/2,hd:L/2,rot:ob.rot,top:Infinity,roof:{kind:'front',y0:P.level+GAL.h,rise:W/2*Math.tan(GAL.pitch),w:W,d:L},room:CR||undefined}); ch.place.push(ob); ch.galleryOb=ob; break; } } }
     // a summit whose village has its church on a higher one keeps a plain square with a market cross
     const feat = P.peak ? (ch.kind==='church'?'none':'cross') : P.small ? pick(R,['small','small','small','well','tree'])
-      : ch.kind==='church' ? (R()<0.5?'well':(R()<0.5?'tree':'cross')) : pick(R,['clock','clock','fountain','fountain','well','cross','tree']);
+      : ch.kind==='church' ? (R()<0.5?'well':(R()<0.5?'tree':'cross')) : pick(R,['clock','clock','fountain','fountain','pillar','well','cross','tree']);
     ch.feature=feat;
     if (ch.kind==='piazza'){ ch.name=FEATURE_INFO[feat][0]; ch.label='Piazza'; ch.desc=FEATURE_INFO[feat][1]; }
     const px=P.x, pz=P.z;
@@ -5771,6 +5984,10 @@ function genChunk(cx,cz,lod=0){
       ch.circles.push({x:px,z:pz,r:1.05,top:Infinity});
     } else if (feat==='fountain' || feat==='small'){
       addFountain(gb,ch,R,px,pz,feat==='fountain');
+    } else if (feat==='pillar'){
+      // a pillar fountain with its trough, facing one of the square's four sides (from its own hash)
+      const r=Math.floor(hash(cx,cz,4473)*4)*Math.PI/2, F=wfFrame(px-0.33*Math.sin(r),gb.oy,pz-0.33*Math.cos(r),r);
+      addWallFountain(gb,ch,F,'pillar'); wfObb(ch,F,'pillar');
     } else if (feat==='cross'){
       for (let s=0;s<3;s++) gb.add(T.box, mat(px,s*0.35-(s?0:0.3),pz,3.0-s*0.8,0.35+(s?0:0.3),3.0-s*0.8), C_.stone, s===0?-0.3:null, SS);
       gb.add(T.box, mat(px,1.05,pz,0.4,4.2,0.4), C_.stone, null, SS);
@@ -14118,7 +14335,7 @@ const SOUND_DEF={
   wind_trees:{g:0.6}, wind_open:{g:0.8}, owl:{g:0.8,ref:12}, gulls:{g:0.7,ref:18},
   water_lap:{g:1,ref:14}, surf:{g:1,ref:14}, waves_rocks:{g:1,ref:10}, hull_slap:{g:0.7,ref:3}, boat_creak:{g:0.6,ref:3}, rigging:{g:0.5,ref:3},
   camera_shutter:{g:0.8}, door_open:{g:0.7,ref:3}, door_close:{g:0.7,ref:3}, sit_down:{g:0.5,ref:2}, stand_up:{g:0.5,ref:2},
-  fountain:{g:0.8,ref:3}, campfire:{g:2.4,ref:4}, cat_mew:{g:0.8,ref:2.5}, clock_bell:{g:1,ref:30}, church_bell:{g:1,ref:45}, cafe:{g:0.7,ref:5},
+  fountain:{g:0.8,ref:3}, spout:{g:0.7,ref:2.5}, campfire:{g:2.4,ref:4}, cat_mew:{g:0.8,ref:2.5}, clock_bell:{g:1,ref:30}, church_bell:{g:1,ref:45}, cafe:{g:0.7,ref:5},
   step_pavement:{g:0.5}, step_sand:{g:0.5}, step_soil:{g:0.5}, step_grass:{g:0.5}, step_wood:{g:0.5}, step_metal:{g:0.5}, land:{g:0.7},
   rail_joint:{g:0.8,ref:5}, train_start:{g:1,ref:15}, train_run:{g:1,ref:15}, train_stop:{g:1,ref:15}, train_idle:{g:0.7,ref:8},
   goods_run:{g:0.75,ref:12}, goods_idle:{g:0.6,ref:8}, goods_start:{g:0.75,ref:12}, goods_stop:{g:0.75,ref:12}, goods_horn:{g:0.8,ref:50}, goods_buffer:{g:0.7,ref:6},
@@ -14287,7 +14504,7 @@ function slotUpdate(list,id,dt,level,srcs){
 const SNDV={};   // the voices, made the first time each is needed
 const sv=(name,id,group,pos)=>{ if (!(name in SNDV)) SNDV[name]=mkVoice(id,group,pos); return SNDV[name]; };
 const ambLevel={}; const easeTo=(k,v,dt,r=1.5)=>(ambLevel[k]=(ambLevel[k]??v)+(v-(ambLevel[k]??v))*(1-Math.exp(-dt*r)));
-const slots={fountain:[{},{},{}], cafe:[{},{}], hull:[{}]};
+const slots={fountain:[{},{},{}], spout:[{},{}], cafe:[{},{}], hull:[{}]};
 const SNDS={prevX:null,prevZ:null,grounded:true,vy:0,hour:null,scan:0,trainWait:0,trainV:0,stopPlayed:false,brakePlayed:false,hornT:false,doorWant:0,joints:[],timers:{owl:20,gulls:5,creak:4,rig:3,fender:5}};
 const _bv=new THREE.Vector3();
 
@@ -14350,6 +14567,7 @@ function sndUpdate(dt){
   shoreV('lap','water_lap',shore.lap,nearK(shore.lap)); shoreV('surf','surf',shore.beach,nearK(shore.beach)); shoreV('rocks','waves_rocks',shore.rock,nearK(shore.rock));
   // fountains and cafés from the nearest sources; cafés are busy from morning until late evening
   slotUpdate(slots.fountain,'fountain',dt,1,SNDS.src.filter(s=>s.id==='fountain'&&s.d<90));
+  slotUpdate(slots.spout,'spout',dt,1,SNDS.src.filter(s=>s.id==='spout'&&s.d<60));
   const cafeK=clamp((hour-7.5)/1.5,0,1)*clamp((23.5-hour)/1.5,0,1)*(0.7+0.3*clamp((hour-18)/2,0,1));
   slotUpdate(slots.cafe,'cafe',dt,cafeK,SNDS.src.filter(s=>s.id==='cafe'&&s.d<80));
   // a camp fire crackling, heard at the fire while it burns

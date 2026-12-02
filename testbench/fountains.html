@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coast · fountains</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#9fc0dc;font-family:'Alegreya Sans',system-ui,sans-serif;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+  #panel{position:fixed;top:12px;right:12px;width:260px;padding:12px 14px;border-radius:10px;
+    background:rgba(250,246,238,0.88);color:#2b2b35;font-size:15px;box-shadow:0 2px 14px rgba(0,0,0,0.15);}
+  #panel .row{display:grid;grid-template-columns:78px 1fr 58px;align-items:center;gap:6px;margin:5px 0;}
+  #panel .row.two{grid-template-columns:1fr 1fr;}
+  #panel .row.sel{grid-template-columns:78px 1fr;}
+  #panel label{color:#555}
+  #panel output{text-align:right;font-variant-numeric:tabular-nums;}
+  #panel input[type=range]{width:100%;accent-color:#2f5f8f;}
+  #panel button,#panel select{font:inherit;font-size:14px;padding:4px 6px;border:1px solid #c9bda9;border-radius:6px;background:#fffaf2;color:#2b2b35;cursor:pointer;}
+  #panel button.on{background:#2f5f8f;color:#fff;border-color:#2f5f8f;}
+  #panel .stats{margin-top:8px;font-size:13px;color:#555;font-variant-numeric:tabular-nums;}
+  #panel.hide{display:none}
+  @media (max-width:520px){ #panel{left:12px;right:12px;width:auto;top:auto;bottom:12px;} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <div class="row sel"><label for="kind">Fountain</label><select id="kind"></select></div>
+  <div class="row sel"><label for="view">View</label><select id="view">
+    <option value="near">3 m</option><option value="far">15 m</option><option value="side">From the side</option><option value="all">All four</option></select></div>
+  <div class="row sel"><label for="lod">Detail</label><select id="lod"><option value="0">Full</option><option value="1">Simplified</option><option value="2">Outlines</option></select></div>
+  <div class="row"><label for="h">Time</label><input id="h" type="range" min="5.5" max="23.5" step="0.05" value="10.5"><output id="hV">10:30</output></div>
+  <div class="row two"><button id="turn">Turn</button><button id="next">Next fountain</button></div>
+  <div class="row two"><button id="snd">Sound</button><span></span></div>
+  <div class="stats" id="stats"></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+
+/* Prototypes of fountains set against walls and of troughs, built by the game's own geometry builder (GB, copied from
+   index.html) and drawn with the game's fountain water (fountMat, copied from index.html, with the still water of a
+   trough added as kind 7). The fountain code (addWallFountain and its pieces) is written so that it can be pasted
+   into index.html unchanged. The query string chooses what is shown: ?k=spout|niche|wash|pillar&v=near|far|side|all
+   &lod=0|1|2&h=<hour>. */
+
+/* ---------- from index.html ---------- */
+let SEED = 7;
+function hash(a,b,c){
+  let h = Math.imul(a|0,0x27d4eb2d) ^ Math.imul(b|0,0x165667b1) ^ Math.imul(((c|0)+SEED*977)|0,0x9e3779b1);
+  h = Math.imul(h ^ (h>>>15), 0x85ebca6b); h = Math.imul(h ^ (h>>>13), 0xc2b2ae35); h ^= h>>>16;
+  return (h>>>0)/4294967296;
+}
+function rng(seed){ let s = seed>>>0 || 1; return ()=>{ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^s>>>15,1|s); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const pick=(R,arr)=>arr[Math.floor(R()*arr.length)];
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const smooth=t=>{ t=clamp(t,0,1); return t*t*(3-2*t); };
+const hex=h=>new THREE.Color(h);
+const PAL={ walls:['#f3e4d0','#efd6bf','#eacbb0'], trim:'#f8f1e7', stone:'#dcc6ab', stoneDark:'#c4ad92', terrace:'#efd8c1',
+  piazza:'#efdcb6', checkA:'#f1e3c8', checkB:'#cdbba3', roofs:['#d65a52','#de6b5b'], ink:'#2b2b35' };
+const C_={}; for (const k in PAL) C_[k]=Array.isArray(PAL[k])?PAL[k].map(hex):hex(PAL[k]);
+const shade=(c,R,a=0.05)=>c.clone().multiplyScalar(1+(R()-0.5)*2*a);
+const SV=8;
+
+/* ---------- from index.html: the geometry builder ---------- */
+function tpl(geo,smooth){ const g=geo.index?geo.toNonIndexed():geo; return {p:g.attributes.position.array,n:g.attributes.normal.array,smooth}; }
+function prismTpl(){
+  const P=[-.5,0,-.5, 0,1,-.5, .5,0,-.5,   .5,0,.5, 0,1,.5, -.5,0,.5,
+    0,1,-.5, 0,1,.5, .5,0,.5,   0,1,-.5, .5,0,.5, .5,0,-.5,
+    0,1,.5, 0,1,-.5, -.5,0,-.5,  0,1,.5, -.5,0,-.5, -.5,0,.5];
+  return {p:new Float32Array(P),n:new Float32Array(P.length),smooth:false};
+}
+const T={
+  box:tpl(new THREE.BoxGeometry(1,1,1).translate(0,.5,0),false),
+  boxC:tpl(new THREE.BoxGeometry(1,1,1),false),
+  cyl:tpl(new THREE.CylinderGeometry(.5,.5,1,28).translate(0,.5,0),true),
+  cylC:tpl(new THREE.CylinderGeometry(.5,.5,1,12),true),
+  cyl8:tpl(new THREE.CylinderGeometry(.5,.5,1,8).translate(0,.5,0),false),
+  bowl:tpl(new THREE.CylinderGeometry(.5,.28,1,16).translate(0,.5,0),true),
+  pyr:tpl(new THREE.ConeGeometry(Math.SQRT1_2,1,4,1).rotateY(Math.PI/4).translate(0,.5,0),false),
+  cone:tpl(new THREE.ConeGeometry(.5,1,14).translate(0,.5,0),true),
+  taper:tpl(new THREE.CylinderGeometry(.36,.5,1,28,1,true).translate(0,.5,0),true),   // a lighthouse tower, narrowing to 72 per cent
+  sph:tpl(new THREE.IcosahedronGeometry(.5,2),true),
+  sphLo:tpl(new THREE.IcosahedronGeometry(.5,1),true),
+  quad:tpl(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),false),
+  prism:prismTpl(),
+  ico:tpl(new THREE.IcosahedronGeometry(0.5,0),true),
+  body:tpl(new THREE.CylinderGeometry(.12,.24,1.25,8).translate(0,.625,0),true),
+};
+const _nm=new THREE.Matrix3();
+class GB{
+  constructor(lod=0){ this.p=[]; this.n=[]; this.c=[]; this.s=[]; this.oy=0; this.lod=lod; this.glow=null; }
+  add(t,m,color,aoBase=0,surf=0){
+    if (this.lod>0){ // drop pieces too small to read at this distance; simplify round shapes
+      const e=m.elements, sx=Math.hypot(e[0],e[1],e[2]), sy=Math.hypot(e[4],e[5],e[6]), sz=Math.hypot(e[8],e[9],e[10]);
+      const med=sx+sy+sz-Math.max(sx,sy,sz)-Math.min(sx,sy,sz);
+      if (this.lod===1 && med<0.55 && surf!==5) return;
+      if (this.lod>=2 && med<1.4){
+        if (surf===5 && this.glow && hash(Math.round(e[12]*3),Math.round(e[14]*3),77)<0.5) this.glow.push(e[12],e[13]+this.oy,e[14],1.4,1,0.62,0.3);
+        return; }
+      if (t===T.sph) t=this.lod===1?T.sphLo:T.ico;
+      else if (this.lod>=2 && (t===T.sphLo||t===T.body)) t=T.ico;
+      else if (this.lod>=2 && t===T.cyl) t=T.cyl8;
+    }
+    const P=t.p, N=t.n, e=m.elements, len=P.length, oy=this.oy;
+    if (t.smooth) _nm.getNormalMatrix(m);
+    const ne=_nm.elements, pp=this.p, nn=this.n, cc=this.c, ss=this.s;
+    for (let i=0;i<len;i+=9){
+      const w=[];
+      for (let k=0;k<3;k++){ const o=i+k*3, x=P[o], y=P[o+1], z=P[o+2];
+        w.push(e[0]*x+e[4]*y+e[8]*z+e[12], e[1]*x+e[5]*y+e[9]*z+e[13]+oy, e[2]*x+e[6]*y+e[10]*z+e[14]); }
+      { // skip triangles of zero area, such as those that meet at the tip of a cone
+        const ux=w[3]-w[0], uy=w[4]-w[1], uz=w[5]-w[2], vx=w[6]-w[0], vy=w[7]-w[1], vz=w[8]-w[2];
+        if (Math.abs(uy*vz-uz*vy)+Math.abs(uz*vx-ux*vz)+Math.abs(ux*vy-uy*vx)<1e-9) continue; }
+      pp.push(...w);
+      if (t.smooth){
+        for (let k=0;k<3;k++){ const o=i+k*3, x=N[o], y=N[o+1], z=N[o+2];
+          const a=ne[0]*x+ne[3]*y+ne[6]*z, b=ne[1]*x+ne[4]*y+ne[7]*z, c=ne[2]*x+ne[5]*y+ne[8]*z, l=Math.hypot(a,b,c)||1; nn.push(a/l,b/l,c/l); }
+      } else {
+        const ux=w[3]-w[0], uy=w[4]-w[1], uz=w[5]-w[2], vx=w[6]-w[0], vy=w[7]-w[1], vz=w[8]-w[2];
+        let a=uy*vz-uz*vy, b=uz*vx-ux*vz, c=ux*vy-uy*vx; const l=Math.hypot(a,b,c)||1; a/=l; b/=l; c/=l;
+        nn.push(a,b,c,a,b,c,a,b,c);
+      }
+      for (let k=0;k<3;k++){
+        let f=1; if (aoBase!==null){ const hy=w[k*3+1]-(aoBase+oy); f=0.8+0.2*clamp(hy/2.4,0,1); }
+        cc.push(color.r*f,color.g*f,color.b*f); ss.push(surf);
+      }
+    }
+  }
+  // the positions are stored relative to (ox,0,oz), worked out before they are rounded to single precision
+  geometry(ox=0,oz=0){
+    const g=new THREE.BufferGeometry(), P=this.p, F=new Float32Array(P.length);
+    for (let i=0;i<P.length;i+=3){ F[i]=P[i]-ox; F[i+1]=P[i+1]; F[i+2]=P[i+2]-oz; }
+    g.setAttribute('position',new THREE.BufferAttribute(F,3));
+    g.setAttribute('normal',new THREE.Float32BufferAttribute(this.n,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));
+    g.setAttribute('surf',new THREE.Float32BufferAttribute(this.s,1));
+    g.computeBoundingSphere(); return g;
+  }
+}
+const _q=new THREE.Quaternion(), _e=new THREE.Euler(), _v1=new THREE.Vector3(), _v2=new THREE.Vector3();
+function mat(x,y,z,sx=1,sy=1,sz=1,ry=0,rx=0,rz=0){ _e.set(rx,ry,rz,'YXZ'); _q.setFromEuler(_e); return new THREE.Matrix4().compose(_v1.set(x,y,z),_q,_v2.set(sx,sy,sz)); }
+const mm=(A,B)=>new THREE.Matrix4().multiplyMatrices(A,B);
+// a flat list of world positions as single precision, relative to (ox,0,oz)
+function relPos(P,ox,oz){ const F=new Float32Array(P.length); for (let i=0;i<P.length;i+=3){ F[i]=P[i]-ox; F[i+1]=P[i+1]; F[i+2]=P[i+2]-oz; } return F; }
+function segBox(gb,p,q,w,h,color,surf=0){
+  const dx=q[0]-p[0], dy=q[1]-p[1], dz=q[2]-p[2], len=Math.hypot(dx,dy,dz);
+  gb.add(T.boxC, mat((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,w,h,len+0.02,Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz))), color, null, surf);
+}
+const SP=1, SR=2, SS=3, SW=4;
+let GEN_LOD=0;
+
+/* ---------- from index.html: the moving water of fountains, with kind 7 added ---------- */
+// Moving water for fountains is gathered per chunk into its own geometry, drawn with one animated translucent
+// material. Each vertex carries wa=(u,f,kind,w). Kinds: 0 a sheet spilling over a rim, broken into separate streams;
+// 6 a round stream or jet; 5 the spray of a jet falling back; for these u runs round the flow and f along it, in
+// metres, and w is the fraction of the fall, the water breaking into drops as it nears the bottom. 1 and 2 are pools,
+// with u,f the offset from the pool's centre and w the radius at which the water lands: all round (1), or at four
+// spouts (2). 3 is the splash where water lands (f its height fraction), and 4 the wet stone below a rim. 7 is the
+// still water of a trough, with u,f the offset from the middle of the landings and w=n*100+s: n spouts s apart along u.
+function fwBuf(ch){ return ch.fw||(ch.fw={p:[],a:[],i:[]}); }
+function fwGrid(ch,M,N,fn,kind){   // M steps along the flow, N round it; fn(t,uFrac) gives [x,y,z,u,f,w]
+  const W=fwBuf(ch), base=W.p.length/3;
+  for (let i=0;i<=M;i++) for (let j=0;j<=N;j++){ const [x,y,z,u,f,w]=fn(i/M,j/N); W.p.push(x,y,z); W.a.push(u,f,kind,w); }
+  for (let i=0;i<M;i++) for (let j=0;j<N;j++){ const a=base+i*(N+1)+j, b=a+1, c=a+N+1, d=c+1; W.i.push(a,c,b,b,c,d); }
+}
+const fwLod=(a,b,c)=>GEN_LOD===0?a:GEN_LOD===1?b:c;
+// a sheet spilling over a rim of radius r0 at height y0: it rolls over the lip, then falls nearly straight, moving
+// out by dr before it meets the pool at y1
+function fwCurtain(ch,cx,cz,r0,y0,dr,y1,N){ const h=y0-y1;
+  fwGrid(ch,fwLod(12,6,3),fwLod(N,N/2,N/4),(s,q)=>{ const a=q*Math.PI*2, r=r0+0.012*Math.min(1,s*8)+dr*s, y=y0+0.012-h*s*s;
+    return [cx+Math.sin(a)*r,y,cz+Math.cos(a)*r,q*Math.PI*2*r0,h*s*s,s]; },0); }
+// a jet rising from a finial at y0 to y1, its water falling back as a spray to radius r2 at y2
+function fwJet(ch,cx,cz,y0,y1,r2,y2){
+  fwGrid(ch,fwLod(6,3,2),6,(t,q)=>{ const a=q*Math.PI*2, r=lerp(0.022,0.04,t); return [cx+Math.cos(a)*r,lerp(y0,y1,t),cz+Math.sin(a)*r,q*Math.PI*2*0.03,t*(y1-y0),t*0.3]; },6);
+  if (GEN_LOD<2) fwGrid(ch,fwLod(10,5,3),fwLod(20,10,6),(t,q)=>{ const a=q*Math.PI*2, r=lerp(0.04,r2,Math.sqrt(t));
+    return [cx+Math.cos(a)*r,y1-(y1-y2)*t*t+0.06*Math.sin(t*Math.PI),cz+Math.sin(a)*r,q*Math.PI*2*0.25,t*(y1-y2),t]; },5); }
+// a round stream from a spout, falling in an arc to (x1,y1,z1), thinning as it falls
+function fwStream(ch,x0,y0,z0,x1,y1,z1){ const dx=x1-x0, dz=z1-z0, l=Math.hypot(dx,dz), nx=-dz/l, nz=dx/l, len=Math.hypot(l,y0-y1);
+  fwGrid(ch,fwLod(12,6,3),6,(t,q)=>{ const a=q*Math.PI*2, w=lerp(0.03,0.02,t), px=x0+dx*t, py=y0-(y0-y1)*t*t, pz=z0+dz*t, c=Math.cos(a)*w, s2=Math.sin(a)*w;
+    return [px+nx*c,py+s2,pz+nz*c,q*Math.PI*2*0.025,t*len,t]; },6); }
+// the surface of a pool of radius r at height y, the falling water landing at radius ri (kind 2: at four spouts)
+function fwPool(ch,cx,cz,r,y,ri,kind=1){ fwGrid(ch,fwLod(8,4,2),fwLod(40,20,12),(t,q)=>{ const a=q*Math.PI*2, rr=r*t, c=Math.cos(a)*rr, s=Math.sin(a)*rr; return [cx+c,y,cz+s,c,s,ri]; },kind); }
+// the splash where a sheet lands all round at radius ri, or a stream lands at (x,z) (ri 0)
+function fwSplash(ch,cx,cz,ri,y,N){ if (GEN_LOD>0) return;
+  fwGrid(ch,2,N,(t,q)=>{ const a=q*Math.PI*2, r=ri-0.03+0.13*t+(ri?0:0.05); return [cx+Math.sin(a)*r,y+0.22*t,cz+Math.cos(a)*r,q*Math.PI*2*Math.max(ri,0.12),t,0]; },3); }
+// the darkened, wet stone on the outside of a bowl below its lip: the cone from (rTop,yTop) towards (rBot,yBot),
+// to a depth d, on the bowl's own sixteen sides so that it lies on the stone
+function fwWet(ch,cx,cz,rTop,yTop,rBot,yBot,d){ if (GEN_LOD>0) return; const k=d/(yTop-yBot);
+  fwGrid(ch,2,16,(t,q)=>{ const a=q*Math.PI*2, r=lerp(rTop,rBot,t*k)+0.008; return [cx+Math.sin(a)*r,yTop-d*t,cz+Math.cos(a)*r,q*Math.PI*2*rTop,t,0]; },4); }
+// hollow stone forms for the fountains, so that the water stands inside them: a lathe of the profile [[r,y],...] in
+// the unit cylinder, each segment shaded on its own; vertices lie at the angles of a cylinder of the same sides
+const fwForms={};
+function fwForm(key,prof,seg,smooth){ if (fwForms[key]) return fwForms[key]; const P=[], N=[];
+  for (let i=0;i<prof.length-1;i++){ const g=new THREE.LatheGeometry([new THREE.Vector2(...prof[i]),new THREE.Vector2(...prof[i+1])],seg).toNonIndexed();
+    P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); }
+  return (fwForms[key]={p:new Float32Array(P),n:new Float32Array(N),smooth}); }
+// a bowl with a lip 0.03 of its width and a floor 0.4 of its height down; a basin wall of inner radius ri; a coping
+const fwBowl=()=>fwForm('bowl',[[0,0],[0.28,0],[0.5,1],[0.47,1],[0.44,0.6],[0,0.6]],16,true);
+const fwBasin=(ri,seg,smooth)=>fwForm('basin'+ri+':'+seg,[[0.5,0],[0.5,1],[ri,1],[ri,0.25],[0,0.25]],seg,smooth);
+const fwCoping=(ri,seg,smooth)=>fwForm('coping'+ri+':'+seg,[[0.5,0],[0.5,1],[ri,1],[ri,0],[0.5,0]],seg,smooth);
+const fountMat=new THREE.ShaderMaterial({
+  uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{value:0},uBright:{value:1},uNight:{value:0},uSun:{value:new THREE.Vector3(0,1,0)}}]),
+  vertexShader:`#include <fog_pars_vertex>
+    attribute vec4 wa; varying vec4 vA; varying vec3 vW;
+    void main(){ vA=wa; vW=(modelMatrix*vec4(position,1.0)).xyz; vec4 mvPosition=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader:`#include <common>
+    #include <fog_pars_fragment>
+    uniform float uTime; uniform float uBright; uniform float uNight; uniform vec3 uSun; varying vec4 vA; varying vec3 vW;
+    float hs(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+    float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+      return mix(mix(hs(i),hs(i+vec2(1.0,0.0)),f.x),mix(hs(i+vec2(0.0,1.0)),hs(i+vec2(1.0,1.0)),f.x),f.y); }
+    // smooth noise that settles to its mean where its detail would be finer than a pixel, so that it never shimmers
+    float vnA(vec2 p){ vec2 w=fwidth(p); return mix(vn(p),0.5,smoothstep(0.35,0.9,max(w.x,w.y))); }
+    void main(){
+      float T=mod(uTime,900.0), k=vA.z; vec3 col; float a;
+      vec3 V=normalize(cameraPosition-vW), lamp=vec3(1.0,0.72,0.42)*uNight;
+      float B=uBright*(1.0-0.65*uNight);   // water by night is darker than the lit stone round it
+      if (k<0.5 || (k>4.5 && k<6.5)){
+        // falling water: fine streaks running down at the speed of the fall, in separate streams round a rim, breaking
+        // into drops towards the bottom
+        float u=vA.x, f=vA.y, t=vA.w, fl=f-T*3.4;
+        float s1=vnA(vec2(u*34.0,fl*1.6)), s2=vnA(vec2(u*95.0+7.0,fl*4.5)), st=s1*0.6+s2*0.4;
+        float body=1.0;
+        if (k<0.5){ float sN=vnA(vec2(u*4.2,f*0.25+11.0))*0.7+vnA(vec2(u*11.0,f*0.6))*0.3;
+          body=mix(1.0,smoothstep(0.3+0.16*t,0.44+0.16*t,sN),smoothstep(0.0,0.12,t)); }
+        float dr=vnA(vec2(u*60.0,fl*11.0))*0.6+vnA(vec2(u*130.0,fl*22.0))*0.4;
+        float brk=k>4.5&&k<5.5 ? 1.0 : 0.8*smoothstep(0.55,1.0,t);
+        body*=mix(1.0,smoothstep(0.46,0.64,dr),brk);
+        float far=smoothstep(0.3,0.9,max(fwidth(u*34.0),fwidth(fl*1.6))), hi=mix(smoothstep(0.5,0.78,st),0.4,far);
+        a=body*((k>5.5?0.4:0.3)+0.55*hi)*smoothstep(0.0,0.04,t)*(1.0-smoothstep(0.93,1.0,t));
+        if (k>4.5&&k<5.5) a=smoothstep(0.55,0.7,dr)*0.6*(1.0-t)*(1.0-far*0.7);
+        col=mix(vec3(0.62,0.73,0.79),vec3(0.98,0.99,1.0),hi);
+        float gl=smoothstep(0.78,0.95,s2*0.5+s1*0.5)*body;
+        col=col*B+lamp*gl*0.12;
+      } else if (k<2.5 || k>6.5){
+        // a pool: ripples spreading from where the water lands, a little chop, reflections of the sky and the sun or
+        // the lamps, and foam where the water falls
+        vec2 p=vA.xy; float ri=vA.w, r=max(length(p),1e-3); vec2 dir; float d;
+        if (k>6.5){ float n=floor(ri/100.0+0.001), s=ri-n*100.0, i=clamp(floor(p.x/s+(n-1.0)*0.5+0.5),0.0,n-1.0); vec2 c=vec2((i-(n-1.0)*0.5)*s,0.0);
+          d=length(p-c); dir=(p-c)/max(d,1e-3); }
+        else if (k<1.5){ d=abs(r-ri); dir=p/r*sign(r-ri); }
+        else { float an=0.4+floor((atan(p.y,p.x)-0.4)/1.5708+0.5)*1.5708; vec2 c=ri*vec2(cos(an),sin(an)); d=length(p-c); dir=(p-c)/max(d,1e-3); }
+        float ph=d*34.0-T*6.5, amp=exp(-d*3.6)*0.16*(1.0-smoothstep(0.8,2.5,fwidth(ph)))*(0.6+0.8*vnA(vec2(atan(p.y,p.x)*3.0,d*2.0-T*0.4)));
+        vec2 g=dir*cos(ph)*amp;
+        g+=0.05*vec2(vnA(p*7.0+vec2(T*0.5,0.0))-0.5,vnA(p*7.0+vec2(0.0,T*0.45)+9.0)-0.5);
+        vec3 N=normalize(vec3(-g.x,1.0,-g.y));
+        float F=0.03+0.97*pow(1.0-max(dot(N,V),0.0),5.0);
+        vec3 Rf=reflect(-V,N);
+        vec3 sky=mix(vec3(0.78,0.84,0.88),vec3(0.42,0.6,0.82),clamp(Rf.y*1.4,0.0,1.0));
+        vec3 deep=vec3(0.13,0.24,0.28);
+        col=mix(deep,sky,F)*B;
+        col+=vec3(1.0,0.97,0.9)*pow(max(dot(Rf,uSun),0.0),180.0)*2.5*clamp(uSun.y*4.0,0.0,1.0);
+        col+=lamp*0.12*smoothstep(0.5,1.0,vnA(p*16.0+vec2(T*0.8,T*0.6)))*(0.3+F);
+        float fo=smoothstep(0.16,0.0,d)*smoothstep(0.42,0.7,vnA(p*26.0+vec2(T*1.7,0.0))*0.6+vnA(p*55.0-vec2(0.0,T*2.3))*0.4);
+        col=mix(col,vec3(0.93,0.96,0.97)*B,fo);
+        a=clamp(0.55+0.4*F,0.0,0.95); a=max(a,fo*0.9);
+      } else if (k<3.5){
+        // the splash where water lands: drops thrown up and falling back, and white water at the foot
+        float u=vA.x, h=vA.y;
+        float n=vnA(vec2(u*26.0,h*5.0-T*2.2))*0.55+vnA(vec2(u*70.0+3.1,h*11.0-T*3.4))*0.45;
+        a=smoothstep(0.62,0.76,n)*(1.0-h)*0.8+(1.0-smoothstep(0.0,0.3,h))*0.18*n;
+        col=vec3(0.93,0.96,0.98)*B+lamp*0.05;
+      } else {
+        // wet stone under a lip: darker, with a thin film running down it that catches the light
+        float u=vA.x, h=vA.y;
+        float film=smoothstep(0.7,0.9,vnA(vec2(u*22.0,h*3.0-T*0.7)));
+        a=0.5*(1.0-h*h)*(0.75+0.25*vnA(vec2(u*9.0,h*2.0)));
+        col=mix(vec3(0.07,0.06,0.05),vec3(0.85,0.9,0.95)*B+lamp*0.4,film*(1.0-h)*0.5);
+        a=max(a,film*(1.0-h)*0.12);
+      }
+      gl_FragColor=vec4(col,a);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`,
+  transparent:true, depthWrite:false, fog:true, side:THREE.DoubleSide,
+  polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2 });
+
+
+/* ---------- wall fountains and troughs (written to be pasted into index.html) ----------
+   Each is built in its own frame F (wfFrame): x across the face, y up from the ground at F.y, z out from the face of
+   the wall it stands against (the wall's face at z=0). The stone is the walls' (C_.stone) with trim for the mouldings;
+   the spouts are bronze or iron. The water is the fountains' own (fwStream, fwSplash, fwCurtain, fwPool), with three
+   more pieces: the still water of a trough (fwTrough, kind 7), a sheet spilling over a straight lip (fwSheet, kind 0)
+   and wet stone on a flat face or the ground (fwWetFace, fwWetGround, kind 4). */
+const FW_BRONZE=hex('#8a6a3a'), FW_IRON=hex('#3b4642'), FW_POOL=hex('#5b7f8e');
+function wfFrame(x,y,z,rot){ const c=Math.cos(rot), s=Math.sin(rot);
+  return {x,y,z,rot,M:mat(x,0,z,1,1,1,rot),P:(lx,ly,lz)=>[x+lx*c+lz*s,y+ly,z-lx*s+lz*c]}; }
+// a piece in the frame: its position, size and turn as mat's
+function wfAdd(gb,F,t,lx,ly,lz,sx,sy,sz,col,surf=0,ry=0,rx=0,rz=0){ gb.add(t,mm(F.M,mat(lx,F.y+ly-gb.oy,lz,sx,sy,sz,ry,rx,rz)),col,null,surf); }
+// a round pipe w across from local a to local b, with a ball at b that rounds the bend into the next length
+function wfSeg(gb,F,a,b,w,col){ const p=F.P(...a), q=F.P(...b); p[1]-=gb.oy; q[1]-=gb.oy;
+  const dx=q[0]-p[0], dy=q[1]-p[1], dz=q[2]-p[2], len=Math.hypot(dx,dy,dz);
+  gb.add(T.cylC, mm(mat((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,1,1,1,Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz))),mat(0,0,0,w,len,w,0,Math.PI/2)), col, null);
+  gb.add(T.sphLo, mat(q[0],q[1],q[2],w,w,w), col, null); }
+// a trough of stone, open at the top: from (x0,z0) to (x1,z1), h high, its sides t thick, its floor at a third of its
+// height, with a dark body of water standing to wy; returns the inside, for its water
+function wfTrough(gb,F,x0,x1,z0,z1,h,t,wy,col){
+  const cx=(x0+x1)/2, cz=(z0+z1)/2, W=x1-x0, D=z1-z0;
+  wfAdd(gb,F,T.box,cx,0,cz,W,h*0.34,D,col,SS);
+  wfAdd(gb,F,T.box,cx,0,z0+t/2,W,h,t,col,SS); wfAdd(gb,F,T.box,cx,0,z1-t/2,W,h,t,col,SS);
+  wfAdd(gb,F,T.box,x0+t/2,0,cz,t,h,D-2*t,col,SS); wfAdd(gb,F,T.box,x1-t/2,0,cz,t,h,D-2*t,col,SS);
+  // a rounded edge along the top of the front, the stone worn smooth where buckets and arms have rested on it
+  wfAdd(gb,F,T.cylC,cx,h-0.005,z1-t/2,t*1.15,W+0.01,t*0.7,col,SS,0,0,Math.PI/2);
+  wfAdd(gb,F,T.box,cx,h*0.34,cz,W-2*t+0.01,wy-h*0.34-0.012,D-2*t+0.01,FW_POOL);
+  return {x0:x0+t,x1:x1-t,z0:z0+t,z1:z1-t}; }
+// the still water of a trough's inside b at height wy, with its ripples spreading from n spouts s apart along x,
+// centred on lc, landing at z lz (kind 7: u and f the offset from the middle of the landings, w=n*100+s)
+function fwTrough(ch,F,b,wy,lc,lz,n,s){
+  fwGrid(ch,fwLod(6,3,2),fwLod(24,12,6),(t,q)=>{ const lx=lerp(b.x0,b.x1,q), z=lerp(b.z0,b.z1,t), p=F.P(lx,wy,z);
+    return [p[0],p[1],p[2],lx-lc,z-lz,n*100+s]; },7); }
+// a stream from the spout at local a to local b
+function fwStreamL(ch,F,a,b){ fwStream(ch,...F.P(...a),...F.P(...b)); }
+function fwSplashL(ch,F,lx,ly,lz,N=10){ const p=F.P(lx,ly,lz); fwSplash(ch,p[0],p[2],0,p[1],N); }
+// a sheet spilling over a straight lip from local (ax,az) to (bx,bz) at height y0, out along (ox,oz), reaching dr
+// beyond the lip by the time it meets y1
+function fwSheet(ch,F,ax,az,bx,bz,ox,oz,y0,y1,dr){ const h=y0-y1, L=Math.hypot(bx-ax,bz-az);
+  fwGrid(ch,fwLod(12,6,3),fwLod(Math.max(4,Math.round(L*40)),4,2),(s,q)=>{ const o=0.012*Math.min(1,s*8)+dr*s, p=F.P(lerp(ax,bx,q)+ox*o,y0+0.012-h*s*s,lerp(az,bz,q)+oz*o);
+    return [p[0],p[1],p[2],q*L,h*s*s,s]; },0); }
+// wet stone: on a face standing at z (from x0 to x1, down from yTop by d), or on the ground round (lx,lz) out to r
+function fwWetFace(ch,F,x0,x1,z,yTop,d){ if (GEN_LOD>0) return;
+  fwGrid(ch,2,6,(t,q)=>{ const lx=lerp(x0,x1,q), p=F.P(lx,yTop-d*t,z+0.008); return [p[0],p[1],p[2],lx,t,0]; },4); }
+function fwWetGround(ch,F,lx,lz,r){ if (GEN_LOD>0) return;
+  fwGrid(ch,3,20,(t,q)=>{ const a=q*Math.PI*2, rr=r*t*(0.8+0.2*Math.sin(a*3+1)), p=F.P(lx+Math.cos(a)*rr,0.006,lz+Math.sin(a)*rr);
+    return [p[0],p[1],p[2],a*r,t,0]; },4); }
+
+// a moulded stone tablet on the wall, w wide, from y0 to y1, with a cornice and a sill
+function wfTablet(gb,F,w,y0,y1){
+  wfAdd(gb,F,T.box,0,y0,0.06,w,y1-y0,0.12,C_.stone,SS);
+  wfAdd(gb,F,T.box,0,y0-0.08,0.09,w+0.14,0.08,0.18,C_.trim,SS);
+  wfAdd(gb,F,T.box,0,y1,0.09,w+0.2,0.1,0.2,C_.trim,SS); wfAdd(gb,F,T.box,0,y1+0.1,0.08,w+0.08,0.06,0.16,C_.trim,SS); }
+
+const WF_KINDS=['spout','niche','wash','pillar'];
+function addWallFountain(gb,ch,F,kind){
+  const stone=C_.stone, trim=C_.trim;
+  if (kind==='spout'){
+    // a bronze pipe in a round boss on a moulded tablet, pouring into a stone trough against the wall
+    wfTablet(gb,F,1.1,0.85,2.4);
+    wfAdd(gb,F,T.cyl,0,1.55,0.12,0.38,0.07,0.38,trim,SS,0,Math.PI/2);
+    wfAdd(gb,F,T.cyl,0,1.55,0.19,0.24,0.03,0.24,stone,SS,0,Math.PI/2);
+    wfSeg(gb,F,[0,1.55,0.2],[0,1.53,0.36],0.045,FW_BRONZE); wfSeg(gb,F,[0,1.53,0.36],[0,1.49,0.4],0.045,FW_BRONZE);
+    const b=wfTrough(gb,F,-0.85,0.85,0.02,0.74,0.62,0.08,0.565,stone);
+    fwStreamL(ch,F,[0,1.475,0.405],[0,0.565,0.52]); fwSplashL(ch,F,0,0.565,0.52);
+    fwTrough(ch,F,b,0.567,0,0.52,1,1);
+    ch.obbs.push({x:F.x,z:F.z,hw:0.85,hd:0.38,rot:F.rot,top:Infinity});
+  } else if (kind==='niche'){
+    // an arched niche framed in stone, a stone mask with a tongue pouring into a shell basin on a pedestal, the basin
+    // spilling all round its lip into a long trough below
+    const r=0.72, yA=2.0;
+    for (const s of [-1,1]){ wfAdd(gb,F,T.box,s*r,0,0.08,0.22,yA,0.16,stone,SS); wfAdd(gb,F,T.box,s*r,yA-0.12,0.1,0.28,0.1,0.2,trim,SS); }
+    for (let i=0;i<=8;i++){ const a=i/8*Math.PI, key=i===4;
+      wfAdd(gb,F,T.boxC,Math.cos(a)*r,yA+Math.sin(a)*r+(key?0.03:0),0.08,key?0.24:0.3,key?0.3:0.22,key?0.2:0.16,key?trim:stone,SS,0,0,a+Math.PI/2); }
+    wfAdd(gb,F,T.box,0,0,0.015,2*r-0.2,yA,0.03,C_.stoneDark,SS);
+    wfAdd(gb,F,T.cylC,0,yA,0.015,2*r-0.2,0.03,2*r-0.2,C_.stoneDark,SS,0,Math.PI/2);
+    wfAdd(gb,F,T.box,0,yA+r+0.18,0.1,2*r+0.5,0.14,0.22,trim,SS);
+    wfAdd(gb,F,T.sphLo,0,1.62,0.04,0.3,0.34,0.16,stone,SS);
+    wfAdd(gb,F,T.box,0,1.66,0.2,0.09,0.025,0.16,stone,SS);
+    // the basin: a bowl half set into the wall on a short pedestal standing in the trough
+    const bw=1.2, by=0.95, bh=0.36, lip=by+bh, wy=by+bh*0.94;
+    wfAdd(gb,F,T.cyl,0,0.3,0.02,0.3,by-0.28,0.3,stone,SS);
+    gb.add(fwBowl(),mm(F.M,mat(0,F.y+by-gb.oy,0.02,bw,bh,bw)),stone,null,SS);
+    { const p=F.P(0,0,0.02); fwPool(ch,p[0],p[2],0.446*bw,F.y+wy,0.32); }
+    { const p=F.P(0,0,0.02), land=F.P(0,wy,0.34);
+      fwStream(ch,...F.P(0,1.655,0.28),...land); fwSplash(ch,land[0],land[2],0,land[1],10);
+      fwCurtain(ch,p[0],p[2],bw/2,F.y+lip,0.11,F.y+0.452,40); fwWet(ch,p[0],p[2],bw/2,F.y+lip,0.28*bw,F.y+by,0.18);
+      fwSplash(ch,p[0],p[2],bw/2+0.12,F.y+0.452,40); }
+    const b=wfTrough(gb,F,-1.0,1.0,0.0,0.92,0.5,0.08,0.45,stone);
+    // the trough's water, its rings spreading from the circle where the sheet lands (kind 1, about the basin's middle)
+    fwGrid(ch,fwLod(6,3,2),fwLod(24,12,6),(t,q)=>{ const lx=lerp(b.x0,b.x1,q), z=lerp(b.z0,b.z1,t), p=F.P(lx,0.452,z); return [p[0],p[1],p[2],lx,z-0.02,bw/2+0.12]; },1);
+    ch.obbs.push({x:F.x,z:F.z,hw:1.0,hd:0.48,rot:F.rot,top:Infinity});
+  } else if (kind==='wash'){
+    // a public washing trough: three iron pipes from the wall pouring into a long stone trough, a sloping scrubbing
+    // ledge along its front, and the overflow at one end running off down a channel in the paving
+    const xs=[-1.6,0,1.6];
+    for (const x of xs){ wfAdd(gb,F,T.box,x,0.82,0.02,0.3,0.3,0.04,trim,SS);
+      wfSeg(gb,F,[x,0.97,0.03],[x,0.97,0.26],0.045,FW_IRON); wfSeg(gb,F,[x,0.97,0.26],[x,0.92,0.3],0.045,FW_IRON);
+      fwStreamL(ch,F,[x,0.9,0.305],[x,0.535,0.42]); fwSplashL(ch,F,x,0.535,0.42); }
+    const b=wfTrough(gb,F,-2.5,2.5,0.02,1.02,0.58,0.09,0.535,stone);
+    fwTrough(ch,F,b,0.537,0,0.42,3,1.6);
+    wfAdd(gb,F,T.box,0,0.5,0.96,5.0,0.07,0.36,stone,SS,0,-0.38);
+    // the overflow: a notch at the left end, a sheet into the channel, the channel running out along the wall
+    wfAdd(gb,F,T.box,-2.55,0.5,0.5,0.12,0.035,0.16,stone,SS);
+    fwSheet(ch,F,-2.61,0.44,-2.61,0.56,-1,0,0.535,0.075,0.05);
+    const g=wfTrough(gb,F,-5.0,-2.5,0.3,0.7,0.1,0.07,0.075,stone);
+    fwTrough(ch,F,g,0.077,-2.7,0.5,1,1);
+    ch.obbs.push({x:F.x,z:F.z,hw:2.5,hd:0.52,rot:F.rot,top:Infinity});
+  } else if (kind==='pillar'){
+    // a square pillar standing free, with a moulded cap and a ball, two bronze spouts in its face pouring into a
+    // long trough before it
+    wfAdd(gb,F,T.box,0,0,0,1.0,0.22,0.7,stone,SS); wfAdd(gb,F,T.box,0,0.22,0,0.86,1.58,0.56,stone,SS);
+    wfAdd(gb,F,T.box,0,1.8,0,1.0,0.1,0.7,trim,SS); wfAdd(gb,F,T.box,0,1.9,0,0.9,0.12,0.6,stone,SS);
+    wfAdd(gb,F,T.pyr,0,2.02,0,0.74,0.24,0.5,stone,SS); wfAdd(gb,F,T.sphLo,0,2.24,0,0.2,0.2,0.2,stone,SS);
+    for (const x of [-0.22,0.22]){ wfAdd(gb,F,T.cyl,x,1.28,0.28,0.15,0.03,0.15,trim,SS,0,Math.PI/2);
+      wfSeg(gb,F,[x,1.28,0.29],[x,1.27,0.43],0.04,FW_BRONZE); wfSeg(gb,F,[x,1.27,0.43],[x,1.23,0.47],0.04,FW_BRONZE);
+      fwStreamL(ch,F,[x,1.215,0.475],[x,0.545,0.62]); fwSplashL(ch,F,x,0.545,0.62); }
+    const b=wfTrough(gb,F,-1.3,1.3,0.28,1.0,0.6,0.08,0.545,stone);
+    fwTrough(ch,F,b,0.547,0,0.62,2,0.44);
+    ch.obbs.push({x:F.x,z:F.z,hw:1.3,hd:0.5,rot:F.rot,top:Infinity});
+  }
+}
+
+const NAMES={spout:'Wall spout and trough',niche:'Niche with shell basin',wash:'Washing trough',pillar:'Pillar with two spouts'};
+const Q=new URLSearchParams(location.search);
+const state={kind:Q.get('k')||'spout', view:Q.get('v')||'near', lod:+(Q.get('lod')||0), hour:+(Q.get('h')||10.5), turn:false};
+
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));
+renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.0;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const FOG=hex('#9fc0dc'); scene.fog=new THREE.Fog(FOG,90,1500); scene.background=FOG.clone();
+const camera=new THREE.PerspectiveCamera(60,1,0.05,3000);
+const controls=new OrbitControls(camera,canvas); controls.enableDamping=true;
+// the game's sky colours and lights
+const SKY={ day:{top:hex('#1f5c9c'),mid:hex('#5f95c4'),hor:hex('#9fc0dc'),hs:hex('#d8cde0'),hg:hex('#f0c49a')},
+  dusk:{top:hex('#2c3f74'),mid:hex('#9b7898'),hor:hex('#f2a477'),hs:hex('#d9a08c'),hg:hex('#8a5f55')},
+  night:{top:hex('#040a1a'),mid:hex('#0a1632'),hor:hex('#16264a'),hs:hex('#3a4f86'),hg:hex('#141a2c')} };
+const skyU={uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)}};
+const sky=new THREE.Mesh(new THREE.SphereGeometry(1400,32,16),new THREE.ShaderMaterial({uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
+  vertexShader:`varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`uniform vec3 uTop,uMid,uHor,uSun; varying vec3 vDir;
+    void main(){ vec3 d=normalize(vDir); float y=d.y;
+      vec3 c = y>0.12 ? mix(uMid,uTop,clamp((y-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((y+0.04)/0.16,0.0,1.0));
+      float sd=max(dot(d,uSun),0.0); c += vec3(1.0,0.95,0.85)*(pow(sd,900.0)*6.0 + pow(sd,12.0)*0.35);
+      gl_FragColor=vec4(c,1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`}));
+scene.add(sky);
+const hemi=new THREE.HemisphereLight(hex('#d8cde0'),hex('#f0c49a'),2.3); scene.add(hemi);
+const sun=new THREE.DirectionalLight(hex('#fff1dc'),2.6); sun.castShadow=true; sun.shadow.mapSize.set(4096,4096);
+Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:1,far:400}); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03;
+scene.add(sun,sun.target);
+const SUN_DIR=new THREE.Vector3();
+const mix3=(out,k,wd,wk,wn)=>out.setRGB(SKY.day[k].r*wd+SKY.dusk[k].r*wk+SKY.night[k].r*wn, SKY.day[k].g*wd+SKY.dusk[k].g*wk+SKY.night[k].g*wn, SKY.day[k].b*wd+SKY.dusk[k].b*wk+SKY.night[k].b*wn);
+function daylight(){
+  const ang=(state.hour-6)/24*Math.PI*2; SUN_DIR.set(0.32,Math.sin(ang)*0.94,Math.cos(ang)).normalize();   // (the course of the game's sun, turned so that it falls on the faces of the walls)
+  const e=SUN_DIR.y, wd=smooth((e-0.04)/0.3), wn=smooth((-e-0.02)/0.2), wk=Math.max(0,1-wd-wn);
+  mix3(skyU.uTop.value,'top',wd,wk,wn); mix3(skyU.uMid.value,'mid',wd,wk,wn); mix3(skyU.uHor.value,'hor',wd,wk,wn); skyU.uSun.value.copy(SUN_DIR);
+  scene.fog.color.copy(skyU.uHor.value); scene.background.copy(skyU.uHor.value);
+  mix3(hemi.color,'hs',wd,wk,wn); mix3(hemi.groundColor,'hg',wd,wk,wn); hemi.intensity=2.3*wd+1.5*wk+1.0*wn;
+  const sunUp=smooth((e+0.02)/0.12); sun.color.set('#ff9a5a').lerp(new THREE.Color('#fff1dc'),wd); sun.intensity=sunUp*(1.1+1.5*wd);
+  renderer.toneMappingExposure=1.0+0.35*wn;
+  const h=Math.floor(state.hour), m=Math.round((state.hour-h)*60); document.getElementById('hV').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+}
+
+const mat0=new THREE.MeshLambertMaterial({vertexColors:true});
+fountMat.uniforms.fogColor.value=scene.fog.color;
+
+// the paving of a small square, and a house wall behind each bay
+{ const g=new THREE.PlaneGeometry(120,60,60,30).rotateX(-Math.PI/2), P=g.attributes.position, col=[], c=new THREE.Color();
+  for (let i=0;i<P.count;i++){ const x=P.getX(i), z=P.getZ(i), n=0.5+0.25*Math.sin(x*1.7)*Math.sin(z*1.3); c.copy(C_.piazza).lerp(C_.checkB,n*0.35); col.push(c.r,c.g,c.b); }
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  const m=new THREE.Mesh(g,mat0); m.receiveShadow=true; m.position.set(16,0,5); scene.add(m); }
+
+const BAY=k=>({x:WF_KINDS.indexOf(k)*8, z:0});
+let built=null, water=null;
+function build(){
+  for (const o of [built,water]) if (o){ scene.remove(o); o.geometry.dispose(); }
+  GEN_LOD=state.lod;
+  const gb=new GB(state.lod), R=rng(3), ch={obbs:[],circles:[],fw:null};
+  for (const k of WF_KINDS){ const b=BAY(k), free=k==='pillar', wz=free?-2.6:0;
+    // the wall: rendered stone with a coping, a house front for those that stand free of it
+    gb.add(T.box,mat(b.x,0,wz-0.25,7.6,free?5.5:3.2,0.5),C_.walls[WF_KINDS.indexOf(k)%3],0,SW);
+    gb.add(T.box,mat(b.x,free?5.5:3.2,wz-0.22,7.7,0.12,0.6),C_.trim,null,SS);
+    if (!free) gb.add(T.box,mat(b.x,0,wz+0.01,7.6,0.25,0.06),C_.stoneDark,null,SS);
+    addWallFountain(gb,ch,wfFrame(b.x,0,free?0.4:0,0),k); }
+  built=new THREE.Mesh(gb.geometry(0,0),mat0); built.castShadow=true; built.receiveShadow=true; scene.add(built);
+  const W=ch.fw, g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(W.p,3)); g.setAttribute('wa',new THREE.Float32BufferAttribute(W.a,4)); g.setIndex(W.i);
+  water=new THREE.Mesh(g,fountMat); water.renderOrder=2; water.frustumCulled=false; scene.add(water);
+  document.getElementById('stats').textContent=`${(gb.p.length/9/1000).toFixed(1)} k triangles of stone; ${(W.i.length/3/1000).toFixed(1)} k of water`;
+}
+function aim(){
+  const b=BAY(state.kind), tall=state.kind==='niche', wide=state.kind==='wash', V={
+    near:[[b.x+1.1,tall?1.8:1.55,b.z+(tall?3.8:wide?4.2:3.0)],[b.x,tall?1.4:0.85,b.z+0.4]],
+    far:[[b.x+3.5,1.75,b.z+14.6],[b.x,1.2,b.z]],
+    side:[[b.x+3.2,1.4,b.z+1.6],[b.x,0.8,b.z+0.4]],
+    all:[[12,3.2,20],[12,1,0]] }[state.view];
+  camera.position.set(...V[0]); controls.target.set(...V[1]); controls.update();
+}
+function lights(){ daylight(); const wn=smooth((-SUN_DIR.y-0.02)/0.2); fountMat.uniforms.uNight.value=wn; fountMat.uniforms.uSun.value.copy(SUN_DIR); }
+const sel=document.getElementById('kind'); for (const k of WF_KINDS){ const o=document.createElement('option'); o.value=k; o.textContent=NAMES[k]; sel.appendChild(o); }
+sel.value=state.kind; document.getElementById('view').value=state.view; document.getElementById('lod').value=state.lod; document.getElementById('h').value=state.hour;
+sel.onchange=()=>{ state.kind=sel.value; aim(); };
+document.getElementById('view').onchange=e=>{ state.view=e.target.value; aim(); };
+document.getElementById('lod').onchange=e=>{ state.lod=+e.target.value; build(); };
+document.getElementById('h').oninput=e=>{ state.hour=+e.target.value; lights(); };
+document.getElementById('next').onclick=()=>{ state.kind=WF_KINDS[(WF_KINDS.indexOf(state.kind)+1)%WF_KINDS.length]; sel.value=state.kind; aim(); };
+document.getElementById('turn').onclick=e=>{ state.turn=!state.turn; e.target.classList.toggle('on',state.turn); controls.autoRotate=state.turn; };
+if (Q.get('panel')==='0') document.getElementById('panel').classList.add('hide');
+function resize(){ const w=innerWidth, h=innerHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+addEventListener('resize',resize); resize();
+lights(); build(); aim();
+const t0=performance.now();
+renderer.setAnimationLoop(()=>{ controls.update(); fountMat.uniforms.uTime.value=(performance.now()-t0)/1000;
+  sun.target.position.copy(controls.target); sun.position.copy(controls.target).addScaledVector(SUN_DIR,200); sky.position.copy(camera.position); renderer.render(scene,camera); });
+// the sounds of the fountains, each played in a loop: the spouts' (sounds/water-spout-loop.mp3), and for the niche,
+// whose basin spills all round its lip, the fountains' own (sounds/fountain.mp3). Each is as loud as the nearest
+// fountain that makes it is near (full within 1.5 m, falling as the inverse of the distance beyond), and panned to the
+// side it is on
+const SOUNDS=[{file:'water-spout-loop.mp3',kinds:WF_KINDS.filter(k=>k!=='niche')},{file:'fountain.mp3',kinds:['niche']}];
+let AC=null;
+async function soundOn(){
+  AC=new AudioContext();
+  await Promise.all(SOUNDS.map(async S=>{ const buf=await AC.decodeAudioData(await (await fetch('../sounds/'+S.file)).arrayBuffer());
+    const src=AC.createBufferSource(); src.buffer=buf; src.loop=true; S.gain=AC.createGain(); S.gain.gain.value=0; S.pan=AC.createStereoPanner();
+    src.connect(S.gain).connect(S.pan).connect(AC.destination); src.start(); })); }
+document.getElementById('snd').onclick=async e=>{ if (!AC){ await soundOn(); e.target.classList.add('on'); }
+  else if (AC.state==='running'){ await AC.suspend(); e.target.classList.remove('on'); } else { await AC.resume(); e.target.classList.add('on'); } };
+const _r=new THREE.Vector3(), _right=new THREE.Vector3();
+function soundUpdate(){ if (!AC) return; _right.setFromMatrixColumn(camera.matrixWorld,0);
+  for (const S of SOUNDS){ if (!S.gain) continue;
+    let best=null, bd=1e9; for (const k of S.kinds){ const b=BAY(k), d=Math.hypot(camera.position.x-b.x,camera.position.y-1,camera.position.z-(b.z+0.5)); if (d<bd){ bd=d; best=b; } }
+    _r.set(best.x,1,best.z+0.5).sub(camera.position).normalize();
+    S.gain.gain.setTargetAtTime(Math.min(1,1.5/Math.max(bd,0.1)),AC.currentTime,0.1); S.pan.pan.setTargetAtTime(clamp(_r.dot(_right),-1,1)*0.6,AC.currentTime,0.1); } }
+setInterval(soundUpdate,100);
+window.__fountains={state,aim,build,set(o){ Object.assign(state,o); lights(); build(); aim(); }};
+</script>
+</body>
+</html>
