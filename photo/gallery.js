@@ -15,10 +15,10 @@
 
    createGallery({ renderer, scene, camera, origin, onClose }) -> { add(canvas), open(), close(), get isOpen,
      photos, download(item), handleKey(e), backupBlob() -> Promise<Blob>, readBackup(file), restoreConfirmed() }
-   photos: [{ n, canvas, meta, time, works: [{ canvas, meta, time, style }] }], oldest first, at most 24 photos.
+   photos: [{ n, canvas, meta, time, works: [{ canvas, meta, time, style }] }], oldest first, at most 100 photos.
 */
 
-const KEEP = 24;
+const KEEP = 100;
 const Q_KEY = 'coast.pictureSettings';
 // the version of the stored settings: version 4 replaced the charcoal style with the woodcut, version 5 replaced the
 // impressionist style with the Van Gogh style, version 6 removed the 3D render and version 7 the oil style's optical mixing; the settings of a style that no

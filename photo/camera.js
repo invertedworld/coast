@@ -47,7 +47,7 @@
        fn(canvas, meta) is called on every picture taken with the shutter, in the order added. It may return (or
        resolve to) a canvas, which replaces the picture for the next hook and for the gallery, or nothing to keep it.
    photo.gallery
-       The photos kept, oldest first (at most 24): { n, canvas, meta, time, works }, where works holds the artworks
+       The photos kept, oldest first (at most 100): { n, canvas, meta, time, works }, where works holds the artworks
        made from the photo in the Art Studio, { canvas, meta, time, style }, meta.effect naming the style and
        meta.settings its settings. photo.download(i, j?) saves photo i, or its artwork j, as PNG;
        photo.openGallery() and photo.closeGallery() show and hide the gallery; photo.studio is the gallery itself.
