@@ -12868,7 +12868,8 @@ function updateTrainLights(){
 }
 for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THREE.Mesh(spec.geo,matTrain); m.castShadow=true; m.receiveShadow=true; m.rotation.order='YXZ'; world.add(m);
   const doors=[]; if (!loco) for (const sx of [-1,1]) for (const e of [-1,1]){ const d=new THREE.Mesh(CAR_DOOR,matTrain); d.castShadow=true; d.receiveShadow=true; d.userData={sx,e}; m.add(d); doors.push(d); }
-  train.cars.push({m,L:spec.L,doors,loco,flip:i===5,lamps:loco?locoLamps(m):null}); }
+  train.cars.push({m,L:spec.L,doors,loco,flip:i===5,lamps:loco?locoLamps(m):null});
+  m.traverse(o=>o.layers.enable(REFL_L)); }   // seen in the sea's reflection, doors and lamps with it
 // the car at the front of the train, and the coaches
 const leadCar=()=>train.cars[train.lead?train.cars.length-1:0], isCoach=i=>!train.cars[i].loco;
 let doorOpen=0;
@@ -13050,7 +13051,8 @@ const goods={cars:[],R:null,x:0,dir:1,lead:0,v:0,wait:0,toB:false,legs:[],check:
 // the goods line runs in the open along the shore, never in a tunnel, so it casts no shadows
 const goodsSpot=new THREE.SpotLight(hex('#ffeccc'),0,180,0.3,0.6,1.2); world.add(goodsSpot,goodsSpot.target);
 GOODS_SPEC.forEach((spec,i)=>{ const loco=i===0||i===GOODS_SPEC.length-1, m=new THREE.Mesh(spec.geo,matTrain); m.castShadow=true; m.receiveShadow=true; m.rotation.order='YXZ'; m.visible=false; world.add(m);
-  goods.cars.push({m,L:spec.L,loco,flip:i===GOODS_SPEC.length-1,lamps:loco?locoLamps(m,SHUNT_L,2.85):null}); });
+  goods.cars.push({m,L:spec.L,loco,flip:i===GOODS_SPEC.length-1,lamps:loco?locoLamps(m,SHUNT_L,2.85):null});
+  m.traverse(o=>o.layers.enable(REFL_L)); });   // seen in the sea's reflection
 // a point a given chord length behind (dir=1) or ahead (dir=-1) of x along a branch
 function brBack(B,x,D,dir){ let u=D;
   const z0=brZ(B,x), y0=brY(B,x);
@@ -16746,7 +16748,7 @@ function seaFrame(wdt){
     bright:surfMat.uniforms.uBright.value,paused,detail:onWater?1:0,camera:seaDepth.cam,behind:seaDepth.on?seaDepth.behind:null,gustU:seaGust});
 }
 /* ---------- the sea's reflection ----------
-   The blocks, the distant terrain, the boats and the gulls (layers 1 and REFL_L) are drawn from the eye mirrored in
+   The blocks, the distant terrain, the boats, the trains and the gulls (layers 1 and REFL_L) are drawn from the eye mirrored in
    the sea's mean
    level, at half the resolution, into a target whose alpha is clear where nothing stands, with everything below the
    level cut away by a clipping plane, the shadows not drawn again and the sky left out; the sea reads it back
