@@ -311,11 +311,12 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const ro = document.createElement('button'); ro.type = 'button'; ro.className = 'ro' + (on ? ' on' : ''); ro.innerHTML = ICON.rosette;
     ro.title = on ? 'Take down from the exhibition' : full ? `The exhibition is full (${GALLERY_SLOTS} pictures)` : 'Hang in the exhibition';
     ro.setAttribute('aria-label', ro.title); ro.setAttribute('aria-pressed', String(on)); ro.disabled = full;
-    // the first choice makes the pictures hung until then the player's own, and the rest set aside, so that the rosettes
-    // show exactly what is hung from then on and nothing is hung or moved but by a click
+    // a click first makes the pictures hung the player's own and sets every other aside, those left to the gallery's
+    // choice and those chosen beyond the most a gallery hangs (from a backup or an earlier version) alike, so that the
+    // rosettes show exactly what is hung from then on and nothing is hung or moved but by a click
     ro.addEventListener('click', e => { e.stopPropagation(); if (full) return;
       const touched = new Set([p]);
-      for (const q of photos) for (const it of [q, ...q.works]) if (it.show == null) { it.show = hung.has(it); touched.add(q); }
+      for (const q of photos) for (const it of [q, ...q.works]) if (it.show !== hung.has(it)) { it.show = hung.has(it); touched.add(q); }
       item.show = !on; for (const q of touched) store.put(q); buildSheet(); changed(); });
     wrap.append(ro);
     // and, beneath it, for a picture that records where and when it was taken (or an artwork made from one), the
