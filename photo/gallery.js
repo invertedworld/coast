@@ -260,6 +260,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
         <div class="foot"><div class="info"></div>
           <button class="pri" data-a="art" title="Art Studio">${ICON.easel}<span>Art Studio</span></button>
           <button data-a="go" title="Go to the place and time of this picture">${ICON.compass}<span>Go there</span></button>
+          <button data-a="cp" title="Copy to the clipboard as PNG">${ICON.copy}<span>Copy</span></button>
           <button data-a="dl" title="Download as PNG">${ICON.download}<span>Download PNG</span></button>
           <button class="ib" data-a="del" title="Delete" aria-label="Delete">${ICON.trash}</button></div></div></div>
     <div class="ask" hidden><div role="alertdialog" aria-label="Delete"><h3></h3>
@@ -349,11 +350,14 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     Promise.resolve(goTo(sc, { canvas: src, fov: m.fov, aspect: a, ready: zoom.finished }))
       .then(ok => { if (ok === false) undo(); else if (ok === 'here') { undo(); close(); } }, undo);
   }
+  // btn shows a tick or a cross for a moment, then its own content again (an icon, or the footer's icon and label)
   function copy(item, btn) {
+    const own = btn.innerHTML, ownTitle = btn.title, label = btn.querySelector('span');
     // the PNG is given to the clipboard as a promise, so that the write starts within the click (Safari requires it)
     const blob = item.blob ? Promise.resolve(item.blob) : new Promise((ok, no) => item.canvas.toBlob(b => b ? ok(b) : no(new Error('PNG')), 'image/png'));
-    const mark = ok => { btn.innerHTML = ok ? ICON.check : ICON.close; btn.classList.add('done'); btn.title = ok ? 'Copied' : 'Copy failed';
-      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = ICON.copy; btn.classList.remove('done'); btn.title = 'Copy'; }, 1400); };
+    const base = btn._own || (btn._own = { html: own, title: ownTitle });
+    const mark = ok => { btn.innerHTML = (ok ? ICON.check : ICON.close) + (label ? `<span>${ok ? 'Copied' : 'Copy failed'}</span>` : ''); btn.classList.add('done'); btn.title = ok ? 'Copied' : 'Copy failed';
+      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = base.html; btn.classList.remove('done'); btn.title = base.title; }, 1400); };
     try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => mark(true), () => mark(false)); }
     catch (e) { mark(false); }
   }
@@ -370,7 +374,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       row.append(card(p, null), works); sheet.appendChild(row);
     }
     const nw = photos.reduce((a, p) => a + p.works.length, 0);
-    $(gal, '.sum').textContent = photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · ${nw} ${nw === 1 ? 'artwork' : 'artworks'}` : '';
+    // and how many pictures wear the rosette, of the most a gallery hangs
+    $(gal, '.sum').textContent = photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · ${nw} ${nw === 1 ? 'artwork' : 'artworks'} · ${hung.size} selected for exhibition (maximum ${GALLERY_SLOTS})` : '';
   }
   function showSel() {
     bigZoom.reset(); big.textContent = ''; info.textContent = '';
@@ -394,6 +399,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     if (n > 1) info.append(` · ${n} selected`);
     $(gal, '[data-a="dl"] span').textContent = n > 1 ? `Download ${n} PNGs` : 'Download PNG';
     $(gal, '[data-a="dl"]').disabled = $(gal, '[data-a="del"]').disabled = !sel;
+    $(gal, '[data-a="cp"]').disabled = !(sel && n <= 1);
     $(gal, '[data-a="art"]').disabled = !(sel && !sel.w && n <= 1);
     $(gal, '[data-a="go"]').hidden = !goTo; $(gal, '[data-a="go"]').disabled = !(sel && n <= 1 && sceneOfItem(sel.p, sel.w));
   }
@@ -478,6 +484,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'close') close();
     // the selected items are downloaded one after another, a moment apart, so that the browser takes each of them
+    else if (a === 'cp' && sel && picked.size <= 1) copy(sel.w || sel.p, $(gal, '[data-a="cp"]'));
     else if (a === 'dl' && sel) [...picked].forEach((it, k) => setTimeout(() => download(it), k * 250));
     else if (a === 'del' && sel) {
       // a question first: what is to be deleted, counting the artworks that go with a photograph
@@ -736,7 +743,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   }
   function save() {
     const r = A.result; if (!r || A.saved || A.job) return;
-    r.p.works.push({ canvas: r.canvas, meta: r.canvas.photo, time: r.canvas.photo.time, style: r.style }); store.put(r.p); changed();
+    // a new artwork is not hung in the exhibition until its rosette is chosen (show false)
+    r.p.works.push({ canvas: r.canvas, meta: r.canvas.photo, time: r.canvas.photo.time, style: r.style, show: false }); store.put(r.p); changed();
     A.saved = true; setState('Saved', 1, true); syncButtons(); build();
   }
   // leaving the Art Studio: an unsaved finished render is offered to be saved first; then() runs once it has closed

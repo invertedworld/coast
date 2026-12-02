@@ -17,7 +17,8 @@
      walls      the walls as boxes in the building's frame, { x, z, hw, hd }, for whoever keeps a walker out of them
    pickPictures(set): the pictures a gallery shows, at most GALLERY_SLOTS: those chosen for the exhibition (show true),
    newest first, and after them, while slots remain, the paintings, newest first, or the photographs where there are no
-   paintings, leaving out any set aside (show false); set is the gallery's list of photos ({ canvas, time, show,
+   paintings that may be hung, leaving out any set aside (show false, as a new artwork is until it is
+   chosen); set is the gallery's list of photos ({ canvas, time, show,
    works: [{ canvas, time, show }] }). Each is marked glow where it records the scene it was taken in, so that it can
    be gone to.
    pictureGlow(ow, oh): a faint warm glow round a frame ow by oh, on the wall behind it, for a picture marked glow.
@@ -39,7 +40,8 @@ export function pickPictures(photos) {
     for (const w of p.works || []) all.push({ image: w.canvas, painting: true, time: w.time || p.time, glow: hasScene(p, w), show: w.show, item: { p, w } });
   }
   all.sort((a, b) => b.time - a.time);
-  const anyPainting = all.some(x => x.painting);
+  // (the paintings fill the places left where any painting may be hung, the photographs otherwise)
+  const anyPainting = all.some(x => x.painting && x.show !== false);
   const chosen = all.filter(x => x.show === true), auto = all.filter(x => x.show == null && x.painting === anyPainting);
   return [...chosen, ...auto].slice(0, GALLERY_SLOTS);
 }
