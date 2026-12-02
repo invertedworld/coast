@@ -162,7 +162,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 .gal .cw button.ro svg{width:18px;height:18px}
 .gal .cw button.ro.on{opacity:1;background:#b8862e;color:#fff6e2;border-color:#f0cf86}
 .gal .cw button.ro.on svg circle:first-child{fill:rgba(255,236,190,.28)}
-.gal .cw button.ro:disabled{cursor:default;color:rgba(245,233,215,.4)}
+.gal .cw button.ro:disabled{cursor:not-allowed;color:rgba(245,233,215,.4)}
 .gal .cw button.ro:focus-visible{opacity:1}
 @media (hover:hover){.gal .cw:hover button.ro{opacity:1} .gal .cw button.ro:not(.on):not(:disabled):hover{background:rgba(20,30,40,.92)}}
 @media (hover:none){.gal .cw button.ro{opacity:1}}
@@ -307,11 +307,16 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const wrap = document.createElement('div'); wrap.className = 'cw'; wrap.append(b, cp);
     // the rosette at its corner: worn by the pictures hung in the village galleries, whether chosen or chosen
     // for them; a click hangs the picture or takes it down
-    const on = hung.has(item), full = !on && photos.reduce((k, q) => k + (q.show === true) + q.works.filter(x => x.show === true).length, 0) >= GALLERY_SLOTS;
+    const on = hung.has(item), full = !on && hung.size >= GALLERY_SLOTS;
     const ro = document.createElement('button'); ro.type = 'button'; ro.className = 'ro' + (on ? ' on' : ''); ro.innerHTML = ICON.rosette;
     ro.title = on ? 'Take down from the exhibition' : full ? `The exhibition is full (${GALLERY_SLOTS} pictures)` : 'Hang in the exhibition';
     ro.setAttribute('aria-label', ro.title); ro.setAttribute('aria-pressed', String(on)); ro.disabled = full;
-    ro.addEventListener('click', e => { e.stopPropagation(); item.show = !on; store.put(p); buildSheet(); changed(); });
+    // the first choice makes the pictures hung until then the player's own, and the rest set aside, so that the rosettes
+    // show exactly what is hung from then on and nothing is hung or moved but by a click
+    ro.addEventListener('click', e => { e.stopPropagation(); if (full) return;
+      const touched = new Set([p]);
+      for (const q of photos) for (const it of [q, ...q.works]) if (it.show == null) { it.show = hung.has(it); touched.add(q); }
+      item.show = !on; for (const q of touched) store.put(q); buildSheet(); changed(); });
     wrap.append(ro);
     // and, beneath it, for a picture that records where and when it was taken (or an artwork made from one), the
     // compass returns there
@@ -422,6 +427,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   function add(c) {
     const meta = { ...c.photo }; delete meta.depth;
     const p = { n: ++count, canvas: c, meta, time: meta.time || Date.now(), works: [] };
+    // once the pictures for the exhibition have been chosen, a new photo is not hung until it is chosen too
+    if (photos.some(q => q.show != null || q.works.some(w => w.show === true))) p.show = false;
     photos.push(p); store.put(p);
     while (photos.length > KEEP) store.del(photos.shift());
     changed();
