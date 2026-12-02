@@ -266,6 +266,8 @@ function goThereShow(src,fov,aspect){
       <div class="row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Walk</span></div>
       <div class="row"><span><kbd>Q</kbd><kbd>E</kbd></span><span>Turn</span></div>
       <div class="row"><span><kbd>Space</kbd></span><span>Jump</span></div>
+      <div class="row"><span><kbd>Shift</kbd></span><span>Run</span></div>
+      <div class="row"><span><kbd>Shift</kbd><kbd>Ctrl</kbd></span><span>Ten times as fast (Mac)</span></div>
       <div class="row"><span><kbd>Z</kbd></span><span>Crouch</span></div>
       <div class="row"><span><kbd>X</kbd></span><span>Sit</span></div>
       <div class="row"><span>Mouse</span><span>Look</span></div>
@@ -1901,18 +1903,21 @@ function groundMeshH(x,z){ const i=Math.floor(x), j=Math.floor(z), u=x-i, v=z-j,
   if (u+v<=1){ const a=hgSample(i,j); _gmG[0]=b-a; _gmG[1]=c-a; return a+(b-a)*u+(c-a)*v; }
   const d=hgSample(i+1,j+1); _gmG[0]=d-c; _gmG[1]=d-b; return d+(c-d)*(1-u)+(b-d)*(1-v); }
 function groundWalkH(x,z){ return Math.max(heightAt(x,z),groundMeshH(x,z)); }
-// ground steeper than WALK_STEEP (60 degrees) cannot be walked up, so that the eye is never carried against a face
+// ground steeper than WALK_STEEP (75 degrees) cannot be walked up, so that the eye is never carried against a face
 // closer than the camera's near plane: a step from (x0,z0) on to the bare ground at (x1,z1), standing at g1, is
 // refused where the ground there is that steep and the step climbs it
-const WALK_STEEP=1.73;
+const WALK_STEEP=3.73;   // (at 60 degrees the island's steep banks could no longer be climbed)
 // refused, too, is a step that brings the ground within 0.45 m of the eye (held 1.3 m above the feet, as low as it
 // trails on a climb) higher than the eye, unless it leaves more room than before
 function eyeRoom(x,z,g){ let m=Infinity; for (let k=0;k<8;k++){ const a=k*Math.PI/4; m=Math.min(m,g+1.3-groundWalkH(x+Math.cos(a)*0.45,z+Math.sin(a)*0.45)); } return m; }
 function steepClimb(x0,z0,x1,z1,g1){ const h=groundWalkH(x1,z1); if (Math.abs(g1-h)>0.02) return false;
   { const e=0.25, gx=(groundWalkH(x1+e,z1)-groundWalkH(x1-e,z1))/(2*e), gz=(groundWalkH(x1,z1+e)-groundWalkH(x1,z1-e))/(2*e);
     if (Math.hypot(gx,gz)>WALK_STEEP && gx*(x1-x0)+gz*(z1-z0)>0) return true; }
+  // (a step down is never refused for the eye's room: at the foot of a drop the ground stepped off stands above the
+  // eye, and every step off the edge was refused)
+  const g0=groundWalkH(x0,z0); if (g1<g0-0.02) return false;
   const r1=eyeRoom(x1,z1,g1); if (r1>=0) return false;
-  return r1<eyeRoom(x0,z0,groundWalkH(x0,z0))-1e-3; }
+  return r1<eyeRoom(x0,z0,g0)-1e-3; }
 function walkGround(x,z,y){
   { const f=tunFloor(x,z,y); if (f!==null) return f; }
   const cv=coveAtXZ(x,z); if (!cv || !cv.geo) return groundWalkH(x,z);
@@ -3131,11 +3136,16 @@ function ironRail(gb,ch,ax,az,ay,bx,bz,by,post){ const iron=RAIL_IRON;
 // the ground dips for a moment, and open where a street, a goods line or a cove's path crosses the road. Returns the
 // road's height rh, the wall's middle zs and the ground before it g, or null. hAt is the height function to read: the
 // block's own while it is built, or the exact one for the ground of another block
+// A gap of up to CR_FILL lengths where the ground alone rises within 0.9 m of the road is walled across, so that the
+// wall runs on unbroken; a crossing still leaves it open.
+const CR_FILL=4;
+function crLow(sd,x,hAt){ const zr=coastRoadZ(sd,x); return Math.min(baseH(x,zr-sd*(CR_HW+2.2)),hAt(x,zr-sd*(CR_HW+0.7)),hAt(x,zr-sd*(CR_HW+1.8))); }
+function crDeep(sd,x,hAt){ return crLow(sd,x,hAt)<=coastRoadH(sd,x)-0.9; }
 function crParapet(sd,x,hAt){
-  const low=x=>{ const zr=coastRoadZ(sd,x); return Math.min(baseH(x,zr-sd*(CR_HW+2.2)),hAt(x,zr-sd*(CR_HW+0.7)),hAt(x,zr-sd*(CR_HW+1.8))); };
-  const zr=coastRoadZ(sd,x), rh=coastRoadH(sd,x), zs=zr-sd*(CR_HW+0.35), g=low(x);
-  if (g>rh-0.9) return null;
-  if (!(low(x-1.5)<=coastRoadH(sd,x-1.5)-0.9) && !(low(x+1.5)<=coastRoadH(sd,x+1.5)-0.9)) return null;
+  const zr=coastRoadZ(sd,x), rh=coastRoadH(sd,x), zs=zr-sd*(CR_HW+0.35), g=crLow(sd,x,hAt);
+  if (g>rh-0.9 || (!crDeep(sd,x-1.5,hAt) && !crDeep(sd,x+1.5,hAt))){
+    let lo=false, hi=false; for (let k=1;k<=CR_FILL;k++){ if (!lo && crDeep(sd,x-1.5*k,hAt) && crDeep(sd,x-1.5*(k+1),hAt)) lo=true; if (!hi && crDeep(sd,x+1.5*k,hAt) && crDeep(sd,x+1.5*(k+1),hAt)) hi=true; }
+    if (!lo || !hi) return null; }
   const iv=Math.round(x/C); if (vSegOn(iv,vSegAt(x,zs)) && Math.abs(x-vRoadX(iv,zs))<vRoadW(iv,zs)+0.8) return null;
   if (branchPerp(x,zs)<4.2) return null;
   { const cv=coveInfo(sd,Math.floor(x/CV_SP)); if (cv && Math.abs(x-cv.X)<cv.UX && Math.abs(cvU(cv,x,zs)-cvBuild(cv).pathTop.u)<cv.Ag0+10) return null; }
@@ -6204,11 +6214,16 @@ function genChunk(cx,cz,lod=0){
     const zr=coastRoadZ(sd,x); if (zr<z0||zr>=z0+C) continue;
     // (read from the exact heights, as the ground of every block reads it, so that the two always agree)
     const Q=crParapet(sd,x,heightAtExact); if (!Q) continue; const {rh,zs,g}=Q;
-    const rot=Math.atan2(-(coastRoadZ(sd,x+0.75)-coastRoadZ(sd,x-0.75)),1.5), bot=g-0.8;
-    gb.add(T.box, mat(x,bot,zs,1.56,rh+0.1-bot,0.6,rot), shade(C_.stone,R,0.03), bot, SS);
-    gb.add(T.box, mat(x,rh+0.1,zs,1.56,0.78,0.45,rot), shade(C_.terrace,R,0.02), null, SP);
-    gb.add(T.box, mat(x,rh+0.88,zs,1.58,0.12,0.6,rot), C_.trim, null, SS);
-    ch.obbs.push({x,z:zs,hw:0.78,hd:0.3,rot,top:Infinity});
+    R(); R();   // (the two shades once drawn for each length, kept so that the rest of the block is laid out as before)
+    // each length runs from the line's point at one end to its point at the other, those of its neighbours, and slopes
+    // with the road, so that the wall is one unbroken face and its top one line, in one colour, with no darkening
+    // towards a foot that differs from one length to the next
+    const ya=coastRoadH(sd,x-0.75), yb=coastRoadH(sd,x+0.75), za=coastRoadZ(sd,x-0.75)-sd*(CR_HW+0.35), zb=coastRoadZ(sd,x+0.75)-sd*(CR_HW+0.35);
+    const L=Math.hypot(1.5,zb-za), nx=-(zb-za)/L, nz=1.5/L, rot=Math.atan2(-(zb-za),1.5), bot=g-0.8;
+    const piece=(y0,h,t,col,surf,ext=0)=>{ const k=1+ext/L, M=new THREE.Matrix4().set(1.5*k,0,nx*t,x, (yb-ya)*k,h,0,(ya+yb)/2+y0, (zb-za)*k,0,nz*t,(za+zb)/2, 0,0,0,1);
+      gb.add(T.box, M, col, null, surf); };
+    piece(bot-rh,rh+0.1-bot,0.6,C_.stone,SS); piece(0.1,0.78,0.45,C_.terrace,SP); piece(0.88,0.12,0.6,C_.trim,SS,0.02);
+    ch.obbs.push({x,z:(za+zb)/2,hw:L/2,hd:0.3,rot,top:Infinity});
   }
 
   /* --- strings of lights over alleys and streets --- */
@@ -16539,6 +16554,8 @@ function seaReflPass(){
   R.M.set(0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1).multiply(V.projectionMatrix).multiply(V.matrixWorldInverse);
   U.uReflM.value.copy(R.M); U.uRefl.value=R.rt.texture; U.uReflD.value=R.rt.depthTexture; U.uReflPI.value.copy(V.projectionMatrixInverse);
   const au=renderer.shadowMap.autoUpdate, bg=scene.background, ca=renderer.getClearAlpha(); renderer.getClearColor(_reflClear);
+  // (the shadow map due this frame is left for the main render: drawn here, in the mirrored pass, it left out the cats)
+  const nu=renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate=false;
   renderer.shadowMap.autoUpdate=false; scene.background=null; renderer.setClearColor(0x000000,0);
   const cps=renderer.clippingPlanes; renderer.clippingPlanes=R.planes;
   // (in Orbital mode the sky, the ring across it, is drawn first in the mirrored directions but from the eye itself,
@@ -16548,17 +16565,17 @@ function seaReflPass(){
     if (ORBITAL){ const S=R.skyCam; S.position.copy(cp); S.quaternion.copy(V.quaternion); S.projectionMatrix.copy(V.projectionMatrix); S.projectionMatrixInverse.copy(V.projectionMatrixInverse); S.updateMatrixWorld(true);
       renderer.clippingPlanes=cps; renderer.render(scene,S); renderer.clippingPlanes=R.planes; renderer.autoClear=false; }
     renderer.render(scene,V); }
-  finally { renderer.autoClear=ac; renderer.clippingPlanes=cps; renderer.setRenderTarget(null); renderer.setClearColor(_reflClear,ca); scene.background=bg; renderer.shadowMap.autoUpdate=au; }
+  finally { renderer.autoClear=ac; renderer.clippingPlanes=cps; renderer.setRenderTarget(null); renderer.setClearColor(_reflClear,ca); scene.background=bg; renderer.shadowMap.autoUpdate=au; renderer.shadowMap.needsUpdate=nu; }
 }
 function seaDepthPass(){
   if (!seaDepth.on) return;
   // the pass's camera is the main camera as it is about to be drawn, after everything that moves it this frame
   const d=seaDepth.cam; d.position.copy(camera.position); d.quaternion.copy(camera.quaternion);
   if (d.fov!==camera.fov || d.aspect!==camera.aspect || d.near!==camera.near){ d.fov=camera.fov; d.aspect=camera.aspect; d.near=camera.near; d.updateProjectionMatrix(); }
-  const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false;
+  const au=renderer.shadowMap.autoUpdate, nu=renderer.shadowMap.needsUpdate; renderer.shadowMap.autoUpdate=false; renderer.shadowMap.needsUpdate=false;
   // the world's matrices are brought up to date once, for this pass and the main render after it
   scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate=false; renderer.setRenderTarget(seaDepth.rt); scene.overrideMaterial=seaDepth.mat; renderer.render(scene,seaDepth.cam); scene.overrideMaterial=null;
-  renderer.shadowMap.autoUpdate=au; renderer.setRenderTarget(null);
+  renderer.shadowMap.autoUpdate=au; renderer.shadowMap.needsUpdate=nu; renderer.setRenderTarget(null);
 }
 // (Orbital mode) high on a rim wall, where the whole square of the distant terrain lies beyond WALL_E_FACE, it is sunk
 // behind the face and, past the top of the wall, would lie level 80 m beneath the top: neither it nor its outline is
@@ -16981,7 +16998,10 @@ function frame0(now){
   if (aerFly && started) flyStep(dt,mx,mz);
   if (moving && !aerFly){
     if (ml>1){ mx/=ml; mz/=ml; }
-    const fly=mode==='above', sp=Math.min((fly?Math.max(6,dist*0.45):4.6)*((keys.ShiftLeft||keys.ShiftRight)?(fly?2.5:1.96):1)*(fly?1:1-0.55*crouchK),fly||player.grounded||mode!=='street'?1e9:AIR_SP);
+    // (Shift with Control, on a Mac, walks at ten times the pace, standing up, as it flies at ten times; elsewhere
+    // Control with a key is the browser's)
+    const shK=keys.ShiftLeft||keys.ShiftRight, ctK=FLY_MAC&&(keys.ControlLeft||keys.ControlRight);
+    const fly=mode==='above', sp=Math.min((fly?Math.max(6,dist*0.45):4.6)*(shK?(fly?2.5:ctK?10:1.96):1)*(fly||(shK&&ctK)?1:1-0.55*crouchK),fly||player.grounded||mode!=='street'?1e9:AIR_SP);
     const fx=-Math.sin(yaw), fz=-Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
     const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, ox=player.x, oz=player.z;
     if (fly){ player.x+=vx*dt; player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; eyeY=player.y; }
