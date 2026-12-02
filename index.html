@@ -16121,7 +16121,7 @@ async function goThere(o,pic){
   // mode, the picture being left for the new page to show while its world is built, as before Go there kept to the page
   if ((o && o.o===1)!==ORBITAL){ try{
       if (pic && pic.ready) await pic.ready.catch(()=>{});
-      const sc={...o}; delete sc.c; const link=await sceneLinkOf(sc);
+      const sc={...o}; delete sc.c; delete sc.z; const link=await sceneLinkOf(sc);
       try{ if (pic && pic.canvas) sessionStorage.setItem('coast.goThere',JSON.stringify({t:Date.now(),src:pic.canvas.toDataURL('image/jpeg',0.9),fov:pic.fov,aspect:pic.aspect||pic.canvas.width/pic.canvas.height})); }catch(_){}
       location.assign(link); return true; }
     catch(err){ console.warn('The place could not be gone to:',err); return false; } }
@@ -16135,6 +16135,8 @@ async function goThere(o,pic){
   }catch(err){ console.warn('The place could not be gone to:',err); if (window.__goThere){ window.__goThere.el.remove(); window.__goThere=null; } return false; }
 }
 async function goThereBuild(o){
+  // the world runs on from the picture, paused or not when it was taken (z), and whether or not it was paused before
+  o={...o}; delete o.z; paused=false; lastClock=null;
   seeding=true; soundFadeOut(600);
   try{
     const W='Travelling back…', show=k=>seedShow(k,W,false);
@@ -16147,7 +16149,9 @@ async function goThereBuild(o){
     camera.fov=FOV; camera.near=0.1; camera.far=3600; camera.updateProjectionMatrix(); glowScale();
     const sd=typeof o.s==='string' && o.s.trim() ? seedText(o.s) : SEED_TEXT;
     if (ORBITAL && sd!==SEED_TEXT && STRIP){ STRIP=0; wallForget(); }
-    if (sd!==SEED_TEXT){ SEED_TEXT=sd; SEED=seedNumber(sd); PEOPLE.reset(); resetWorld(); spawnPlayer(); }
+    // (the dinghies of the world left are taken away here, before the scene is restored: left to the next frame's
+    // check of the seed, they went with the one the scene had just put the player in, and the player into the water)
+    if (sd!==SEED_TEXT){ SEED_TEXT=sd; SEED=seedNumber(sd); PEOPLE.reset(); resetWorld(); dgySeed=SEED; dgyReset(); spawnPlayer(); }
     try{ history.replaceState(history.state,'',await sceneLinkOf(o)); }catch(_){}
     scenePlace(o); eyeY=null; lastCell=null;
     let total=0;
