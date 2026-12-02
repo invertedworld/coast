@@ -571,7 +571,7 @@ const shade=(c,R,a=0.05)=>c.clone().multiplyScalar(1+(R()-0.5)*2*a), _tint=new T
 // than its neighbours so that the joints between them read
 const vsTone=(c,i)=>c.clone().multiplyScalar(i%2?0.9:1.04+0.03*Math.sin(i*2.3));
 const GREY_ROCK=hex('#9a948a');
-const SP=1, SR=2, SS=3, SW=4, SB=7; // surface patterns: plaster, roof tiles, stone, wood, brick
+const SP=1, SR=2, SS=3, SW=4, SB=7, SST=14; // surface patterns: plaster, roof tiles, stone, wood, brick, a step's stone
 // a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
 // portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
 // and the sun's light on it with depth, leaving lamps' light as it is
@@ -614,7 +614,7 @@ const T={
 };
 const _nm=new THREE.Matrix3();
 class GB{
-  constructor(lod=0){ this.p=[]; this.n=[]; this.c=[]; this.s=[]; this.oy=0; this.lod=lod; this.glow=null; this.tree=null; this.force=false; }
+  constructor(lod=0){ this.p=[]; this.n=[]; this.c=[]; this.s=[]; this.fl=[]; this.oy=0; this.lod=lod; this.glow=null; this.tree=null; this.force=false; }
   // a tree is built between treeBegin and treeEnd. Beyond full detail its wood (the pieces set on the ground, a trunk
   // or a limb, and those of the trunk's colour) is held back from the dropping of small pieces, and is added whole once
   // the tree is done if any of its leaves were kept, so that a crown drawn at a distance always stands on its trunk,
@@ -622,8 +622,11 @@ class GB{
   treeBegin(){ if (this.lod===0 || this.tree) return false; this.tree={wood:[],leaf:false}; return true; }
   treeEnd(){ const T=this.tree; this.tree=null; if (!T || !T.leaf) return; this.force=true;
     try { for (const a of T.wood) this.add(...a); } finally { this.force=false; } }
-  add(t,m,color,aoBase=0,surf=0){
-    if (this.tree && (aoBase!==null || color===C_.trunk)){ this.tree.wood.push([t,m.clone(),color.clone(),aoBase,surf]); return; }
+  // loc, for a box only, gives each corner its place on its own face in metres (floc), so that a pattern can be laid
+  // square to the box rather than to the world's axes: on the top, across the box and back from its nosing, the end
+  // at local -z (+z where loc.flip); on the sides, along the face and down from the top
+  add(t,m,color,aoBase=0,surf=0,loc=null){
+    if (this.tree && (aoBase!==null || color===C_.trunk)){ this.tree.wood.push([t,m.clone(),color.clone(),aoBase,surf,loc]); return; }
     if (this.lod>0 && !this.force){ // drop pieces too small to read at this distance; simplify round shapes
       const e=m.elements, sx=Math.hypot(e[0],e[1],e[2]), sy=Math.hypot(e[4],e[5],e[6]), sz=Math.hypot(e[8],e[9],e[10]);
       const med=sx+sy+sz-Math.max(sx,sy,sz)-Math.min(sx,sy,sz);
@@ -639,7 +642,9 @@ class GB{
     }
     const P=t.p, N=t.n, e=m.elements, len=P.length, oy=this.oy;
     if (t.smooth) _nm.getNormalMatrix(m);
-    const ne=_nm.elements, pp=this.p, nn=this.n, cc=this.c, ss=this.s;
+    const ne=_nm.elements, pp=this.p, nn=this.n, cc=this.c, ss=this.s, ff=loc?[]:null;
+    if (loc) this.fl.push(pp.length/3,ff);   // (kept with the vertex it begins at, so that it stays in step with them)
+    const lsx=loc?Math.hypot(e[0],e[1],e[2]):0, lsy=loc?Math.hypot(e[4],e[5],e[6]):0, lsz=loc?Math.hypot(e[8],e[9],e[10]):0;
     // (the corners are worked in plain numbers rather than a small array for each triangle: every block adds thousands of
     // triangles, and building them was a good part of its cost)
     const e0=e[0], e1=e[1], e2=e[2], e4=e[4], e5=e[5], e6=e[6], e8=e[8], e9=e[9], e10=e[10], e12=e[12], e13=e[13], e14=e[14];
@@ -667,6 +672,11 @@ class GB{
       else { const fa=0.8+0.2*clamp((ay-ao)/2.4,0,1), fb=0.8+0.2*clamp((by-ao)/2.4,0,1), fq=0.8+0.2*clamp((qy-ao)/2.4,0,1);
         cc.push(cr*fa,cg*fa,cb*fa,cr*fb,cg*fb,cb*fb,cr*fq,cg*fq,cb*fq); }
       ss.push(surf,surf,surf);
+      if (loc){ const tx=(P[i+4]-P[i+1])*(P[i+8]-P[i+2])-(P[i+5]-P[i+2])*(P[i+7]-P[i+1]), ty=(P[i+5]-P[i+2])*(P[i+6]-P[i])-(P[i+3]-P[i])*(P[i+8]-P[i+2]);
+        for (let k=0;k<3;k++){ const lx=P[i+k*3]*lsx, ly=P[i+k*3+1]*lsy, lz=P[i+k*3+2]*lsz, back=loc.flip?lsz/2-lz:lz+lsz/2;
+          if (Math.abs(ty)>Math.abs(tx) && Math.abs(ty)>1e-6) ff.push(lx+lsx/2,ty>0?back:0);
+          else if (Math.abs(tx)>1e-6) ff.push(back,lsy-ly);
+          else ff.push(lx+lsx/2,lsy-ly); } }
     }
   }
   // the positions are stored relative to (ox,0,oz), worked out before they are rounded to single precision
@@ -681,13 +691,17 @@ class GB{
       for (let i=0;i<n.length;i++) N[i]=Math.round(clamp(n[i],-1,1)*127);
       for (let i=0;i<c.length;i++) Cc[i]=h(c[i]);
       for (let i=0;i<s.length;i++) S[i]=s[i];
+      const Ff=new Uint16Array(P.length/3*2), fl=this.fl; for (let k=0;k<fl.length;k+=2){ const o=fl[k]*2, a=fl[k+1]; for (let i=0;i<a.length;i++) Ff[o+i]=h(a[i]); }
       g.setAttribute('normal',new THREE.BufferAttribute(N,3,true));
       g.setAttribute('color',new THREE.Float16BufferAttribute(Cc,3));
       g.setAttribute('surf',new THREE.BufferAttribute(S,1));
+      g.setAttribute('floc',new THREE.Float16BufferAttribute(Ff,2));
     } else {
       g.setAttribute('normal',new THREE.Float32BufferAttribute(this.n,3));
       g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));
       g.setAttribute('surf',new THREE.Float32BufferAttribute(this.s,1));
+      const Ff=new Float32Array(P.length/3*2), fl=this.fl; for (let k=0;k<fl.length;k+=2) Ff.set(fl[k+1],fl[k]*2);
+      g.setAttribute('floc',new THREE.BufferAttribute(Ff,2));
     }
     g.computeBoundingSphere(); return g;
   }
@@ -4572,10 +4586,14 @@ function streetPlan(cx,cz){ const key=cx*1e6+cz; let out=stpCache.get(key); if (
         if (ok){
           const w=2*F.hw((P[i0][2]+u)/2)-(F.alley?0.05:0.3), rot=Math.atan2(x-sx,z-sz);
           // the tread is level at the upper of its two heights; the block runs down into the ground beneath it
-          const top=Math.max(hp[i],hp[i0])+0.02; let low=Math.min(hp[i],hp[i0]);
-          for (const c of obbSamples({x:mx,z:mz,hw:w/2,hd:L/2,rot})) low=Math.min(low,H(c[0],c[1]));
+          const top=Math.max(hp[i],hp[i0])+0.02; let low=Math.min(hp[i],hp[i0]), high=-1e9;
+          for (const c of obbSamples({x:mx,z:mz,hw:w/2,hd:L/2,rot})){ const h=H(c[0],c[1]); low=Math.min(low,h); high=Math.max(high,h); }
+          // a step is planned from the ground along the street's middle, but the street is not always level across its
+          // width (a square's skirt or a cutting's bank may slope over it): a step whose tread would lie more than 5 cm
+          // under the ground anywhere across it, at an edge or a corner, is not built, and the street is left as ground
+          if (high>top+0.05){ i0=i; continue; }
           // (a step whose tread would lie under the ground, where the flight meets a square's paving, is not built)
-        if (top>=H(mx,mz)-0.3) out.push({x:mx,z:mz,w,L,rot,top,low,alley:!!F.alley});
+        if (top>=H(mx,mz)-0.3) out.push({x:mx,z:mz,w,L,rot,top,low,alley:!!F.alley,down:hp[i]<hp[i0]});   // down: the flight falls towards +z, so its nosing is at that end
         }
         i0=i;
       }
@@ -5795,14 +5813,20 @@ function genChunk(cx,cz,lod=0){
     const stepIn=(x,z,dx,dz,go)=>{ for (const [u,v] of [[-1.3,-go/2],[1.3,-go/2],[-1.3,go/2],[1.3,go/2]])
       if (!insideCell(cx,cz,x+dx*v-dz*u,z+dz*v+dx*u,0.1)) return false; return true; };
     for (const {a} of cands){ const dx=Math.cos(a), dz=Math.sin(a);
-      for (const [ri,go] of [[0.24,0.42],[0.27,0.36],[0.3,0.32]]){ const steps=[]; let ok=false;
-        for (let kk=0; kk<48; kk++){ const dd=P.r+0.95+kk*go+go/2, x=P.x+dx*dd, z=P.z+dz*dd, top=P.level-(kk+1)*ri, g=baseH(x,z);
+      // the square's level ground reaches 1.25 m beyond its edge before falling to the hillside, so that the first
+      // treads could lie under it at their edges: where the first would lie more than 5 cm under the ground anywhere
+      // across it, a tread level with the square is laid instead (up to four), a landing at the head of the flight from
+      // which it begins to descend
+      const tHigh=(x,z,go)=>{ let m=-1e9; for (const [u,v] of [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]]){ const vu=v*go/2, uu=u*1.0, px=x+dx*vu-dz*uu, pz=z+dz*vu+dx*uu; m=Math.max(m,heightAt(px,pz),heightAtExact(px,pz)); } return m; };   // (the block's grid of samples, which the ground is drawn from, and the exact height, which is walked on)
+      for (const [ri,go] of [[0.24,0.42],[0.27,0.36],[0.3,0.32]]){ const steps=[]; let ok=false, k0=0, desc=false;
+        for (let kk=0; kk<48; kk++){ const dd=P.r+0.95+kk*go+go/2, x=P.x+dx*dd, z=P.z+dz*dd, g=baseH(x,z); let top=P.level-(kk-k0+1)*ri;
+          if (!desc && k0<4 && tHigh(x,z,go)>top+0.05){ k0++; top=P.level; } else desc=true;
           if (top<=g+0.05){ ok=true;
             // where the ground at the foot lies lower than the hillside (a street levelled into it), further steps carry
             // the flight down to it, so that its last step meets the ground; the flight above is as planned
             // (up to sixteen of them; a flight that would still end above the ground is not built)
             let met=false;
-            for (let k2=kk; k2<kk+16; k2++){ const d2=P.r+0.95+k2*go+go/2, x2=P.x+dx*d2, z2=P.z+dz*d2, t2=P.level-(k2+1)*ri, ga=heightAt(x2,z2);
+            for (let k2=kk; k2<kk+16; k2++){ const d2=P.r+0.95+k2*go+go/2, x2=P.x+dx*d2, z2=P.z+dz*d2, t2=P.level-(k2-k0+1)*ri, ga=heightAt(x2,z2);
               if (t2<=ga+0.05){ met=true; break; }
               if (ga<0.6) break;
               if (!stepIn(x2,z2,dx,dz,go) || roadDist(x2,z2)<0 || railPerp(x2,z2)<5){ ok=false; break; }
@@ -5850,7 +5874,7 @@ function genChunk(cx,cz,lod=0){
       if (stairA!==null){ const rot=Math.atan2(Math.cos(stairA),Math.sin(stairA)), go=stairPlan.go;
       const SP=stairPlan.steps, ux=Math.cos(stairA), uz=Math.sin(stairA);
       for (const {x,z,top,g} of SP){
-        gb.add(T.box, mat(x,g-0.6-P.level,z,2.1,top-g+0.6,go+0.02,rot), shade(C_.stone,R,0.03), g-0.6-P.level, SS);
+        gb.add(T.box, mat(x,g-0.6-P.level,z,2.1,top-g+0.6,go+0.02,rot), shade(C_.stone,R,0.03), null, SST, {flip:true});   // (it falls outwards, along +z)
         ch.obbs.push({x,z,hw:1.05,hd:go/2,rot,top,stair:'belv'});
         ch.placeCircles.push({x,z,r:1.8});
       }
@@ -6030,9 +6054,10 @@ function genChunk(cx,cz,lod=0){
 
   /* --- stepped streets: wherever a street or alley climbs, it is built as stone steps (streetPlan) --- */
   if (!COUNTRY.has(ch.kind)){
-    const stoneC=shade(C_.stoneDark,R,0.03).multiplyScalar(0.95);
+    // (the stone of the walls, without the shading towards the foot that a tall wall has, which darkened every step)
+    const stoneC=shade(C_.stone,R,0.03);
     for (const q of streetPlan(cx,cz)){
-      gb.add(T.box, mat(q.x,q.low-0.8,q.z,q.w,q.top-q.low+0.8,q.L+0.03,q.rot), stoneC, q.low-0.8, SS);
+      gb.add(T.box, mat(q.x,q.low-0.8,q.z,q.w,q.top-q.low+0.8,q.L+0.03,q.rot), stoneC, null, SST, {flip:q.down});
       ch.obbs.push({x:q.x,z:q.z,hw:q.w/2,hd:q.L/2+0.01,rot:q.rot,top:q.top,stair:'street'}); }
   }
 
@@ -7189,12 +7214,12 @@ vec3 groundMacro(vec2 q){ float m1=gmF(q/60.0), m2=gmF(q/190.0+7.3), m3=gmV(q/24
 `;
 function patchBuildings(mat,clip=false,local=false){
   mat.onBeforeCompile=(sh)=>{
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float surf; varying float vSurf; varying float vLit; varying vec3 vWP; varying vec3 vWN; varying vec3 vPP; varying vec3 vPN;')
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float surf; attribute vec2 floc; varying vec2 vFloc; varying float vSurf; varying float vLit; varying vec3 vWP; varying vec3 vWN; varying vec3 vPP; varying vec3 vPN;')
       // a surface in a railway tunnel's bore (boreSurf) has its pattern read back, and the sky's and sun's light on it
       // dimmed with its depth from the portal, to a tenth by 14 m in
-      .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
+      .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
     sh.uniforms.uOrig=origU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
         vec3 n=normalize(vPN);
@@ -7215,10 +7240,15 @@ function patchBuildings(mat,clip=false,local=false){
             float a=pp.x/0.3, ridge=0.5+0.5*cos(6.2832*a), row=fract(pp.y/0.38);
             float id=h21(vec2(floor(a),floor(pp.y/0.38)));
             float aa=PAT_BL(0.05,0.12,fwidth(pp.x)); k=mix(0.88,(0.8+0.2*ridge)*mix(0.78,1.,smoothstep(0.,0.14,row))*(0.9+0.16*id),aa); }
-        } else if (vSurf>2.5 && vSurf<3.5){ vec2 uv=abs(n.y)>0.7?_pp.xz:wallUV(_pp,n); vec2 dw=fwidth(uv); float fw=max(dw.x,dw.y), fa=1.0-smoothstep(0.004,0.02,fw); k=ashlarA(uv,0.75,0.38,fw);
+        } else if ((vSurf>2.5 && vSurf<3.5) || (vSurf>13.5 && vSurf<14.5)){
+          // a step's stone (SST) is laid square to the step from its own face coordinates (vFloc), in smaller blocks
+          // (36 by 18 cm, and 10.8 cm high on the riser) of the walls' stone: on the tread in courses parallel to the nosing, the first beginning at it, and on the riser in courses beginning
+          // at the arris
+          bool st=vSurf>13.5; float bw=st?0.36:0.75, bh=st?(abs(n.y)>0.7?0.18:0.108):0.38;
+          vec2 uv=st?vFloc:abs(n.y)>0.7?_pp.xz:wallUV(_pp,n); vec2 dw=fwidth(uv); float fw=max(dw.x,dw.y), fa=1.0-smoothstep(0.004,0.02,fw); k=ashlarA(uv,bw,bh,fw);
           // dressed stone: each block a little warmer or cooler, its face pitted; on a wall, streaks of grime in columns
           // each running down from a ledge of its own height, and here and there grey-green or orange lichen
-          { float rw=floor(uv.y/0.38); vec2 sid=floor(vec2(uv.x/0.75+0.5*mod(rw,2.),rw)); float t=h21(sid+4.4);
+          { float rw=floor(uv.y/bh); vec2 sid=floor(vec2(uv.x/bw+0.5*mod(rw,2.),rw)); float t=h21(sid+4.4);
             diffuseColor.rgb*=mix(vec3(1.0),mix(vec3(1.07,1.0,0.9),vec3(0.92,0.97,1.04),t)*(0.92+0.14*h21(sid+9.1)),amp*(1.0-smoothstep(0.08,0.25,fw)));
             k*=0.88+0.14*mix(0.5,vn(uv*25.),1.0-smoothstep(0.01,0.04,fw))+0.08*mix(0.5,vn(uv*70.),fa);
             if (abs(n.y)<0.7){
@@ -12011,8 +12041,23 @@ function followStep(dt){
   player.x=P.x; player.z=P.z; player.y=Math.max(0,heightAt(P.x,P.z)); player.vy=0; eyeY=player.y;
   sky.position.copy(camera.position); }
 // 9: back to where the player first stood on this island, at street level
-function homeKey(){ leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null; mode='street';
-  camera.fov=FOV; camera.near=0.1; camera.far=3600; camera.updateProjectionMatrix(); glowScale(); }
+function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null; mode='street';
+  camera.fov=FOV; camera.near=0.1; camera.far=3600; camera.updateProjectionMatrix(); glowScale(); homeTravel(); }
+// the journey back to the start: where the blocks round it are not yet built, 'Travelling…' is shown on the same panel
+// as a new island while those within about 200 m are built, the world waiting, and the player is then set down where
+// spawnPlayer put them; where they are built already, the player is there at once
+async function homeTravel(){
+  const near=(LOD0+3)*(LOD0+3), X=player.x, Z=player.z, Y=player.y, YW=yaw, FP=fpPitch;
+  updateChunks(X,Z,30,true); if (!queue.some(q=>q[2]<=near)) return;
+  seeding=true; const W='Travelling…';
+  try{
+    seedShow(0,W,false); await nextPaint(); let total=0;
+    for (;;){ player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=3;
+      updateChunks(X,Z,30,true); const left=queue.filter(q=>q[2]<=near).length; total=Math.max(total,left);
+      if (!left) break; seedShow(0.95*(1-left/Math.max(1,total)),W,false); await nextPaint(); }
+    player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=1.5; yaw=YW; fpPitch=FP; eyeY=null;
+  } finally { seeding=false; seedEl.hidden=true; last=performance.now(); }
+}
 // out of reach of a landing but within 60 m of land, the dinghy is left afloat and the player set down on the nearest
 // dry, open ground, facing her
 function dinghyToLand(){
@@ -17705,7 +17750,6 @@ function createGulls(parent, opts={}){
         if (R()<h*0.12) b.psiT=ws>2?Math.atan2(-w.x,-w.z)+(R()-0.5)*0.7:b.psi+(R()-0.5)*2;
         b.psi=wrap(b.psi+cl(wrap(b.psiT-b.psi),-1,1)*ease(1.2,h));
         b.nextRaise-=h; if (b.nextRaise<=0){ b.raise=1.8; b.nextRaise=20+R()*60; if (onCall&&R()<0.5*light) onCall({x:b.x,y:b.y,z:b.z,kind:'long'}); }
-        if (b.raise>0) b.raise-=h;
         const dp=Math.hypot(b.x-p.x,b.z-p.z,b.y-(p.y??0));
         let go=dp<b.scareR*(water?1.3:1);
         for (const B of boats) if (water && Math.hypot(B.x-b.x,B.z-b.z)<(B.length||8)*0.5+6) go=true;
@@ -17729,6 +17773,10 @@ function createGulls(parent, opts={}){
           else if (roost) startLand(b,ctx); else startSoar(b,nearestThermal(b),ctx); }
         break; }
       }
+      // the wings raised for a call come down in any mode: a gull startled in the middle of one takes off with them
+      // still up, and they fade into its wingbeat, where the call's time had stood still once it left its perch and
+      // the wings were held up for the whole of its flight
+      if (b.raise>0) b.raise-=h;
       if (b.mode<=FOLLOW||b.mode===TAKEOFF) b.fold+=(0-b.fold)*ease(6,h);
       if (b.mode<=FOLLOW && !b.swoop) b.legs+=(0-b.legs)*ease(3,h);
       if (b.mode!==FOLLOW) b.swoop=0;

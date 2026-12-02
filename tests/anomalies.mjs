@@ -69,6 +69,11 @@ function audit(R) {
         const g = V.heightAt(o.x, o.z);
         if (o.stair !== 'yard' && g < 0.3) add('stair-in-sea', 'error', o.x, o.z, o.top, `a ${o.stair} step standing in the sea or at its edge`);
         if (o.top < g - 0.3) add('stair-buried', 'error', o.x, o.z, g, `a ${o.stair} step's tread lies ${(g - o.top).toFixed(2)} m under the ground`);
+        // and across the whole tread, at its edges and corners, where ground sloping across the street can cover it
+        // though its middle is clear
+        else { let e = -1e9, ex = 0, ez = 0;
+          for (const a of [-0.9, 0, 0.9]) for (const d of [-0.9, 0, 0.9]) { const u = a * o.hw, v = d * o.hd, x = o.x + u * c + v * s, z = o.z - u * s + v * c, h = V.heightAt(x, z) - o.top; if (h > e) { e = h; ex = x; ez = z; } }
+          if (e > 0.15) add('stair-buried', 'error', ex, ez, o.top + e, `a ${o.stair} step's tread lies ${e.toFixed(2)} m under the ground at its edge`); }
         for (const sg of [-1, 1]) {
           const ex = o.x + sg * fx * (half + 0.3), ez = o.z + sg * fz * (half + 0.3);
           let mate = false; for (const c2 of chunksNear(ex, ez)) { for (const q of c2.obbs) if (q !== o && q.stair === o.stair && Math.abs(q.top - o.top) < 0.6 && inObb(q, ex, ez, 0.05)) { mate = true; break; } if (mate) break; }

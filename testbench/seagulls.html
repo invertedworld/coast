@@ -537,7 +537,6 @@ function createGulls(parent, opts={}){
         if (R()<h*0.12) b.psiT=ws>2?Math.atan2(-w.x,-w.z)+(R()-0.5)*0.7:b.psi+(R()-0.5)*2;
         b.psi=wrap(b.psi+cl(wrap(b.psiT-b.psi),-1,1)*ease(1.2,h));
         b.nextRaise-=h; if (b.nextRaise<=0){ b.raise=1.8; b.nextRaise=20+R()*60; if (onCall&&R()<0.5*light) onCall({x:b.x,y:b.y,z:b.z,kind:'long'}); }
-        if (b.raise>0) b.raise-=h;
         const dp=Math.hypot(b.x-p.x,b.z-p.z,b.y-(p.y??0));
         let go=dp<b.scareR*(water?1.3:1);
         for (const B of boats) if (water && Math.hypot(B.x-b.x,B.z-b.z)<(B.length||8)*0.5+6) go=true;
@@ -561,6 +560,10 @@ function createGulls(parent, opts={}){
           else if (roost) startLand(b,ctx); else startSoar(b,nearestThermal(b),ctx); }
         break; }
       }
+      // the wings raised for a call come down in any mode: a gull startled in the middle of one takes off with them
+      // still up, and they fade into its wingbeat, where the call's time had stood still once it left its perch and
+      // the wings were held up for the whole of its flight
+      if (b.raise>0) b.raise-=h;
       if (b.mode<=FOLLOW||b.mode===TAKEOFF) b.fold+=(0-b.fold)*ease(6,h);
       if (b.mode<=FOLLOW && !b.swoop) b.legs+=(0-b.legs)*ease(3,h);
       if (b.mode!==FOLLOW) b.swoop=0;
