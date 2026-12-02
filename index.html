@@ -16836,7 +16836,9 @@ function diveRender(){
   const v=[farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]; farMesh.visible=farGlow.visible=outMesh.visible=sky.visible=false;
   try { return UW.render(renderer,scene,camera,diveAbove); } finally { [farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]=v; } }
 // the camera, while it is raised, draws the frame through its lens instead
-const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>sndPlay('camera_shutter','held',null),quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),onCopy:ok=>toast('Picture',ok?'Copied to the clipboard':'Could not be copied to the clipboard')});
+const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>sndPlay('camera_shutter','held',null),quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),
+  // the mouse captured again on leaving the gallery, where the view it returns to is steered by it
+  onGalleryClose:()=>{ if (started && !TOUCH && !PHOTO.on && (mode!=='above'||aerFly) && document.pointerLockElement!==canvas) lockPointer(); },onCopy:ok=>toast('Picture',ok?'Copied to the clipboard':'Could not be copied to the clipboard')});
 // the galleries also look at the pictures kept once a second, so that they follow them even where the camera's
 // notice of a change does not come (a camera module kept by the browser from before it gave one)
 { let sig=''; setInterval(()=>{ let g=[]; try{ g=PHOTO.api.gallery; }catch(_){ return; }

@@ -129,6 +129,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 .gal h2,.art h2{margin:0;font:400 1.3rem/1 var(--font-display,serif);letter-spacing:.05em}
 .gal header .sum,.art header .src{color:var(--plaster-dim,#d9c8b0);font-size:.9rem;margin-right:auto}
 .gal header .bk{background:transparent;border-color:var(--g-line)}
+.gal header{position:relative}
+.gal header .prog{position:absolute;left:0;right:0;bottom:-1px;height:3px;background:rgba(245,233,215,.08)}
+.gal header .prog i{display:block;height:100%;width:0;background:var(--verdigris,#7cc3ad);transition:width .12s linear}
 @media (max-width:640px){.gal header .bk span{display:none}.gal header .bk{width:40px;padding:0}}
 .gal button,.art button{font:500 .95rem/1 var(--font-body,system-ui);color:var(--plaster,#f5e9d7);background:var(--g-raise2);border:1px solid transparent;border-radius:4px;
   padding:0 14px;height:38px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,opacity .12s}
@@ -254,7 +257,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   gal.innerHTML = `<header><h2>Gallery</h2><span class="sum"></span>
       <button class="bk" data-a="backup" title="Save every picture and its details in a zip file">${ICON.backup}<span>Back up</span></button>
       <button class="bk" data-a="restore" title="Add the pictures from a backup">${ICON.restore}<span>Restore</span></button>
-      <button class="ib" data-a="close" title="Close (G)" aria-label="Close">${ICON.close}</button></header>
+      <button class="ib" data-a="close" title="Close (G)" aria-label="Close">${ICON.close}</button>
+      <div class="prog" role="progressbar" aria-label="Loading the pictures" hidden><i></i></div></header>
     <div class="body"><div class="sheet"></div><div class="split" role="separator" aria-orientation="vertical" aria-label="Resize"></div>
       <div class="view"><div class="big"></div>
         <div class="foot"><div class="info"></div>
@@ -295,7 +299,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   function card(p, w) {
     const item = w || p, b = document.createElement('button'); b.type = 'button';
     b.className = 'card ' + (w ? 'wk' : 'ph') + (picked.has(item) ? ' sel' : '');
-    const im = new Image(); im.src = thumb(item); im.alt = '';
+    const im = new Image(); im.alt = '';
+    if (item.thumb) im.src = item.thumb; else pend.push({ item, im });
     const lab = document.createElement('span');
     if (w) lab.textContent = styleName(w.style);
     else lab.innerHTML = `Photo ${p.n}<em>${hhmm(p.time)}</em>`;
@@ -369,10 +374,31 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   }
   // the pictures the village galleries hang now
   let hung = new Set();
+  /* the progress of filling the gallery, shown as a bar along the foot of its header: first the pictures kept being read
+     from the browser's storage (loading), then the thumbnails of the sheet being made, a few in each frame, so that the
+     page stays responsive and the sheet fills as they are made (pend, those still to make) */
+  const loading = { on: false, done: 0, total: 0 };
+  let pend = [], pendTotal = 0, thumbsRAF = 0;
+  function progress() {
+    // one bar across both: where the pictures were being read while the gallery was open, the reading fills its first
+    // half and the thumbnails the second
+    const read = loading.total ? loading.done / loading.total : 0, made = pendTotal ? 1 - pend.length / pendTotal : 1;
+    const bar = $(gal, '.prog'), frac = loading.on ? read * 0.5 : loading.shown ? 0.5 + made * 0.5 : made;
+    bar.hidden = !(loading.on || pend.length); if (bar.hidden) loading.shown = false; bar.firstChild.style.width = (frac * 100).toFixed(1) + '%';
+    bar.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+  }
+  function thumbsRun() {
+    cancelAnimationFrame(thumbsRAF); pendTotal = pend.length; progress();
+    const step = () => { const t0 = performance.now();
+      while (pend.length && performance.now() - t0 < 12) { const { item, im } = pend.shift(); im.src = thumb(item); }
+      progress(); if (pend.length) thumbsRAF = requestAnimationFrame(step); };
+    if (pend.length) thumbsRAF = requestAnimationFrame(step);
+  }
   function buildSheet() {
     sheet.textContent = '';
     hung = new Set(pickPictures(photos).map(x => x.item.w || x.item.p));
-    if (!photos.length) { sheet.innerHTML = '<span class="none">No pictures</span>'; }
+    pend = [];
+    if (!photos.length && !loading.on) { sheet.innerHTML = '<span class="none">No pictures</span>'; }
     for (let i = photos.length - 1; i >= 0; i--) {
       const p = photos[i], row = document.createElement('div'); row.className = 'set';
       const works = document.createElement('div'); works.className = 'works';
@@ -381,6 +407,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     }
     const nw = photos.reduce((a, p) => a + p.works.length, 0);
     // and how many pictures wear the rosette, of the most a gallery hangs
+    thumbsRun();
     $(gal, '.sum').textContent = photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · ${nw} ${nw === 1 ? 'artwork' : 'artworks'} · ${hung.size} selected for exhibition (maximum ${GALLERY_SLOTS})` : '';
   }
   function showSel() {
@@ -463,16 +490,19 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       try {
         const recs = (await tx('readonly', s => s.getAll())) || [];
         recs.sort((a, b) => a.time - b.time);
-        for (const r of recs.slice(-KEEP)) {
-          const c = await toCanvas(r.png); c.photo = r.meta;
+        const keep = recs.slice(-KEEP);
+        Object.assign(loading, { on: keep.length > 0, done: 0, total: keep.reduce((k, r) => k + 1 + (r.works || []).length, 0) }); if (!gal.hidden) build();
+        const tick = () => { loading.done++; if (!gal.hidden) progress(); };
+        for (const r of keep) {
+          const c = await toCanvas(r.png); c.photo = r.meta; tick();
           const works = [];
-          for (const w of r.works || []) { const wc = await toCanvas(w.png); wc.photo = w.meta; works.push({ canvas: wc, meta: w.meta, time: w.time, style: w.style, blob: w.png, show: w.show }); }
+          for (const w of r.works || []) { const wc = await toCanvas(w.png); wc.photo = w.meta; tick(); works.push({ canvas: wc, meta: w.meta, time: w.time, style: w.style, blob: w.png, show: w.show }); }
           photos.push({ id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works, blob: r.png, show: r.show }); count = Math.max(count, r.n);
         }
         photos.sort((a, b) => a.time - b.time);
-        if (!gal.hidden) build();
+        loading.on = false; loading.shown = !gal.hidden; if (!gal.hidden) build();
         onLoad && onLoad(); changed();
-      } catch (e) { console.warn('The pictures kept could not be read:', e); }
+      } catch (e) { loading.on = false; if (!gal.hidden) build(); console.warn('The pictures kept could not be read:', e); }
     }
     return { put, del, load, toCanvas };
   })();
@@ -752,8 +782,10 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   function save() {
     const r = A.result; if (!r || A.saved || A.job) return;
     // a new artwork is not hung in the exhibition until its rosette is chosen (show false)
-    r.p.works.push({ canvas: r.canvas, meta: r.canvas.photo, time: r.canvas.photo.time, style: r.style, show: false }); store.put(r.p); changed();
-    A.saved = true; setState('Saved', 1, true); syncButtons(); build();
+    const w = { canvas: r.canvas, meta: r.canvas.photo, time: r.canvas.photo.time, style: r.style, show: false };
+    r.p.works.push(w); store.put(r.p); changed();
+    // the gallery, on returning to it, has the new artwork selected
+    A.saved = true; setState('Saved', 1, true); syncButtons(); build(); if (photos.includes(r.p)) select(r.p, w);
   }
   // leaving the Art Studio: an unsaved finished render is offered to be saved first; then() runs once it has closed
   function leaveArt(then) {
@@ -762,7 +794,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   }
   function shutArt() {
     if (A.job) stopJob();
-    A.result = null; ask.hidden = true; art.hidden = true; A.after = null; build(); }
+    A.result = null; ask.hidden = true; art.hidden = true; A.after = null; build();
+    sheet.querySelector('.card.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   art.addEventListener('click', e => {
     const s = e.target.closest('[data-style]'); if (s) return pickStyle(s.dataset.style);
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
