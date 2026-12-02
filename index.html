@@ -209,7 +209,7 @@ function goThereShow(src,fov,aspect){
       <button type="button" class="hb" data-act="jump"><span>Jump in the sea</span><span class="k"><kbd>J</kbd></span></button>
       <button type="button" class="hb" data-act="sit"><span>Sit</span><span class="k"><kbd>X</kbd></span></button>
       <button type="button" class="hb" data-act="camp" data-t><span>Camp</span><span class="k"><kbd>R</kbd></span></button>
-      <button type="button" class="hb" data-act="torch" data-t><span>Torch</span><span class="k"><kbd>F</kbd></span></button>
+      <button type="button" class="hb" data-act="torch" data-t><span>Torch</span><span class="k"><kbd>Y</kbd></span></button>
     </div></div>
     <div class="sec"><h3>Island</h3><div class="btns">
       <button type="button" class="hb" data-act="island"><span>New island</span><span class="k"><kbd>I</kbd></span></button>
@@ -236,7 +236,7 @@ function goThereShow(src,fov,aspect){
   <div class="pane" role="tabpanel" data-pane="gfx" hidden>
     <div class="sec"><h3>View</h3><div class="btns">
       <div class="ctl"><label for="fovIn">Field of view</label><input type="range" id="fovIn" min="50" max="125" step="1"><output id="fovOut"></output><span class="k"><kbd>Shift +</kbd><kbd>−</kbd></span></div>
-      <button type="button" class="hb" data-act="full" data-t><span>Full screen</span><span class="k"><kbd>Tab</kbd></span></button>
+      <button type="button" class="hb" data-act="full" data-t><span>Full screen</span><span class="k"><kbd>F</kbd></span></button>
       <button type="button" class="hb" data-act="perf" data-t><span>Performance overlay</span><span class="k"><kbd>O</kbd></span></button>
     </div></div>
     <div class="sec"><h3>Effects</h3><div class="btns">
@@ -14434,35 +14434,38 @@ function sndFerries(dt){
   }
 }
 // the views are on the number keys: 1 back to the start, 2 the bird's-eye view, 3 the passenger train, 4 the goods train,
-// 5 the ferry, 6 the dinghy, 7 following a gull, 8 following a dolphin, 9 under the water by a wreck, and 0 the view from behind (the train followed, the ferry or the dinghy from astern). Each is translated to the
-// name the handlers below use; the letters that once did the same no longer do (C is still held to dive)
-const VIEW_KEY={Digit1:'ToStart',Numpad1:'ToStart',Digit2:'KeyV',Numpad2:'KeyV',Digit3:'KeyR',Numpad3:'KeyR',Digit4:'KeyG',Numpad4:'KeyG',
-  Digit5:'KeyF',Numpad5:'KeyF',Digit6:'KeyY',Numpad6:'KeyY',Digit7:'Whale',Numpad7:'Whale',Digit8:'Dolphin',Numpad8:'Dolphin',Digit9:'Under',Numpad9:'Under',Digit0:'KeyC',Numpad0:'KeyC'};
-const OLD_VIEW=new Set(['KeyR','KeyG','KeyF','KeyY','KeyV','KeyC']);
+// 5 the ferry, 6 the dinghy, 7 following a whale, 8 following a dolphin, 9 under the water by a wreck, and 0 the next
+// view (the train followed, the ferry or the dinghy from astern). Each is translated to the name of its view; every other
+// key keeps its own code
+const VIEW_KEY={Digit1:'Start',Numpad1:'Start',Digit2:'Aerial',Numpad2:'Aerial',Digit3:'Train',Numpad3:'Train',Digit4:'Goods',Numpad4:'Goods',
+  Digit5:'Ferry',Numpad5:'Ferry',Digit6:'Dinghy',Numpad6:'Dinghy',Digit7:'Whale',Numpad7:'Whale',Digit8:'Dolphin',Numpad8:'Dolphin',
+  Digit9:'Under',Numpad9:'Under',Digit0:'Next',Numpad0:'Next'};
+const toggleFullScreen=()=>{ try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} };
 addEventListener('keydown',e=>{ keys[e.code]=true;
-  const code=VIEW_KEY[e.code]||(OLD_VIEW.has(e.code)?'':e.code);
-  // in the water C dives (it is held, and read by the swimmer), 5 does nothing, and the keys that take the player to a
-  // train or a ferry first bring them out of the water where they are (6 brings a dinghy to the swimmer instead)
+  const code=VIEW_KEY[e.code]||e.code;
+  // in the water 5 does nothing, and the keys that take the player to a train or a ferry first bring them out of the
+  // water where they are (6 brings a dinghy to the swimmer instead)
   const inWater=mode==='swim';
-  if (inWater && !e.repeat && ['KeyR','KeyF','KeyG'].includes(code)) swimLeaveHere();
+  if (inWater && !e.repeat && ['Train','Ferry','Goods'].includes(code)) swimLeaveHere();
   if (code==='KeyJ' && !e.repeat) jumpKey();
-  if (code==='KeyV' && !e.repeat && flying()) flyLand();
-  else if (code==='KeyV' && !e.repeat && !inWater) toggleView();
+  if (code==='Aerial' && !e.repeat && flying()) flyLand();
+  else if (code==='Aerial' && !e.repeat && !inWater) toggleView();
   // sailing, 0 changes between the helm and a view from astern of the dinghy, and the train and ferry keys wait until
   // the player is ashore
-  if (sailD && ['KeyR','KeyC','KeyF','KeyG'].includes(code)){
-    if (code==='KeyC' && !e.repeat && mode==='dinghy'){ dgyChase=!dgyChase; dgyLook.yaw=0; dgyLook.pitch=dgyChase?0.25:0; toast('View',dgyChase?'Astern view':'Helm view'); } }
+  if (sailD && ['Train','Next','Ferry','Goods'].includes(code)){
+    if (code==='Next' && !e.repeat && mode==='dinghy'){ dgyChase=!dgyChase; dgyLook.yaw=0; dgyLook.pitch=dgyChase?0.25:0; toast('View',dgyChase?'Astern view':'Helm view'); } }
   else {
-  if (code==='KeyR' && !e.repeat) toggleTrain();
-  if (code==='KeyC' && !e.repeat && !inWater){ if (mode==='ferry') ferryView(); else toggleChase(); }
-  if (code==='KeyF' && !e.repeat) toggleFerry();
-  if (code==='KeyG' && !e.repeat) toggleGoods(); }
-  if (code==='KeyY' && !e.repeat) dinghyKey();
-  if (e.code==='KeyF' && !e.repeat && (mode==='swim'||mode==='street')) torchOn=!torchOn;
+    if (code==='Train' && !e.repeat) toggleTrain();
+    if (code==='Next' && !e.repeat && !inWater){ if (mode==='ferry') ferryView(); else toggleChase(); }
+    if (code==='Ferry' && !e.repeat) toggleFerry();
+    if (code==='Goods' && !e.repeat) toggleGoods(); }
+  if (code==='Dinghy' && !e.repeat) dinghyKey();
   if (code==='Under' && !e.repeat) underwaterKey();
   if (code==='Whale' && !e.repeat) followKey('whale');
   if (code==='Dolphin' && !e.repeat) followKey('dolphin');
-  if (code==='ToStart' && !e.repeat) homeKey();
+  if (code==='Start' && !e.repeat) homeKey();
+  if (code==='KeyY' && !e.repeat && (mode==='swim'||mode==='street')) torchOn=!torchOn;
+  if (code==='KeyF' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) toggleFullScreen();
   if (code==='KeyB' && e.shiftKey){ if (!e.repeat){ setAO(!aoOn); toast('Ambient occlusion',aoOn?'on':'off'); } }
   else if (code==='KeyB'){ setTilt(!tiltShift); toast('Tilt-shift',tiltShift?'on':'off'); }
   if (code==='KeyU' && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey){ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); }
@@ -14475,7 +14478,7 @@ addEventListener('keydown',e=>{ keys[e.code]=true;
   if (code==='KeyI' && !e.repeat) openIsland();
   if (code==='KeyZ' && !e.repeat && !flying()) crouch=!crouch;
   if (code==='KeyX' && !e.repeat) sitKey();
-  if (e.code==='KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) campKey();
+  if (code==='KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) campKey();
   // on a Mac without these keys, Fn with an arrow gives them: matched by the key as well as by its code
   if (code==='PageUp'||(e.key==='PageUp'&&code!=='PageUp')){ e.preventDefault(); if (!e.repeat) setDrawLvl(1); }
   if (code==='PageDown'||(e.key==='PageDown'&&code!=='PageDown')){ e.preventDefault(); if (!e.repeat) setDrawLvl(-1); }
@@ -14488,8 +14491,6 @@ addEventListener('keydown',e=>{ keys[e.code]=true;
   else if (code==='KeyN' && !e.repeat){ hour=nightU.value>0.5?10:22; SNDS.hour=Math.floor(hour); }   // to night, or back to day, without the bells striking the jump
   if (code==='KeyM' && !e.repeat) setMuted(!muted);
   if (code==='KeyK' && !e.repeat){ setPeopleLevel(PEOPLE.level+(e.shiftKey?-1:1)); }   // 0, no one, to 9
-  // Tab sets full screen
-  if (e.code==='Tab'){ e.preventDefault(); if (!e.repeat) try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} }
   if ((code==='Minus'||code==='NumpadSubtract') && (mode==='street'||(mode==='ferry'&&!feChase)) && !e.repeat) toggleView();
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(code)) e.preventDefault(); });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
@@ -18231,15 +18232,14 @@ window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get
   // go: closes the panel and takes the mouse for the view again; open: closes the panel for something that frees the
   // mouse itself; set: a setting, the panel staying open
   const go=f=>()=>{ close(); f(); if (started && !TOUCH) lockPointer(); }, open=f=>()=>{ close(); f(); }, set=f=>f;
-  const fullScreen=()=>{ try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} };
   const ACT={
     origin:go(()=>press('Digit1')), aerial:go(()=>press('Digit2')), ptrain:go(()=>press('Digit3')), gtrain:go(()=>press('Digit4')),
     ferry:go(()=>press('Digit5')), dinghy:go(()=>press('Digit6')), whale:go(()=>press('Digit7')), dolphin:go(()=>press('Digit8')),
     wreck:go(()=>press('Digit9')), next:go(()=>press('Digit0')),
-    fly:go(()=>{ if (flying()) flyLand(); else flyStart(); }), jump:go(()=>press('KeyJ')), sit:go(()=>sitKey()), camp:go(()=>campKey()), torch:set(()=>press('KeyF')),
+    fly:go(()=>{ if (flying()) flyLand(); else flyStart(); }), jump:go(()=>press('KeyJ')), sit:go(()=>sitKey()), camp:go(()=>campKey()), torch:set(()=>press('KeyY')),
     island:open(()=>openIsland()), share:open(()=>openShare()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
-    full:set(fullScreen), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
+    full:set(toggleFullScreen), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
     nearer:set(()=>setDrawLvl(-1)), further:set(()=>setDrawLvl(1)), auto:set(()=>setDrawLvl(0)),
     camera:open(()=>PHOTO.api.toggle()), snap:open(()=>setTimeout(()=>PHOTO.api.quick(),250)), copy:open(()=>setTimeout(()=>PHOTO.api.copy(),250)),
     gallery:open(()=>PHOTO.api.openGallery()), tele:go(()=>{ if (TELE.on) teleLower(); else teleRaise(); })};
@@ -18302,7 +18302,7 @@ if (TOUCH){
   item(places,'Start',()=>press('Digit1')); item(places,'Aerial',()=>press('Digit2')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying()}); item(places,'Passenger train',()=>press('Digit3'));
   item(places,'Freight train',()=>press('Digit4')); item(places,'Ferry',()=>press('Digit5')); item(places,'Sailing dinghy',()=>press('Digit6'));
   item(places,'Whale',()=>press('Digit7')); item(places,'Dolphin',()=>press('Digit8')); item(places,'Shipwreck',()=>press('Digit9'));
-  item(places,'Next view',()=>press('Digit0')); item(places,'Jump in the sea',()=>press('KeyJ')); item(places,'Torch',()=>press('KeyF'));
+  item(places,'Next view',()=>press('Digit0')); item(places,'Jump in the sea',()=>press('KeyJ')); item(places,'Torch',()=>press('KeyY'));
   item(places,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c});
   const pics=sec('Pictures');
   item(pics,'Camera',()=>PHOTO.api.toggle()); item(pics,'Telescope',()=>{ if (TELE.on) teleLower(); else teleRaise(); },{toggle:()=>TELE.on}); item(pics,'Snapshot',()=>{ closeMenu(); setTimeout(()=>PHOTO.api.quick(),250); },{stay:true}); item(pics,'Gallery and Art Studio',()=>PHOTO.api.openGallery());
@@ -18315,7 +18315,7 @@ if (TOUCH){
   item(viewG,'Tilt-shift',()=>setTilt(!tiltShift),{toggle:()=>tiltShift});
   item(viewG,'Ambient occlusion',()=>setAO(!aoOn),{toggle:()=>aoOn});
   item(viewG,'Reflections',()=>{ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); },{toggle:()=>reflLvl>0,stay:true});
-  item(viewG,'Full screen',()=>{ try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} },{toggle:()=>!!document.fullscreenElement});
+  item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement});
   const nudge=code=>{ keys[code]=true; setTimeout(()=>{ keys[code]=false; },350); };
   item(viewG,'Camera nearer',()=>nudge('Equal'),{stay:true}); item(viewG,'Camera further',()=>nudge('Minus'),{stay:true});
   item(viewG,'Draw nearer',()=>setDrawLvl(-1),{stay:true}); item(viewG,'Draw further',()=>setDrawLvl(1),{stay:true}); item(viewG,'Automatic distance',()=>setDrawLvl(0),{stay:true});
