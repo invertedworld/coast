@@ -3148,6 +3148,8 @@ function crParapet(sd,x,hAt){
     if (!lo || !hi) return null; }
   const iv=Math.round(x/C); if (vSegOn(iv,vSegAt(x,zs)) && Math.abs(x-vRoadX(iv,zs))<vRoadW(iv,zs)+0.8) return null;
   if (branchPerp(x,zs)<4.2) return null;
+  // nor across an alley, whose stepped way climbs to the road and on beyond it
+  for (const A of alleyInfo(Math.floor(x/C),Math.floor(zs/C))) if (Math.abs(A.dir==='h'?zs-A.f(x):x-A.f(zs))<A.hw+1.5) return null;   // (a length's centre, 0.75 m in from its end)
   { const cv=coveInfo(sd,Math.floor(x/CV_SP)); if (cv && Math.abs(x-cv.X)<cv.UX && Math.abs(cvU(cv,x,zs)-cvBuild(cv).pathTop.u)<cv.Ag0+10) return null; }
   return {rh,zs,g}; }
 function buildCitadel(gb,ch,cx,cz){
@@ -4550,7 +4552,9 @@ function streetPlan(cx,cz){ const key=cx*1e6+cz; let out=stpCache.get(key); if (
   if (vSegOn(cx,cz)) flights.push({pt:u=>[vRoadX(cx,u),u],hw:u=>vRoadW(cx,u),u0:hRoadZ(cz,cx*C)+3.6,u1:hRoadZ(cz+1,cx*C)-3.6});
   if (hSegOn(cx,cz)) flights.push({pt:u=>[u,hRoadZ(cz,u)],hw:u=>hRoadW(cz,u),u0:vRoadX(cx,cz*C)+3.6,u1:vRoadX(cx+1,cz*C)-3.6});
   for (const A of alleyInfo(cx,cz)) flights.push(A.dir==='h'?{pt:u=>[u,A.f(u)],hw:()=>A.hw,u0:x0-3,u1:x0+C+3,alley:true}:{pt:u=>[A.f(u),u],hw:()=>A.hw,u0:z0-3,u1:z0+C+3,alley:true});
-  const DU=0.2, RISE=0.18;
+  // (a rise of about 0.17 m on a tread of 0.28 m or more, the gradient at its steepest 0.6, about 31 degrees: at 1 in
+  // 1, with a rise of 0.18 m on treads of 0.2 m, a flight up a steep street looked like a ladder of small steps)
+  const DU=0.1, RISE=0.17;
   for (const F of flights){
     // a street's flight may be carried on up to EXT into the crossroads at either end, but only as far as it stands
     // clear of the ground, so that it comes down to the ground there rather than ending over a drop
@@ -4558,37 +4562,35 @@ function streetPlan(cx,cz){ const key=cx*1e6+cz; let out=stpCache.get(key); if (
     for (let i=0;i<=n;i++){ const u=ua+i*DU, [x,z]=F.pt(u); P.push([x,z,u]); g.push(H(x,z)); }
     // the profile is the ground raised, never lowered, until no stretch of it is steeper than the gradient: a step is
     // never sunk into the ground, and where the ground rises sharply (to a square levelled above the street) the flight
-    // climbs to it beforehand, standing on its own masonry. The gentlest gradient, from 0.65 up to 1, is taken at which
+    // climbs to it beforehand, standing on its own masonry. The gentlest gradient, from 0.45 up to 0.6, is taken at which
     // the flight nowhere stands more than 0.5 m above the ground, so that it meets the streets it crosses and ends on
     // the ground
-    // Where no gradient will do (the ground climbs faster than any stair), the flight has steps only where they stand
-    // on the ground, and a square an alley would have come up into keeps its wall across it
+    // Where no gradient will do (the ground climbs faster than the stair may), the street has no flight, and a square an
+    // alley would have come up into keeps its wall across it
     // the flight is planned only over the stretches of the street outside a station's yard and its edge, so that it
     // is never asked to get down the yard's retaining wall, which has a stair of its own (buildStation)
     // (an alley's flight is likewise planned apart on either side of a street it crosses, so that it comes down to the
     // street's own level there)
     const runs=[]; { let a=-1; for (let i=0;i<=n;i++){ const cut=stCut(P[i][0],P[i][1],0.5) || (F.alley && roadDist(P[i][0],P[i][1])<0.4); if (!cut && a<0) a=i; if ((cut || i===n) && a>=0){ const b=cut?i-1:i; if (b>a) runs.push([a,b]); a=-1; } } }
     const plan=(P,g)=>{ const n=P.length-1;
-      let hp, fits=false;
-      for (const K of [0.65,0.75,0.85,1.0]){ const k=K*DU; hp=g.slice();
+      let hp, fits=false, k=0;
+      for (const K of [0.45,0.5,0.55,0.6]){ k=K*DU; hp=g.slice();
         for (let i=1;i<=n;i++) hp[i]=Math.max(hp[i],hp[i-1]-k);
         for (let i=n-1;i>=0;i--) hp[i]=Math.max(hp[i],hp[i+1]-k);
         let lift=0; for (let i=0;i<=n;i++) lift=Math.max(lift,hp[i]-g[i]);
         if (lift<0.5){ fits=true; break; } }
-      // (where none fits, the profile at the steepest is kept: a stretch of it standing more than 0.5 m clear of the
-      // ground between two places where it meets the ground is a flight raised on its own masonry, climbing to a square
-      // or across a hollow, and is built; a stretch that runs out to an end of the flight would end over a drop, and is
-      // left as the street's own ground. No step is ever sunk into the ground)
-      const keep=new Array(n+1).fill(true);
-      if (!fits){ let a=-1; for (let i=0;i<=n+1;i++){ const up=i<=n && hp[i]-g[i]>0.5; if (up && a<0) a=i; if (!up && a>=0){ if (a===0 || i===n+1) for (let q=a;q<i;q++) keep[q]=false; a=-1; } } }
+      // (where none fits, no flight is built and the street is left as its own ground: a flight steeper than 0.6, or
+      // standing more than 0.5 m clear of the ground, looked wrong)
+      if (!fits) return;
       const inside=u=>u>=F.u0-1e-6 && u<=F.u1+1e-6;
       let i0=0;
       for (let i=1;i<=n;i++){
-        if (Math.abs(hp[i]-hp[i0])<RISE && i<n) continue;
+        // (a step at the sample nearest a rise of RISE, so that on the flight's gradient the rise comes out at about
+        // RISE rather than at the next multiple of the gradient's climb from one sample to the next above it)
+        if (Math.abs(hp[i]-hp[i0])<RISE-k/2 && i<n) continue;
         // within the crossroads only where the flight stands clear of the ground
         if (!inside(P[i0][2]) || !inside(P[i][2])){ const um=(P[i0][2]+P[i][2])/2, [ex,ez]=F.pt(um); if (Math.max(hp[i],hp[i0])-H(ex,ez)<0.35){ i0=i; continue; } }
         if (Math.abs(hp[i]-hp[i0])<0.05){ i0=i; continue; }
-        if (!keep[i] || !keep[i0]){ i0=i; continue; }
         const [sx,sz]=P[i0], [x,z,u]=P[i], L=Math.hypot(x-sx,z-sz), mx=(sx+x)/2, mz=(sz+z)/2;
         const ok=L<2.4 && Math.min(hp[i],hp[i0])>0.4 && H(mx,mz)>0.2 && H(sx,sz)>0.2 && H(x,z)>0.2 && SIDES.every(sd=>Math.abs(mz-coastRoadZ(sd,mx))>CR_HW+1.2) && railPerp(mx,mz)>6 && !stCut(mx,mz,0.5) && !(railCross(Math.round(mx/C))&&Math.abs(mz-railCross(Math.round(mx/C)).z)<10) && (!F.alley || (roadDist(mx,mz)>0.4 && insideCell(cx,cz,mx,mz,-0.5)))
           // and the whole tread over land, not only its middle line, so that no step juts out over a quay's edge
@@ -16254,7 +16256,13 @@ function sceneRestore(o){
     if (m==='stern'){ feChase=true; feLook.yaw=N(l,0); feLook.pitch=clamp(N(l,1,0.3),0.02,1.3); feChaseD=clamp(N(l,2,70),25,400); feSnap=true; }
     else seatIn('ferry',FERRY_SEATS,[fe.lx,fe.lz,fe.ey]); }
   else if ((m==='helm'||m==='astern') && Array.isArray(o.D)){
-    const H=harbourInfo(N(o.D,1,1)<0?-1:1,Math.round(N(o.D,0))), e=H && dinghyBerth(H) && dgyMake(H);
+    // the dinghy of the harbour it came from, or, where the island has since changed and that harbour has none, that
+    // of the nearest harbour that has one, brought to the place
+    let H=harbourInfo(N(o.D,1,1)<0?-1:1,Math.round(N(o.D,0)));
+    if (!H || !dinghyBerth(H)){ const x=N(o.D,2), z=N(o.D,3), n0=Math.floor(x/HARB); let bd=Infinity; H=null;
+      for (const sd of SIDES) for (let n=n0-12;n<=n0+12;n++){ const Q=harbourInfo(sd,n); if (!Q || !dinghyBerth(Q)) continue;
+        const d=Math.hypot(Q.x-x,(Q.z??coastZ(sd,Q.x))-z); if (d<bd){ bd=d; H=Q; } } }
+    const e=H && dgyMake(H);
     if (e){ const x=N(o.D,2), z=N(o.D,3); e.D.moor({x,z,head:N(o.D,4)}); e.D.moor(null);
       ridden=null; player.x=x; player.z=z; player.y=0; player.vy=0; eyeY=null; dinghyBoard(e); { const S=e.D.state; S.u=N(o.D,5); S.boom=N(o.D,6,S.boom); S.sheet=N(o.D,7,S.sheet); } if (Number.isFinite(+o.D[8])) WIND.set({dir:+o.D[8]});
       dgyLook.yaw=N(l,0); dgyLook.pitch=N(l,1,-0.1); if (m==='astern'){ dgyChase=true; dgyChaseD=clamp(N(l,2,11),5,80); } firstCam=true; }
