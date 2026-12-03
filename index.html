@@ -4014,7 +4014,7 @@ const STALL_COL={ wood:'#8a6440', crate:'#b48a58', basket:'#a97b45', orange:'#e8
   appleG:'#8fb043', crust:'#c98a45', crustD:'#a8692f', wine:'#3d2030', wineG:'#2f4a2a', oil:'#a8a03a', glass:'#cfe0d0',
   honey:'#d08a1e', jam:'#9c2a35', apricot:'#e09a3c', lidR:'#c8463c', lidW:'#f1ebe0', cork:'#b58a5a', tomato:'#c8382a',
   pepR:'#c42f22', pepY:'#e8b828', aub:'#4a2a4e', courg:'#4f7a32', lettuce:'#88b34a', cheese:'#f0d48a', rind:'#d6a64e',
-  rindD:'#b8863c', salami:'#7a2f2a', ham:'#a85a3e', string:'#e8dcc4', board:'#b88b5a', label:'#efe6cf', labelB:'#d9c79a' };
+  rindD:'#b8863c', salami:'#7a2f2a', ham:'#a85a3e', string:'#e8dcc4', board:'#b88b5a', crumb:'#f2dcae', label:'#efe6cf', labelB:'#d9c79a' };
 const SC={}; for (const k in STALL_COL) SC[k]=hex(STALL_COL[k]);
 function addStall(gb,H,kind,cv,R){
   // put(surface, template, place, size, colour, turn) adds a piece in the stall's frame; a box is given its face
@@ -4034,7 +4034,15 @@ function addStall(gb,H,kind,cv,R){
       for (let i=0;i<nx;i++) for (let j=0;j<nz;j++){
         const px=x+(i-(nx-1)/2)*2*r+(R()-0.5)*r*0.35, pz=z+(j-(nz-1)/2)*2*r+(R()-0.5)*r*0.35;
         put(sf,T.sphLo,px,y0+r*0.92+L*r*1.45,pz,2*r,2*r*0.9,2*r,shade(cols[Math.floor(R()*cols.length)],R,0.07),R()*6); } } };
-  const basket=(x,z,r,h,y=Y)=>put(SWK,T.bowl,x,y,z,2*r,h,2*r,SC.basket);
+  // a basket with a thicker rim of darker cane
+  const basket=(x,z,r,h,y=Y)=>{ put(SWK,T.bowl,x,y,z,2*r,h,2*r,SC.basket); put(SWK,T.cylS,x,y+h-0.018,z,2*r+0.012,0.022,2*r+0.012,SC.basket.clone().multiplyScalar(0.85)); };
+  // a long loaf in its own frame F, its foot at F's origin and its length L along F's y: a body with rounded ends, and
+  // three pale slashes on the side facing a (the angle from F's x towards its z)
+  const loaf=(F,L,r,a,c)=>{ const e=0.055, pc=c.clone().lerp(SC.crumb,0.6);
+    gb.add(T.cylS,mm(F,mat(0,e,0,2*r,L-2*e,2*r)),c,null,SBR);
+    for (const y of [e,L-e]) gb.add(T.sph,mm(F,mat(0,y,0,2*r,2*e,2*r)),c,null,SBR);
+    for (let i=0;i<3;i++){ const S=mm(F,mat(Math.cos(a)*r*0.86,L*(0.3+0.2*i),Math.sin(a)*r*0.86,1,1,1,Math.PI/2-a));
+      gb.add(T.sph,mm(S,mat(0,0,0,0.022,0.075,0.014,0,0,0.5)),pc,null,SBR); } };
   // a bottle of height h and radius r: its body with a paper label, its shoulder, its neck and its cap
   const bottle=(x,y,z,h,r,c,cap,label)=>{ put(0,T.cylS,x,y,z,2*r,h*0.62,2*r,c); put(0,T.cone,x,y+h*0.62,z,2*r,h*0.16,2*r,c);
     put(0,T.cylS,x,y+h*0.62,z,0.8*r,h*0.36,0.8*r,c); put(0,T.cylS,x,y+h*0.95,z,0.9*r,h*0.07,0.9*r,cap);
@@ -4052,9 +4060,10 @@ function addStall(gb,H,kind,cv,R){
     const B=Y+0.2; put(SCR,T.box,0,Y,-0.33,2.0,0.2,0.32,SC.wood);
     basket(-0.5,-0.33,0.28,0.1,B);
     for (let k=0;k<6;k++){ const a=k/5*Math.PI*2+R(), rr=k?0.15:0; put(SBR,T.sphLo,-0.5+Math.cos(a)*rr,B+0.1+(k?0:0.05),-0.33+Math.sin(a)*rr*0.8,0.18,0.11,0.18,shade(SC.crust,R,0.08)); }
-    put(SWK,T.cyl,0.2,B,-0.36,0.22,0.22,0.22,SC.basket);
-    for (let k=0;k<5;k++){ const a=k/5*Math.PI*2+R()*0.4; put(SBR,T.cylS,0.2+Math.cos(a)*0.05,B+0.06,-0.36+Math.sin(a)*0.05,0.075,0.46,0.075,shade(SC.crust,R,0.1),0,Math.sin(a)*0.25,-Math.cos(a)*0.25); }
-    for (let k=0;k<3;k++) put(SBR,T.sphLo,0.68+(k-1)*0.03,B+0.045,-0.43+k*0.095,0.38,0.09,0.1,shade(SC.crustD,R,0.08),(k-1)*0.08);
+    put(SWK,T.cyl,0.2,B,-0.36,0.26,0.2,0.26,SC.basket); put(SWK,T.cylS,0.2,B+0.185,-0.36,0.275,0.022,0.275,shade(SC.basket,R,0.15).multiplyScalar(0.85));
+    for (let k=0;k<5;k++){ const a=k/5*Math.PI*2+R()*0.4, t=0.1+R()*0.06;
+      loaf(mm(H,mat(0.2+Math.cos(a)*0.035,B+0.02,-0.36+Math.sin(a)*0.035,1,1,1,0,Math.sin(a)*t,-Math.cos(a)*t)),0.46+R()*0.08,0.035,a,shade(SC.crust,R,0.1)); }
+    for (let k=0;k<3;k++) loaf(mm(H,mat(0.88,B+0.035,-0.45+k*0.08,1,1,1,(k-1)*0.06,0,Math.PI/2)),0.4,0.036,0,shade(SC.crustD,R,0.08));
   } else if (kind==='bottles'){
     // a stepped shelf at the back, with the tallest bottles on its upper step
     put(SCR,T.box,0,Y,-0.3,2.0,0.14,0.36,SC.wood); put(SCR,T.box,0,Y,-0.39,2.0,0.3,0.18,SC.wood);
@@ -4062,7 +4071,8 @@ function addStall(gb,H,kind,cv,R){
     for (let k=0;k<12;k++){ const x=-0.92+k*0.167; bottle(x,Y+0.14,-0.22,0.2,0.03,k%3===0?SC.oil:k%3===1?SC.wineG:SC.glass,SC.cork,k%2?SC.label:null); }
     // jars at the front, in rows by kind: honey under white lids, preserves under red gingham
     for (let i=0;i<9;i++) for (let j=0;j<2;j++){ const c=i<3?SC.honey:i<6?SC.jam:SC.apricot; jar(-0.88+i*0.22,Y,0.08+j*0.16,0.11,0.05,c,SC.lidW,i<3?null:SC.lidR); }
-    for (let i=0;i<4;i++) jar(-0.6+i*0.4,Y+0.11+0.025,0.16,0.09,0.045,i%2?SC.honey:SC.jam,SC.lidW,i%2?null:SC.lidR);
+    // smaller jars of honey stacked on the flat lids of the front row of honey
+    for (let i=0;i<3;i++) jar(-0.88+i*0.22,Y+0.11+0.025,0.24,0.09,0.045,SC.honey,SC.lidW,null);
   } else if (kind==='veg'){
     crate(-0.66,0.2,0.6,0.42,0.1); heap(-0.66,0.2,0.54,0.36,Y+0.02,0.042,[SC.tomato]);
     crate(-0.04,0.2,0.56,0.42,0.1); heap(-0.04,0.2,0.5,0.36,Y+0.02,0.045,[SC.pepR,SC.pepY,SC.pepY]);
@@ -7542,7 +7552,7 @@ float ashlarA(vec2 uv, float bw, float bh, float fw){ return mix(0.93, ashlar(uv
    and the distance; each fades to its mean tone where its detail grows finer than a pixel or two (GF), so that nothing
    shimmers. k multiplies the colour and amp is how much of the pattern is shown.
      SCV  15  canvas: a fine weave, soft creases running down the slope, stains, and bleaching by the sun on top
-     SWK  16  wicker: rows of woven cane, each strand rounded and a little lighter or darker
+     SWK  16  wicker: rows of woven cane, each strand rounded, swelling over the stakes and sinking behind them
      SCR  17  sawn boards (built with loc): grain along the board and a gap between boards every 5 cm of a side
      SFR  18  citrus peel: pitted with oil glands, and a paler blush here and there
      SSK  19  a smooth skin (tomatoes, peppers, aubergines, apples, courgettes): faint mottling and pale streaks
@@ -7566,9 +7576,11 @@ void goodsPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inou
     if (n.y>0.5) col=mix(col,vec3(dot(col,vec3(0.3,0.5,0.2))),0.12)*1.04; }
   else if (s<16.5){
     if (abs(n.y)>0.6){ k=mix(0.9,0.72+0.4*vn(p.xz*120.0),GF(0.016)); }
-    else { vec2 uv=wallUV(p,n); float row=floor(uv.y/0.016), u=uv.x/0.032+0.5*mod(row,2.0);
-      float a=sin(3.1416*fract(u))*sin(3.1416*fract(uv.y/0.016));
-      k=mix(0.88,(0.55+0.55*sqrt(max(a,0.0)))*(0.88+0.24*h21(vec2(floor(u),row))),GF(0.016)); } }
+    else { vec2 uv=wallUV(p,n); float row=floor(uv.y/0.011), u=uv.x/0.024+0.5*mod(row,2.0), fv=fract(uv.y/0.011);
+      // each weaver a rounded strand running round the basket, swelling where it passes over a stake and sinking where
+      // it passes behind one, alternately from row to row; the stakes show as faint darker uprights
+      float body=pow(max(sin(3.1416*fv),0.0),0.6), over=0.78+0.22*sin(3.1416*fract(u));
+      k=mix(0.88,(0.5+0.58*body*over)*(0.9+0.2*h21(vec2(floor(u*0.5),row))),GF(0.011)); } }
   else if (s<17.5){ vec2 uv=fl; float side=step(abs(n.y),0.6);
     float g=vn(vec2(uv.x*9.0,uv.y*160.0))*0.6+vn(vec2(uv.x*30.0,uv.y*500.0))*0.4;
     k=0.86+0.22*mix(0.5,g,GF(0.004));
@@ -7580,10 +7592,10 @@ void goodsPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inou
   else if (s<19.5){ float m=vn3(p*30.0,n), st=vn3(vec3(p.x*12.0,p.y*90.0,p.z*12.0),n);
     k=0.9+0.16*m; col=mix(col,col*vec3(1.15,1.12,0.85),0.35*smoothstep(0.6,0.85,st)*GF(0.01)); }
   else if (s<20.5){ float top=smoothstep(0.2,0.9,n.y), m=vn3(p*22.0,n);
-    float score=abs(vn3(p*14.0+3.0,n)-0.5), crack=1.0-smoothstep(0.0,0.05,score);
+    float score=abs(vn3(p*14.0+3.0,n)-0.5), crack=1.0-smoothstep(0.0,0.025,score);
     col*=mix(vec3(1.0),vec3(0.78,0.68,0.58),top*(0.5+0.5*m));
-    col=mix(col,vec3(0.96,0.9,0.8)*0.9,0.22*smoothstep(0.5,0.85,vn3(p*70.0,n))*(1.0-top));
-    col=mix(col,vec3(0.95,0.85,0.62),0.6*crack*top*GF(0.008));
+    col=mix(col,vec3(0.96,0.9,0.8)*0.9,0.12*smoothstep(0.6,0.9,vn3(p*160.0,n))*GF(0.006));
+    col=mix(col,vec3(0.95,0.85,0.62),0.25*crack*top*GF(0.008));
     k=0.92+0.12*mix(0.5,vn3(p*160.0,n),GF(0.006)); }
   else if (s<21.5){ k=(0.86+0.2*vn3(p*18.0,n))*mix(1.0,0.9+0.2*vn3(p*240.0,n),GF(0.004));
     col=mix(col,col*vec3(0.82,0.78,0.7),0.4*smoothstep(0.5,0.85,vn3(p*7.0+2.0,n))); }
