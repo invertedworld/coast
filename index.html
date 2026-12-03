@@ -5069,7 +5069,7 @@ const WF_EXT={spout:[-0.85,0.85,0,0.74], niche:[-1.0,1.0,0,0.92], wash:[-2.8,2.5
 function wfSnd(ch,F,lx,ly,id){ const p=F.P(lx,ly,0.4); (ch.snd||(ch.snd=[])).push({id,x:p[0],y:p[1],z:p[2]}); }
 // the space a fountain takes, as a box that bars the way (its basin or niche stands higher than a step)
 function wfObb(ch,F,kind){ const [x0,x1,z0,z1]=WF_EXT[kind==='wash'&&F.channel?'washc':kind], cx=(x0+x1)/2, cz=(z0+z1)/2, c=Math.cos(F.rot), s=Math.sin(F.rot);
-  ch.obbs.push({x:F.x+cx*c+cz*s,z:F.z-cx*s+cz*c,hw:(x1-x0)/2,hd:(z1-z0)/2,rot:F.rot,top:Infinity}); }
+  ch.obbs.push({x:F.x+cx*c+cz*s,z:F.z-cx*s+cz*c,hw:(x1-x0)/2,hd:(z1-z0)/2,rot:F.rot,top:Infinity,fount:true}); }
 function addWallFountain(gb,ch,F,kind){
   const stone=C_.stone, trim=C_.trim;
   if (kind==='spout'){
@@ -5178,7 +5178,7 @@ function addHouseFountain(gb,ch,o,w,d,base,dx,h){
       if (v>z1+1){ if (ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z))){ ok=false; break; } continue; }
       if (inside){ gmin=Math.min(gmin,g); gmax=Math.max(gmax,g); } else outer.push(g);
       if (g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
-        || ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z)) || ch.circles.some(e=>Math.hypot(x-e.x,z-e.z)<e.r)
+        || ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z)) || ch.circles.some(e=>Math.hypot(x-e.x,z-e.z)<e.r+(inside?0.35:0))
         || (inside && ch.place.some(b=>obbIn(b,x,z)))
         || (inside && alleyInfo(Math.floor(x/C),Math.floor(z/C)).some(A=>(A.dir==='h'?Math.abs(z-A.f(x)):Math.abs(x-A.f(z)))<A.hw+0.1))){ ok=false; break; } }
     const lv=gmax;
@@ -5558,10 +5558,12 @@ function buildStation(gb,ch,R,S){
       // across the landing's far end, from the open edge to the wall
       { const [ax,az]=at(x0-dir*0.8,oe(x0)), [bx,bz]=at(x0-dir*0.8,sd*(face(x0)-0.05)); ironRail(gb,ch,ax,az,top,bx,bz,top,true); }
       gaps.push([x0-0.75,x0+0.75]); }
+    // (a railing that runs to the end of a length is ended with a post there unless the next length's carries it on)
+    let pend=null; const flush=()=>{ if (pend) ironPost(gb,...pend); pend=null; };
     for (let x=S.x-40; x<S.x+40-0.01; x+=2){ const xb=Math.min(x+2,S.x+40), hA=stHalf(S,x), hB=stHalf(S,xb);
       const [ax,az]=at(x,sd*(hA+ST_EDGE+0.1-TH/2)), [bx,bz]=at(xb,sd*(hB+ST_EDGE+0.1-TH/2)), [gxa,gza]=at(x,sd*(hA+ST_EDGE+0.6)), [gxb,gzb]=at(xb,sd*(hB+ST_EDGE+0.6));
       const ya=railY(x)-0.2, yb=railY(xb)-0.2, ta=heightAt(gxa,gza)+0.1, tb=heightAt(gxb,gzb)+0.1;
-      if (Math.max(ta-ya,tb-yb)<ST_WALL+0.1) continue;
+      if (Math.max(ta-ya,tb-yb)<ST_WALL+0.1){ flush(); continue; }
       const A=Math.max(ta,ya+0.3), B=Math.max(tb,yb+0.3), lo=Math.min(ya,yb)-0.8;
       shearBox(gb,ax,az,A,bx,bz,B,Math.max(A,B)-lo,TH,stone,SS);
       shearBox(gb,ax,az,A+0.1,bx,bz,B+0.1,0.12,TH+0.16,C_.trim,0);
@@ -5570,8 +5572,11 @@ function buildStation(gb,ch,R,S){
       // where a stair's landing meets it
       if (Math.min(A-ya,B-yb)>1.5){ const parts=[[x,xb]];
         for (const [g0,g1] of gaps) for (let q=parts.length-1;q>=0;q--){ const [p0,p1]=parts[q]; if (g1<=p0||g0>=p1) continue; parts.splice(q,1,...[[p0,g0],[g1,p1]].filter(([u,v])=>v-u>0.05)); }
+        if (!parts.length || parts[0][0]>x+0.01) flush(); pend=null;
         for (const [p0,p1] of parts){ const [rx,rz]=at(p0,sd*(face(p0)+0.12)), [sx2,sz2]=at(p1,sd*(face(p1)+0.12)), t0=lerp(A,B,(p0-x)/(xb-x))+0.16, t1=lerp(A,B,(p1-x)/(xb-x))+0.16;
-          ironRail(gb,ch,rx,rz,t0,sx2,sz2,t1,true); if (p1<xb-0.01) ironPost(gb,sx2,sz2,t1); } } } }
+          ironRail(gb,ch,rx,rz,t0,sx2,sz2,t1,true); if (p1<xb-0.01) ironPost(gb,sx2,sz2,t1); else pend=[sx2,sz2,t1]; } }
+      else flush(); }
+    flush(); }
   // canopy on iron posts over the middle of the platform
   for (let x=S.x-14; x<=S.x+14; x+=4){ const [px,pz]=at(x,sd*4.1), ry=railY(x); gb.add(T.cyl8, mat(px,platTop(x),pz,0.16,3.3,0.16), posts, null); ch.circles.push({x:px,z:pz,r:0.15,top:Infinity}); }
   // the roof and the board along its edge over the track are laid in lengths of 2 m, each sheared from the rails'
@@ -13355,7 +13360,7 @@ function buildLoco(cut=false){
   dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
   return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
-    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1}))};
+    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1,near:1.2,pref:sx<0?0.2:0}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
 const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
@@ -13371,8 +13376,9 @@ function locoLamps(m,L=LOCO_L,top=3.25){ const out=[];
 // bonnet over the engine towards its outer end, with walkways and handrails along it, in blue with yellow and
 // black stripes on its buffer beams.
 const SHUNT_L=8;
-function buildShunter(){
-  const gb=new GB(), L=SHUNT_L, dark=hex('#26262a'), body=hex('#2d5f9e'), glass=hex('#2c3640'), roofC=hex('#5d6066'), yellow=hex('#e2b22c'), steel=hex('#7d8086');
+function buildShunter(cut=false){
+  const gb=new GB(), gl=new GB(), L=SHUNT_L, dark=hex('#26262a'), body=hex('#2d5f9e'), roofC=hex('#5d6066'), yellow=hex('#e2b22c'), steel=hex('#7d8086');
+  const A=(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry,rx,rz),c,null,s,loc);
   // frame, wheels with coupling rods, and buffer beams striped yellow and black at both ends
   gb.add(T.box, mat(0,0.75,0,2.7,0.3,L), dark, null);
   for (const dz of [-2.2,0,2.2]) for (const sx of [-1,1]){ gb.add(T.cylC, mat(sx*0.72,0.5,dz,1.0,0.12,1.0,0,0,Math.PI/2), hex('#3a3632'), null);
@@ -13382,12 +13388,76 @@ function buildShunter(){
     for (let k=-3;k<=3;k++) gb.add(T.boxC, mat(k*0.38,0.72,e*(L/2+0.13),0.14,0.42,0.02,0,0,0.6), dark, null);
     for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,e*(L/2+0.3),0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,e*(L/2+0.49),0.46,0.04,0.46,0,Math.PI/2), dark, null); }
     gb.add(T.boxC, mat(0,0.75,e*(L/2+0.25),0.3,0.22,0.3), dark, null); }
-  // the cab at the inner (-z) end, windows all round
-  const c0=-L/2+0.2, c1=-L/2+2.6, cz=(c0+c1)/2;
-  gb.add(T.box, mat(0,0.9,cz,2.7,2.7,c1-c0), body, null);
-  gb.add(T.box, mat(0,3.6,cz,2.9,0.12,c1-c0+0.3), roofC, null);
-  for (const sx of [-1,1]) gb.add(T.boxC, mat(sx*1.36,2.75,cz,0.04,0.75,1.6), glass, null, 5);
-  for (const e of [-1,1]) for (const sx of [-0.65,0.65]) gb.add(T.boxC, mat(sx,2.75,e>0?c1+0.01:c0-0.01,0.85,0.75,0.04), glass, null, 5);
+  // the cab at the inner (-z) end, windows all round: hollow, its walls an outer skin in blue and an inner lining, grey-
+  // green below and pale above, round the openings; a floor of chequer plate, a ceiling with a lamp, and clear glass
+  const c0=-L/2+0.2, c1=-L/2+2.6, cz=(c0+c1)/2, FL=1.12, XO=1.35, XM=1.32, XI=1.29, TOP=3.6, CE=3.46;
+  const upper=hex('#e2e2d4'), lower=hex('#85958c'), deskC=hex('#75837c'), panelC=hex('#46504c'), topC=hex('#3a3d3f'), seatC=hex('#56657c'), black=hex('#1c1e20'), chromeC=hex('#b9bcbf');
+  const lining=v=>v<2.0?lower:upper;
+  const wall=(ax,p0,p1,u0,u1,v0,v1,holes,cf,vs=[])=>{
+    for (const [a,b,c,d] of wallRects(u0,u1,v0,v1,holes)){ const cuts=[c,...vs.filter(v=>v>c&&v<d),d];
+      for (let k=0;k<cuts.length-1;k++){ const y=cuts[k], h=cuts[k+1]-y, col=cf((y+cuts[k+1])/2); if (h<1e-4||b-a<1e-4) continue;
+        if (ax==='x') A(T.box,(a+b)/2,y,(p0+p1)/2,b-a,h,p1-p0,col); else A(T.box,(p0+p1)/2,y,(a+b)/2,p1-p0,h,b-a,col); } } };
+  const WF=[[-1.12,-0.2,2.3,3.2],[0.2,1.12,2.3,3.2]], WSd=[[cz-0.8,cz+0.8,2.3,3.2]];
+  A(T.box,0,0.9,cz,2*XO,FL-0.02-0.9,c1-c0,body);
+  for (const [z0,z1,zi0,zi1] of [[c1-0.03,c1,c1-0.06,c1-0.03],[c0,c0+0.03,c0+0.03,c0+0.06]]){
+    wall('x',z0,z1,-XO,XO,FL-0.02,TOP,WF,()=>body); wall('x',zi0,zi1,-XM,XM,FL-0.02,TOP,WF,lining,[2.0]); }
+  for (const sx of [-1,1]){ const o=sx>0?[XM,XO]:[-XO,-XM], n=sx>0?[XI,XM]:[-XM,-XI];
+    wall('z',...o,c0,c1,FL-0.02,TOP,WSd,()=>body); wall('z',...n,c0+0.06,c1-0.06,FL-0.02,TOP,WSd,lining,[2.0]);
+    gl.add(T.boxC,mat(sx*(XM+0.015),2.75,cz,0.008,0.9,1.6),hex('#a9bcc6'),null);
+    A(T.boxC,sx*(XI+0.005),2.75,cz,0.02,0.9,0.035,black); }
+  for (const z of [c1-0.015,c0+0.015]) for (const [x0,x1,yb,yt] of WF){ gl.add(T.boxC,mat((x0+x1)/2,(yb+yt)/2,z,x1-x0,yt-yb,0.008),hex('#a9bcc6'),null); }
+  // the rubber round the front and back windows, inside and out
+  for (const z of [c1+0.005,c1-0.065,c0-0.005,c0+0.065]) for (const [x0,x1,yb,yt] of WF){ const xc=(x0+x1)/2, w=x1-x0;
+    A(T.boxC,xc,yb+0.015,z,w+0.04,0.03,0.015,black); A(T.boxC,xc,yt-0.015,z,w+0.04,0.03,0.015,black);
+    for (const x of [x0+0.015,x1-0.015]) A(T.boxC,x,(yb+yt)/2,z,0.03,yt-yb,0.015,black); }
+  if (!cut) A(T.box,0,TOP,cz,2.9,0.12,c1-c0+0.3,roofC);
+  A(T.box,0,FL-0.02,cz,2*XI,0.02,c1-c0-0.12,hex('#8d9093'),SCP,0,0,0,{});
+  if (!cut){ A(T.box,0,CE,cz,2*XI,0.05,c1-c0-0.12,upper);
+    A(T.cylC,0,CE-0.02,cz,0.3,0.04,0.3,hex('#fff1c8'),6); A(T.cylC,0,CE-0.005,cz,0.36,0.01,0.36,chromeC); }
+  // the driver's desk at -x across the front: a raked panel of gauges under the window, the controls on its top
+  const KZ=c1-0.62, DT=1.95, DX0=-XI, DX1=-0.08, ZF=c1-0.06;
+  A(T.box,(DX0+DX1)/2,FL,(KZ+ZF)/2,DX1-DX0,DT-FL,ZF-KZ,deskC);
+  A(T.box,(DX0+DX1)/2,DT,(KZ-0.02+ZF)/2,DX1-DX0+0.02,0.015,ZF-KZ+0.02,topC);
+  const P0z=KZ+0.26, P0y=DT, th=Math.atan2(0.22,ZF-0.02-P0z), Ls=Math.hypot(0.22,ZF-0.02-P0z), ct=Math.cos(th), st=Math.sin(th);
+  const onSlope=(sv,x,h)=>[x,P0y+sv*st+h*ct,P0z+sv*ct-h*st];
+  { const [x,y,z]=onSlope(Ls/2,(DX0+DX1)/2,-0.11); A(T.boxC,x,y,z,DX1-DX0,0.22,Ls,panelC,0,0,-th); }
+  const dial=(x,sv,D,code,needles)=>{ const [px,py,pz]=onSlope(sv-D/2,x,0.004), M=mat(px,py,pz,1,1,1,Math.PI,th-Math.PI/2);
+    gb.add(T.box,mm(M,mat(0,0,0,D,D,0.008)),panelC,null,code,{});
+    for (const [t,c] of needles||[]){ const a=-2.35619+4.71239*t; gb.add(T.box,mm(M,mat(0,D/2,0.006,0.004,D*0.42,0.003,0,0,-a)),c,null); gb.add(T.cylC,mm(M,mat(0,D/2,0.007,0.014,0.006,0.014,0,Math.PI/2)),black,null); }
+    return M; };
+  const speedo=mm(dial(-0.7,0.26,0.2,SDL),mat(0,0.1,0.007));
+  dial(-0.98,0.22,0.13,SDS,[[0.55,hex('#c8281e')],[0.85,black]]); dial(-0.42,0.22,0.13,SDS,[[0.4,black]]); dial(-0.26,0.22,0.13,SDS,[[0.66,black]]);
+  [['#e0412c',-1.1],['#e8a33a',-0.98],['#57c26a',-0.86],['#f2efe0',-0.5],['#4f86d9',-0.38]].forEach(([c,x])=>{
+    const [px,py,pz]=onSlope(Ls-0.05,x,0.006); A(T.cylC,px,py,pz,0.028,0.012,0.028,hex(c),6,0,Math.PI/2-th); });
+  const top=DT+0.015;
+  A(T.box,-0.3,top,KZ+0.15,0.14,0.08,0.2,hex('#3a3e40')); A(T.cylC,-0.3,top+0.08,KZ+0.15,0.16,0.12,0.16,hex('#2b2d2f'),0,0,0,Math.PI/2);
+  A(T.cylC,-0.3,top+0.2,KZ+0.11,0.022,0.22,0.022,chromeC,0,0,-0.35); A(T.sph,-0.3,top+0.31,KZ+0.07,0.06,0.06,0.06,black);
+  A(T.cylC,-1.1,top+0.04,KZ+0.15,0.17,0.08,0.17,hex('#45494c')); A(T.cylC,-1.1,top+0.09,KZ+0.15,0.11,0.03,0.11,hex('#b08a3a'));
+  A(T.boxC,-1.04,top+0.12,KZ+0.08,0.03,0.025,0.2,black,0,0.35); A(T.sph,-1.0,top+0.12,KZ-0.01,0.045,0.045,0.045,black);
+  [['#3fae55',-0.86],['#d6402f',-0.78],['#e0e0d8',-0.7],['#e8b03a',-0.62]].forEach(([c,x])=>A(T.cylC,x,top+0.008,KZ+0.06,0.03,0.016,0.03,hex(c)));
+  A(T.boxC,-0.16,top+0.05,KZ+0.1,0.025,0.1,0.025,black,0,0,0.3);
+  A(T.box,-0.55,top,KZ+0.18,0.17,0.006,0.24,hex('#7a5a3e'),0,0.04); A(T.box,-0.55,top+0.006,KZ+0.19,0.15,0.003,0.21,hex('#f2efe6'),0,0.04);
+  // the second man's shelf at +x: the radio and its handset, a flask and a cap
+  const AX0=0.08, AZ=c1-0.5, AT=1.92;
+  A(T.box,(AX0+XI)/2,FL,(AZ+ZF)/2,XI-AX0,AT-FL,ZF-AZ,deskC); A(T.box,(AX0+XI)/2,AT,(AZ-0.02+ZF)/2,XI-AX0+0.02,0.015,ZF-AZ+0.02,topC);
+  const at2=AT+0.015;
+  A(T.box,0.45,at2,AZ+0.24,0.3,0.12,0.2,hex('#3a3e40')); A(T.boxC,0.45,at2+0.08,AZ+0.139,0.12,0.03,0.003,hex('#7fdc8a'),6);
+  A(T.boxC,0.66,at2+0.06,AZ+0.24,0.05,0.12,0.06,black);
+  A(T.cylS,0.95,at2,AZ+0.24,0.08,0.26,0.08,hex('#8a2b22')); A(T.cylC,1.15,at2+0.035,AZ+0.2,0.2,0.07,0.21,hex('#26304a'));
+  // two high seats on pedestals, so that the eye sees forward over the bonnet; the driver's with arms
+  const seat=(x,z,arms)=>{ const sy=FL+0.8;
+    A(T.box,x,FL,z,0.36,0.02,0.36,black); A(T.cyl,x,FL+0.02,z,0.09,sy-0.08-FL,0.09,hex('#3a3e40'));
+    A(T.cylC,x,FL+0.35,z,0.4,0.025,0.4,chromeC);
+    A(T.box,x,sy-0.08,z,0.46,0.1,0.44,seatC); A(T.box,x,sy,z-0.24,0.44,0.5,0.09,seatC,0,0,-0.12);
+    if (arms) for (const sg of [-1,1]) A(T.box,x+sg*0.25,sy+0.14,z-0.02,0.05,0.04,0.32,black); };
+  seat(-0.7,c1-1.05,true); seat(0.7,c1-1.0,false);
+  // on the back wall: the hand brake's wheel, a locker, a first-aid box and an extinguisher
+  const zb=c0+0.06;
+  A(T.cylC,-0.75,1.75,zb+0.1,0.07,0.2,0.07,steel,0,0,Math.PI/2); A(T.cylC,-0.75,1.75,zb+0.21,0.42,0.03,0.42,hex('#3c4144'),0,0,Math.PI/2);
+  for (let k=0;k<3;k++) A(T.boxC,-0.75,1.75,zb+0.21,0.03,0.38,0.025,hex('#3c4144'),0,0,0,k*Math.PI/3);
+  A(T.box,0.95,FL,zb+0.18,0.6,0.9,0.36,hex('#77847d')); A(T.boxC,0.95,FL+0.45,zb+0.365,0.58,0.86,0.01,hex('#6c7a72'));
+  A(T.box,0.0,2.0,zb+0.06,0.3,0.22,0.12,hex('#f0efe8')); A(T.boxC,0.0,2.11,zb+0.121,0.12,0.035,0.004,hex('#3a9a4a')); A(T.boxC,0.0,2.11,zb+0.121,0.035,0.12,0.004,hex('#3a9a4a'));
+  A(T.cyl,-1.15,FL,zb+0.16,0.15,0.5,0.15,hex('#c8281e')); A(T.cylC,-1.15,FL+0.54,zb+0.16,0.06,0.08,0.06,black);
   // the bonnet, narrower, with grilles, a radiator at its nose and an exhaust stack
   const b0=c1, b1=L/2-0.1, bz=(b0+b1)/2;
   gb.add(T.box, mat(0,0.9,bz,1.9,1.7,b1-b0), body, null);
@@ -13402,7 +13472,7 @@ function buildShunter(){
     for (const z of [b0+0.2,bz,b1-0.2]) gb.add(T.boxC, mat(sx*1.4,1.45,z,0.04,1.0,0.04), yellow, null);
     gb.add(T.boxC, mat(sx*1.4,1.95,bz,0.04,0.04,b1-b0), yellow, null);
     carSteps(gb,sx,2.7,cz+0.2,dark); }
-  return {geo:gb.geometry(),L};
+  return {geo:gb.geometry(),glass:gl.geometry(),L,speedo,eye:[-0.7,FL+1.62,c1-1.1]};
 }
 const LOCO=buildLoco(), COACH=buildCoach();
 // the glass of the cab's windows, which the driver sees out through and the cab is seen in through; the needle
@@ -13410,7 +13480,8 @@ const matCabGlass=new THREE.MeshLambertMaterial({color:hex('#b8c8d0'),transparen
 const matNeedle=new THREE.MeshLambertMaterial({color:hex('#c8281e')});
 // the speedometers' needles follow the train's speed
 const _ndQ=new THREE.Matrix4();
-function updateSpeedos(){ for (const c of train.cars) if (c.needle) c.needle.matrix.copy(LOCO.speedo).multiply(_ndQ.makeRotationZ(speedoAngle(train.v))); }
+function updateSpeedos(){ for (const c of train.cars) if (c.needle) c.needle.matrix.copy(LOCO.speedo).multiply(_ndQ.makeRotationZ(speedoAngle(train.v)));
+  for (const c of goods.cars) if (c.needle && c.m.visible) c.needle.matrix.copy(SHUNTER.speedo).multiply(_ndQ.makeRotationZ(speedoAngle(goods.v))); }
 const train={cars:[], x:0, dir:1, sp:17, v:17, wait:0, init:false, GAP:0.8, lead:0};
 // headlights: a spotlight from the front of the locomotive aimed along the line, and warm light from the
 // coach windows falling on the ground either side; they light the surroundings at dusk, at night and in tunnels
@@ -13651,7 +13722,10 @@ const goods={cars:[],R:null,x:0,dir:1,lead:0,v:0,wait:0,toB:false,legs:[],check:
 // the goods line runs in the open along the shore, never in a tunnel, so it casts no shadows
 const goodsSpot=new THREE.SpotLight(hex('#ffeccc'),0,180,0.3,0.6,1.2); world.add(goodsSpot,goodsSpot.target);
 GOODS_SPEC.forEach((spec,i)=>{ const loco=i===0||i===GOODS_SPEC.length-1, m=new THREE.Mesh(spec.geo,matTrain); m.castShadow=true; m.receiveShadow=true; m.rotation.order='YXZ'; m.visible=false; world.add(m);
-  goods.cars.push({m,L:spec.L,loco,flip:i===GOODS_SPEC.length-1,lamps:loco?locoLamps(m,SHUNT_L,2.85):null});
+  // a shunter's cab has clear glass and a speedometer whose needle follows the train's speed
+  let needle=null; if (loco){ const g=new THREE.Mesh(SHUNTER.glass,matCabGlass); g.renderOrder=2; m.add(g);
+    needle=new THREE.Mesh(SPEEDO_GEO,matNeedle); needle.matrixAutoUpdate=false; m.add(needle); }
+  goods.cars.push({m,L:spec.L,loco,flip:i===GOODS_SPEC.length-1,lamps:loco?locoLamps(m,SHUNT_L,2.85):null,needle});
   m.traverse(o=>o.layers.enable(REFL_L)); });   // seen in the sea's reflection
 // a point a given chord length behind (dir=1) or ahead (dir=-1) of x along a branch
 function brBack(B,x,D,dir){ let u=D;
@@ -14018,9 +14092,10 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
         if (c1-c0>1e-3) panel([P0[0]+du[0]*a,Y+c0,P0[2]+du[2]*a],du,[0,1,0],b-a,c1-c0,N,col,sf); };
     lin('f',-wh,wh,FWIN_F); lin('a',-wh,wh,[[-FWD,FWD,0,FWDH],...FWIN_A]); lin('p',-1.3,1.3,FWIN_S); lin('s',-1.3,1.3,FWIN_S);
     // the windows' frames, with a deeper sill, and a capping rail along the top of the boards
+    // (neighbouring front windows, 6 cm apart, have frames that meet at the mullion without overlapping)
     const frame=(W,w)=>{ const [u0,u1,v0,v1]=w, cu=(u0+u1)/2;
-      onW(W,cu,v0-0.035,0,u1-u0+0.1,0.035,0.07,varnD); onW(W,cu,v1,0,u1-u0+0.08,0.04,0.025,varnD);
-      for (const u of [u0-0.02,u1+0.02]) onW(W,u,v0,0,0.04,v1-v0,0.025,varnD); };
+      onW(W,cu,v0-0.035,0,u1-u0+0.06,0.035,0.07,varnD); onW(W,cu,v1,0,u1-u0+0.06,0.04,0.025,varnD);
+      for (const u of [u0-0.015,u1+0.015]) onW(W,u,v0,0,0.03,v1-v0,0.025,varnD); };
     for (const w of FWIN_F) frame('f',w); for (const w of FWIN_A) frame('a',w); for (const W of ['p','s']) for (const w of FWIN_S) frame(W,w);
     // the console: its body, a strip under the windows and the raked panel between, rising 0.15 m over 0.46 m
     const cz0=Zf-0.62, th=Math.atan2(0.15,0.46), PL=Math.hypot(0.46,0.15);
@@ -14045,7 +14120,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
         segBox(gb,b,t,0.018,0.018,chrome); A(T.sph,t[0],t[1],t[2],0.05,0.05,0.05,c); } }
     // the compass in its binnacle on the console's top, and the overhead console
     A(T.cyl8,0,Y+0.97,Zf-0.08,0.18,0.06,0.18,brass); A(T.sph,0,Y+1.04,Zf-0.08,0.16,0.11,0.16,hex('#25343a'));
-    A(T.box,0,Y+2.0,Zf-0.16,2*wh,HT-2.0,0.32,consoleC); A(T.box,0,Y+1.99,Zf-0.16,2*wh,0.015,0.32,panelC);
+    A(T.box,0,Y+2.0,Zf-0.16,2*wh,HT-2.0,0.32,consoleC); A(T.box,0,Y+1.985,Zf-0.165,2*wh,0.015,0.33,panelC);
     onW('f',-0.45,2.05,0.32,0.3,0.12,0.03,black); onW('f',-0.52,2.09,0.35,0.11,0.035,0.01,hex('#a6d890'),13);
     for (const u of [-0.36,-0.32]) onW('f',u,2.1,0.35,0.025,0.025,0.02,chrome);
     onW('f',-0.68,1.96,0.32,0.05,0.17,0.045,black); onW('f',-0.68,2.13,0.32,0.03,0.03,0.04,chrome);
@@ -14059,7 +14134,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
     A(T.box,-0.55,Y+HT-0.14,wz0+0.25,0.22,0.14,0.08,black);
     // the wheel: a wooden rim with eight spokes and their handles, a brass boss, on a varnished pedestal
     { const hy=Y+1.08, zr=Zw+0.17, R=0.27, a0=0.2, wd=hex('#7a5232');
-      A(T.box,0,Y,Zw-0.04,0.2,1.0,0.22,varnD,SW); A(T.box,0,Y,Zw-0.04,0.32,0.06,0.34,varnD); A(T.box,0,Y+0.96,Zw-0.04,0.22,0.04,0.24,brass);
+      A(T.box,0,Y,Zw-0.04,0.2,0.98,0.22,varnD,SW); A(T.box,0,Y,Zw-0.04,0.32,0.06,0.34,varnD); A(T.box,0,Y+0.96,Zw-0.04,0.22,0.04,0.24,brass);
       A(T.cylC,0,hy,Zw+0.1,0.09,0.14,0.09,brass,0,0,Math.PI/2);
       for (let k=0;k<20;k++){ const t0=k/20*Math.PI*2, t1=(k+1)/20*Math.PI*2; segBox(gb,[R*Math.cos(t0),hy+R*Math.sin(t0),zr],[R*Math.cos(t1),hy+R*Math.sin(t1),zr],0.04,0.04,wd); }
       for (let k=0;k<8;k++){ const a=a0+k*Math.PI/4, c=Math.cos(a), sn=Math.sin(a);
@@ -14069,7 +14144,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
       A(T.cylC,0,hy,zr,0.12,0.06,0.12,brass,0,0,Math.PI/2); A(T.cylC,0,hy,zr+0.035,0.06,0.02,0.06,varnD,0,0,Math.PI/2);
       A(T.box,0,Y+0.012,Zw-0.4,0.8,0.008,0.6,black); }
     // the helmsman's chair, to starboard of the wheel, which may be sat in
-    { const x=-0.68; FERRY_SEATS.push({x,y:Y+0.71,z:Zc+0.02,fx:0,fz:1,h:0.71,kind:'ferry',back:0.1,stand:[-0.1,Zc-0.3]}); A(T.cyl8,x,Y,Zc,0.44,0.03,0.44,black); A(T.cyl8,x,Y,Zc,0.09,0.62,0.09,chrome); A(T.cyl8,x,Y+0.3,Zc,0.36,0.02,0.36,chrome);
+    { const x=-0.68; FERRY_SEATS.push({x,y:Y+0.71,z:Zc+0.02,fx:0,fz:1,h:0.71,kind:'ferry',back:0.1,stand:[-0.1,Zc-0.3],near:1.2}); A(T.cyl8,x,Y,Zc,0.44,0.03,0.44,black); A(T.cyl8,x,Y,Zc,0.09,0.62,0.09,chrome); A(T.cyl8,x,Y+0.3,Zc,0.36,0.02,0.36,chrome);
       A(T.box,x,Y+0.62,Zc,0.44,0.09,0.42,navy); A(T.box,x,Y+0.68,Zc-0.22,0.44,0.5,0.07,navy,0,-0.12);
       for (const dx of [-0.24,0.24]){ A(T.box,x+dx,Y+0.86,Zc+0.02,0.05,0.04,0.34,black); A(T.box,x+dx,Y+0.68,Zc+0.12,0.03,0.18,0.03,black); } }
     // the chart table, to port of the door, with its drawers, a fiddle rail, the chart and what is laid on it
@@ -14240,6 +14315,56 @@ function updateFerries(dt){
     for (const q of F.gates){ const want=F.g.visible && q.userData.sx===F.side?1:0; q.userData.open+=clamp(want-q.userData.open,-dt*0.8,dt*0.8);
       q.rotation.y=-q.userData.sx*Math.PI/2*smooth(q.userData.open); }
   }
+}
+// smoke from each ferry's funnel while it is under way: grey puffs born at the funnel's top, carried up and a little
+// downwind, swelling and thinning to nothing within about three seconds, left behind in the air as the ferry moves on
+const FSMOKE_N=48, FSMOKE_TOP=[0,6.84,FSZ0+1.6];
+const fsmoke=(()=>{ const n=FSMOKE_N*ferries.length, g=new THREE.BufferGeometry(), pos=new Float32Array(n*3), size=new Float32Array(n), col=new Float32Array(n*4);
+  g.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aSize',new THREE.BufferAttribute(size,1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aCol',new THREE.BufferAttribute(col,4).setUsage(THREE.DynamicDrawUsage));
+  const U={uScale:{value:600}};
+  const m=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,U]),transparent:true,depthWrite:false,fog:true,
+    blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+    vertexShader:`attribute float aSize; attribute vec4 aCol; uniform float uScale; varying vec4 vCol;
+      #include <fog_pars_vertex>
+      void main(){ vCol=aCol; vec4 mvPosition=modelViewMatrix*vec4(position,1.0);
+        gl_PointSize=aSize<=0.0?0.0:clamp(aSize*uScale/max(0.1,-mvPosition.z),1.0,500.0); gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader:`varying vec4 vCol;
+      #include <common>
+      #include <fog_pars_fragment>
+      void main(){ vec2 c=gl_PointCoord-0.5; float d=length(c)*2.0; if (d>1.0) discard;
+        // (the colour is taken to the screen's colour space before it is weighted by its cover, so that thin layers do
+        // not add up to white)
+        float al=vCol.a*(1.0-d*d)*(1.0-d*d); gl_FragColor=vec4(vCol.rgb,1.0);
+        #include <colorspace_fragment>
+        gl_FragColor=vec4(gl_FragColor.rgb*al,al);
+        #ifdef USE_FOG
+          gl_FragColor*=1.0-smoothstep(fogNear,fogFar,vFogDepth);
+        #endif
+      }`});
+  Object.assign(m.uniforms,U);
+  const pts=new THREE.Points(g,m); pts.frustumCulled=false; pts.renderOrder=6; world.add(pts);
+  return {g,pos,size,col,U,pts,parts:ferries.map(()=>Array.from({length:FSMOKE_N},()=>({age:1,life:0}))),acc:ferries.map(()=>0)}; })();
+const _fsv=new THREE.Vector3();
+function updateFerrySmoke(dt){
+  const S=fsmoke, night=nightU.value, gr=lerp(0.13,0.05,night);
+  S.U.uScale.value=renderer.domElement.height/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
+  ferries.forEach((F,fi)=>{ const P=S.parts[fi], on=F.R&&F.m.visible?smooth(clamp((F.v-0.3)/2.5,0,1)):0;
+    // new puffs, about twelve a second at speed
+    S.acc[fi]+=dt*12*on;
+    if (S.acc[fi]>=1){ F.m.updateMatrix(); _fsv.set(...FSMOKE_TOP).applyMatrix4(F.m.matrix); }
+    while (S.acc[fi]>=1){ S.acc[fi]-=1; const p=P.find(q=>q.age>=q.life); if (!p) break;
+      Object.assign(p,{x:_fsv.x+(Math.random()-0.5)*0.4,y:_fsv.y,z:_fsv.z+(Math.random()-0.5)*0.4,vx:(Math.random()-0.5)*0.5+0.5,vy:1.6+Math.random()*0.8,vz:(Math.random()-0.5)*0.5+0.3,
+        age:0,life:2.2+Math.random()*1.2,s0:0.5+Math.random()*0.3,k:on}); }
+    for (let i=0;i<FSMOKE_N;i++){ const p=P[i], j=fi*FSMOKE_N+i;
+      if (p.age<p.life){ p.age+=dt; p.vy*=1-0.6*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; }
+      const k=p.life?Math.min(1,p.age/p.life):1, a=p.age<p.life?smooth(k/0.08)*(1-k)*(1-k)*0.55*p.k:0;
+      S.pos[j*3]=p.x||0; S.pos[j*3+1]=p.y||0; S.pos[j*3+2]=p.z||0; S.size[j]=a>0?p.s0+k*6.0:0;
+      S.col[j*4]=gr; S.col[j*4+1]=gr; S.col[j*4+2]=gr*1.02; S.col[j*4+3]=a; } });
+  for (const a of ['position','aSize','aCol']) S.g.attributes[a].needsUpdate=true;
 }
 // where a passenger steps ashore at a landing: the mainland mole or the island jetty head
 const ferryQuay=(R,stop)=>stop===0?[R.P.qx,R.P.qz]:[R.jetty.qx,R.jetty.qz];
@@ -15728,8 +15853,11 @@ function sndUpdate(dt){
   const nearK=H=>H?clamp(1-(H.d-10)/30,0,1):0;
   shoreV('lap','water_lap',shore.lap,nearK(shore.lap)); shoreV('surf','surf',shore.beach,nearK(shore.beach)); shoreV('rocks','waves_rocks',shore.rock,nearK(shore.rock));
   // fountains and cafés from the nearest sources; cafés are busy from morning until late evening
-  slotUpdate(slots.fountain,'fountain',dt,1,SNDS.src.filter(s=>s.id==='fountain'&&s.d<90));
-  slotUpdate(slots.spout,'spout',dt,1,SNDS.src.filter(s=>s.id==='spout'&&s.d<60));
+  // (the fountains, all of which stand out of doors, are not heard indoors with the door shut, and at a third of
+  // their level, muffled, through an open one)
+  const outK=1-(SNDS.inK??0)*(1-0.3*open);
+  slotUpdate(slots.fountain,'fountain',dt,outK,SNDS.src.filter(s=>s.id==='fountain'&&s.d<90));
+  slotUpdate(slots.spout,'spout',dt,outK,SNDS.src.filter(s=>s.id==='spout'&&s.d<60));
   const cafeK=clamp((hour-7.5)/1.5,0,1)*clamp((23.5-hour)/1.5,0,1)*(0.7+0.3*clamp((hour-18)/2,0,1));
   slotUpdate(slots.cafe,'cafe',dt,cafeK,SNDS.src.filter(s=>s.id==='cafe'&&s.d<80));
   // a camp fire crackling, heard at the fire while it burns
@@ -16529,16 +16657,24 @@ function sitFind(){
     // (a bed, hw across and hl along, is as near as the nearest point of its edge)
     const d=s.hw?Math.hypot(Math.max(0,Math.abs(dx*s.fz-dz*s.fx)-s.hw),Math.max(0,Math.abs(dx*s.fx+dz*s.fz)-s.hl)):dc;
     if (d>SIT_REACH+(SIT_EXTRA[s.kind]||0) || Math.abs(s.y-s.h-py)>0.7) continue;   // a lounger is reached from either end, the tent from its door
-    const c=dc>1e-3?(dx*lx+dz*lz)/dc:1; if (d>0.45 && c<0.45) continue;
+    const c=dc>1e-3?(dx*lx+dz*lz)/dc:1; if (d>(s.near||0.45) && c<0.45) continue;   // a seat in a cab is taken from anywhere within its near
     if (fr==='world' && s.ppl) continue;
     if (fr==='world' && catOnSeat(s)) continue;
-    const sc=d-0.6*c; if (sc<bs){ bs=sc; best=s; } }
+    const sc=d-0.6*c-(s.pref||0); if (sc<bs){ bs=sc; best=s; } }   // (the driver's seat before the second man's)
   // failing a seat, by a camp's fire the ground is a seat: within 2 m of the fire and turned towards it
   if (!best && fr==='world' && CAMP.c){ const dx=CAMP.x-px, dz=CAMP.z-pz, d=Math.hypot(dx,dz);
     if (d<2.0 && d>0.1 && (dx*lx+dz*lz)/d>0.5) best=campGroundSeat(px,pz); }
   return best?{s:best,fr,home:[px,pz,py]}:null;
 }
+// in the passenger locomotive's cab view, which is the driver's seat, X stands up in the cab, between the seats,
+// facing forward, as from the seat itself
+const inCabView=()=>mode==='train' && !rideGoods && !cabFront;
+function cabStand(){
+  const i=train.cars.indexOf(leadCar()); if (i<0 || !train.cars[i].loco) return; const m=train.cars[i].m;
+  coachFrom=prevMode; leaveTrain('street'); yaw=m.rotation.y+Math.PI; fpPitch=-0.05; coachEnter(i,0,LOCO.seats[0].z);
+  camera.fov=FOV; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); }
 function sitKey(f0){
+  if (!f0 && inCabView()){ cabStand(); return; }
   if (sit && sit.dir>0 && !f0){ sitStand(); return; }
   const f=f0&&f0.s?f0:sitFind(); if (!f) return;
   const {s,fr}=f; sitM(fr);
@@ -17085,19 +17221,16 @@ function trainSeat(){
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ if (mode==='coach' && !sit) sitWindow('coach',q,[0,q.z,1.3]); })); }
 function toggleGoods(){ if (ridden) leaveFerry(prevModeF); if (mode==='coach' && coachFrom!==null) leaveCoach(); if (riding() && rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
   const pm=riding()?prevMode:mode==='above'?'above':'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; toast('View','Cab view'); }
-// 0 with a train steps through its views: the cab, in the passenger train the view from the track just ahead of the
-// locomotive and a window seat in the first coach, following
-// from behind and the trackside view, and on to the passenger locomotive's cab, from the goods train too, since only
-// that cab is furnished. Away from a train it follows the nearer one
+// 0 with a train steps through its views: the cab, the view from the track just ahead of the locomotive, in the
+// passenger train a window seat in the first coach, following from behind and the trackside view, and back to the
+// cab of the same train. Away from a train it follows the nearer one
 function toggleChase(){ if (ridden) leaveFerry(prevModeF);
   if (mode==='coach' && coachFrom!==null){ const pm=coachFrom; if (sit) sit=null; coachFrom=null; mode='street'; chase.side=false; ride('chase','pass'); prevMode=pm; toast('View','Chase view'); return; }
   if (mode==='train' && !rideGoods && !cabFront){ cabFront=true; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Forward view'); return; }
   if (mode==='train' && !rideGoods){ cabFront=false; coachFrom=prevMode; leaveTrain('street'); trainSeat(); toast('View','Passenger view'); return; }
+  if (mode==='train' && !cabFront){ cabFront=true; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Forward view'); return; }
   if (mode==='train'){ chase.side=false; ride('chase'); toast('View','Chase view'); return; }
   if (mode==='chase' && !chase.side){ chase.side=true; chase.spot=null; chase.fresh=true; toast('View','Trackside view'); return; }
-  if (mode==='chase' && rideGoods){ chase.side=false; rideGoods=false; cam.y=null;
-    if (Math.abs(train.x-player.x)>250){ train.x=player.x; train.v=train.sp*0.6; train.wait=0; }
-    ride('train','pass'); toast('View','Cab view'); return; }
   if (mode==='chase'){ chase.side=false; cabFront=false; mode='train'; cam.y=null; tYaw=0; tPitch=-0.04; camera.fov=65; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); toast('View','Cab view'); return; }
   chase.side=false; ride('chase'); toast('View','Chase view'); }
 // whether the line from one point to another passes clear of the ground and the buildings
@@ -17490,7 +17623,7 @@ function sceneState(){
   else if (mode==='swim'){ const S=swimmer.state; o.m='swim'; o.p=P(S.x,S.y,S.z); o.l=[...A(yaw,fpPitch),S.under?1:0]; ret(uwReturn); }
   else if (mode==='train'||mode==='chase'){
     if (rideGoods){ if (!goods.R){ o.m='walk'; o.l=A(yaw,fpPitch); return o; } G(); } else T();
-    if (mode==='train'){ o.m=cabFront&&!rideGoods?'front':'cab'; o.l=A(tYaw,tPitch); }
+    if (mode==='train'){ o.m=cabFront?'front':'cab'; o.l=A(tYaw,tPitch); }
     else if (chase.side){ o.m='side'; const S=chase.spot; if (S) o.S=[...P(S.x,S.y,S.z),sr1(S.tx)]; }
     else { o.m='chase'; o.l=[...A(chase.yaw,chase.pitch),sr1(chase.d)]; } }
   else if (mode==='coach'){ T(); o.m='coach'; o.C=[co.car,...A(co.lx,co.lz)]; o.l=A(co.yaw,co.pitch); seat(); }
@@ -18573,7 +18706,7 @@ function frame0(now){
   for (const ch of chunks.values()) for (const b of ch.boats){ if (!b.floating) continue;
     const p=b.m.position, r=b.m.rotation.y, near=Math.abs(p.x-camera.position.x)<300&&Math.abs(p.z-camera.position.z)<300, W=near?swellAt(p.x,p.z):_swFlat;   // the sea, much reduced inside the harbour, under the gentle bobbing; boats far off only bob
     p.y=b.y+0.07*Math.sin(time*1.4+b.ph)+W.h; b.m.rotation.z=0.035*Math.sin(time*1.1+b.ph)+0.4*(W.sx*Math.cos(r)-W.sz*Math.sin(r)); b.m.rotation.x=0.022*Math.sin(time*0.8+b.ph*1.7)-0.4*(W.sx*Math.sin(r)+W.sz*Math.cos(r)); }
-  updateSailers(wdt); updateTrain(wdt); updateGoods(wdt); updateFerries(wdt); gangwayStep(); coachStep(wdt,turn);
+  updateSailers(wdt); updateTrain(wdt); updateGoods(wdt); updateFerries(wdt); updateFerrySmoke(wdt); gangwayStep(); coachStep(wdt,turn);
   const tx=Math.round(player.x/2)*2, tz=Math.round(player.z/2)*2, ty=Math.round(player.y);
   // T runs the clock forty times as fast; with Shift it runs back at that rate, and the bells do not strike the hours
   // passed backwards
@@ -18638,10 +18771,10 @@ function frame0(now){
     const inCab=mode==='train' || (chase.side && !sideOk);
     if (inCab){
       if (mode!=='train') chase.cab=true;
-      if (!rideGoods && !cabFront){
-        // the passenger train's cab view: the eye is in the driver's seat and moves with the locomotive, turned by the
+      if (!cabFront && (mode==='train' || !rideGoods)){
+        // the cab view, in either train: the eye is in the driver's seat and moves with the locomotive, turned by the
         // mouse from straight ahead
-        const L=RT.lead; L.updateMatrix(); camera.position.set(...LOCO.eye).applyMatrix4(L.matrix);
+        const L=RT.lead; L.updateMatrix(); camera.position.set(...(rideGoods?SHUNTER.eye:LOCO.eye)).applyMatrix4(L.matrix);
         camera.quaternion.copy(L.quaternion).multiply(_cabQ.setFromEuler(_cabE.set(tPitch,Math.PI+tYaw,0,'YXZ')));
       } else {
         // the shunter's, and the passenger train's forward view: the eye rides on the track just in front of the
@@ -19835,7 +19968,7 @@ if (TOUCH){
     ['run','Run',()=>['street','swim','coach','ferry','above'].includes(mode)?{toggle:1}:null],
     ['up','Jump',()=>mode==='swim'||mode==='street'||flying()?{hold:'Space'}:null],
     ['down','Crouch',()=>mode==='swim'?{hold:'KeyC'}:flying()?{hold:'KeyZ'}:['street','coach','ferry'].includes(mode)?{tap:()=>press('KeyZ')}:null],
-    ['sit','Sit',()=>['street','coach','ferry'].includes(mode)&&sitNear()?{tap:()=>press('KeyX')}:null],
+    ['sit','Sit',()=>(['street','coach','ferry'].includes(mode)&&sitNear())||inCabView()?{tap:()=>press('KeyX')}:null],
     ['view','Next view',()=>['dinghy','ferry','train','chase','coach'].includes(mode)?{tap:()=>press('Digit0')}:null],
     ['cam','Camera',()=>({tap:()=>PHOTO.api.toggle()})]];
   const rowBtns=ROW.map(([icon,label,act])=>{ const b=round(icon,label); acts.appendChild(b); let held=null;

@@ -654,9 +654,10 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
         if (c1-c0>1e-3) panel([P0[0]+du[0]*a,Y+c0,P0[2]+du[2]*a],du,[0,1,0],b-a,c1-c0,N,col,sf); };
     lin('f',-wh,wh,FWIN_F); lin('a',-wh,wh,[[-FWD,FWD,0,FWDH],...FWIN_A]); lin('p',-1.3,1.3,FWIN_S); lin('s',-1.3,1.3,FWIN_S);
     // the windows' frames, with a deeper sill, and a capping rail along the top of the boards
+    // (neighbouring front windows, 6 cm apart, have frames that meet at the mullion without overlapping)
     const frame=(W,w)=>{ const [u0,u1,v0,v1]=w, cu=(u0+u1)/2;
-      onW(W,cu,v0-0.035,0,u1-u0+0.1,0.035,0.07,varnD); onW(W,cu,v1,0,u1-u0+0.08,0.04,0.025,varnD);
-      for (const u of [u0-0.02,u1+0.02]) onW(W,u,v0,0,0.04,v1-v0,0.025,varnD); };
+      onW(W,cu,v0-0.035,0,u1-u0+0.06,0.035,0.07,varnD); onW(W,cu,v1,0,u1-u0+0.06,0.04,0.025,varnD);
+      for (const u of [u0-0.015,u1+0.015]) onW(W,u,v0,0,0.03,v1-v0,0.025,varnD); };
     for (const w of FWIN_F) frame('f',w); for (const w of FWIN_A) frame('a',w); for (const W of ['p','s']) for (const w of FWIN_S) frame(W,w);
     // the console: its body, a strip under the windows and the raked panel between, rising 0.15 m over 0.46 m
     const cz0=Zf-0.62, th=Math.atan2(0.15,0.46), PL=Math.hypot(0.46,0.15);
@@ -681,7 +682,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
         segBox(gb,b,t,0.018,0.018,chrome); A(T.sph,t[0],t[1],t[2],0.05,0.05,0.05,c); } }
     // the compass in its binnacle on the console's top, and the overhead console
     A(T.cyl8,0,Y+0.97,Zf-0.08,0.18,0.06,0.18,brass); A(T.sph,0,Y+1.04,Zf-0.08,0.16,0.11,0.16,hex('#25343a'));
-    A(T.box,0,Y+2.0,Zf-0.16,2*wh,HT-2.0,0.32,consoleC); A(T.box,0,Y+1.99,Zf-0.16,2*wh,0.015,0.32,panelC);
+    A(T.box,0,Y+2.0,Zf-0.16,2*wh,HT-2.0,0.32,consoleC); A(T.box,0,Y+1.985,Zf-0.165,2*wh,0.015,0.33,panelC);
     onW('f',-0.45,2.05,0.32,0.3,0.12,0.03,black); onW('f',-0.52,2.09,0.35,0.11,0.035,0.01,hex('#a6d890'),13);
     for (const u of [-0.36,-0.32]) onW('f',u,2.1,0.35,0.025,0.025,0.02,chrome);
     onW('f',-0.68,1.96,0.32,0.05,0.17,0.045,black); onW('f',-0.68,2.13,0.32,0.03,0.03,0.04,chrome);
@@ -695,7 +696,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
     A(T.box,-0.55,Y+HT-0.14,wz0+0.25,0.22,0.14,0.08,black);
     // the wheel: a wooden rim with eight spokes and their handles, a brass boss, on a varnished pedestal
     { const hy=Y+1.08, zr=Zw+0.17, R=0.27, a0=0.2, wd=hex('#7a5232');
-      A(T.box,0,Y,Zw-0.04,0.2,1.0,0.22,varnD,SW); A(T.box,0,Y,Zw-0.04,0.32,0.06,0.34,varnD); A(T.box,0,Y+0.96,Zw-0.04,0.22,0.04,0.24,brass);
+      A(T.box,0,Y,Zw-0.04,0.2,0.98,0.22,varnD,SW); A(T.box,0,Y,Zw-0.04,0.32,0.06,0.34,varnD); A(T.box,0,Y+0.96,Zw-0.04,0.22,0.04,0.24,brass);
       A(T.cylC,0,hy,Zw+0.1,0.09,0.14,0.09,brass,0,0,Math.PI/2);
       for (let k=0;k<20;k++){ const t0=k/20*Math.PI*2, t1=(k+1)/20*Math.PI*2; segBox(gb,[R*Math.cos(t0),hy+R*Math.sin(t0),zr],[R*Math.cos(t1),hy+R*Math.sin(t1),zr],0.04,0.04,wd); }
       for (let k=0;k<8;k++){ const a=a0+k*Math.PI/4, c=Math.cos(a), sn=Math.sin(a);
@@ -705,7 +706,7 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
       A(T.cylC,0,hy,zr,0.12,0.06,0.12,brass,0,0,Math.PI/2); A(T.cylC,0,hy,zr+0.035,0.06,0.02,0.06,varnD,0,0,Math.PI/2);
       A(T.box,0,Y+0.012,Zw-0.4,0.8,0.008,0.6,black); }
     // the helmsman's chair, to starboard of the wheel, which may be sat in
-    { const x=-0.68; FERRY_SEATS.push({x,y:Y+0.71,z:Zc+0.02,fx:0,fz:1,h:0.71,kind:'ferry',back:0.1,stand:[-0.1,Zc-0.3]}); A(T.cyl8,x,Y,Zc,0.44,0.03,0.44,black); A(T.cyl8,x,Y,Zc,0.09,0.62,0.09,chrome); A(T.cyl8,x,Y+0.3,Zc,0.36,0.02,0.36,chrome);
+    { const x=-0.68; FERRY_SEATS.push({x,y:Y+0.71,z:Zc+0.02,fx:0,fz:1,h:0.71,kind:'ferry',back:0.1,stand:[-0.1,Zc-0.3],near:1.2}); A(T.cyl8,x,Y,Zc,0.44,0.03,0.44,black); A(T.cyl8,x,Y,Zc,0.09,0.62,0.09,chrome); A(T.cyl8,x,Y+0.3,Zc,0.36,0.02,0.36,chrome);
       A(T.box,x,Y+0.62,Zc,0.44,0.09,0.42,navy); A(T.box,x,Y+0.68,Zc-0.22,0.44,0.5,0.07,navy,0,-0.12);
       for (const dx of [-0.24,0.24]){ A(T.box,x+dx,Y+0.86,Zc+0.02,0.05,0.04,0.34,black); A(T.box,x+dx,Y+0.68,Zc+0.12,0.03,0.18,0.03,black); } }
     // the chart table, to port of the door, with its drawers, a fiddle rail, the chart and what is laid on it
