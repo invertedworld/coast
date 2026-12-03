@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coast · locomotive cab</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1d1a18;font-family:'Alegreya Sans',system-ui,sans-serif;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+  #panel{position:fixed;top:12px;right:12px;width:260px;padding:12px 14px;border-radius:10px;
+    background:rgba(250,246,238,0.88);color:#2b2b35;font-size:15px;box-shadow:0 2px 14px rgba(0,0,0,0.15);}
+  #panel .row{display:grid;grid-template-columns:78px 1fr 58px;align-items:center;gap:6px;margin:5px 0;}
+  #panel .row.sel{grid-template-columns:78px 1fr;}
+  #panel label{color:#555}
+  #panel output{text-align:right;font-variant-numeric:tabular-nums;}
+  #panel input[type=range]{width:100%;accent-color:#2f5f8f;}
+  #panel select{font:inherit;font-size:14px;padding:4px 6px;border:1px solid #c9bda9;border-radius:6px;background:#fffaf2;color:#2b2b35;cursor:pointer;}
+  #panel .stats{margin-top:8px;font-size:13px;color:#555;font-variant-numeric:tabular-nums;}
+  #panel.hide{display:none}
+  @media (max-width:520px){ #panel{left:12px;right:12px;width:auto;top:auto;bottom:12px;} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <div class="row sel"><label for="view">View</label><select id="view">
+    <option value="driver">Driver's seat</option><option value="desk">Driver's desk</option><option value="second">Second man's seat</option>
+    <option value="back">From the windscreen</option><option value="cut">From above</option><option value="outside">Outside</option></select></div>
+  <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="150" step="1" value="60"><output id="speedV">60 km/h</output></div>
+  <div class="row"><label for="night">Night</label><input id="night" type="range" min="0" max="1" step="0.05" value="0"><output id="nightV">0.00</output></div>
+  <div class="stats" id="stats"></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+
+/* A prototype of the passenger locomotive's cab, built by the code to be pasted into index.html (buildLoco), on the
+   game's own geometry builder and surface patterns (copied from index.html), standing on a straight stretch of
+   track. The query string chooses what is shown: ?v=driver|desk|second|back|cut|outside&speed=<km/h>&night=<0..1>. */
+
+/* ---------- from index.html: helpers, the palette, the templates and the geometry builder ---------- */
+let SEED=7;
+function hash(a,b,c){
+  let h = Math.imul(a|0,0x27d4eb2d) ^ Math.imul(b|0,0x165667b1) ^ Math.imul(((c|0)+SEED*977)|0,0x9e3779b1);
+  h = Math.imul(h ^ (h>>>15), 0x85ebca6b); h = Math.imul(h ^ (h>>>13), 0xc2b2ae35); h ^= h>>>16;
+  return (h>>>0)/4294967296;
+}
+function rng(seed){ let s = seed>>>0 || 1; return ()=>{ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^s>>>15,1|s); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+function vnoise(x,z,s){
+  const xi=Math.floor(x), zi=Math.floor(z), xf=x-xi, zf=z-zi;
+  const u=xf*xf*(3-2*xf), v=zf*zf*(3-2*zf);
+  const a=hash(xi,zi,s), b=hash(xi+1,zi,s), c=hash(xi,zi+1,s), d=hash(xi+1,zi+1,s);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+function fbm(x,z,s,o=4){ let a=0.5,f=1,sum=0,n=0; for (let i=0;i<o;i++){ sum+=a*vnoise(x*f,z*f,s+i*7); n+=a; a*=0.5; f*=2.03; } return sum/n; }
+const pick=(R,arr)=>arr[Math.floor(R()*arr.length)];
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const smooth=t=>{ t=clamp(t,0,1); return t*t*(3-2*t); };
+
+/* ================= palette ================= */
+const hex=h=>new THREE.Color(h);
+const PAL={
+  walls:['#f3e4d0','#efd6bf','#f6ebdd','#eacbb0','#f1dcc4','#e9c3ab','#f4dfcc','#edd0b8','#f2d8c8'],
+  roofs:['#d65a52','#de6b5b','#cc514c','#d8645a','#c94f48','#dd5f55'],
+  roofOrange:'#e7834f', teal:'#74c1aa', trim:'#f8f1e7', win:'#3a2b2b', door:'#6a4530',
+  ochre:'#d39a68', stone:'#dcc6ab', stoneDark:'#c4ad92', terrace:'#efd8c1',
+  sand:'#dcb886', sand2:'#e6c99a', road:'#e9d2a6', piazza:'#efdcb6', checkA:'#f1e3c8', checkB:'#cdbba3',
+  grass:'#a6a661', grass2:'#8f9a53', scrub:'#9a9a5c', rock:'#b8a48e', beach:'#ecd9ad', seabed:'#4f7f91', foam:'#f4f1e8',
+  leaf:['#4e6a2c','#5b7834','#465f27','#62803a'], olive:'#7f8b55', cypress:'#36502a', trunk:'#6a4a30',
+  ink:'#2b2b35', water:'#3f86c0', jet:'#d7ecf6', white:'#f7f3ec', canvasA:'#f4ece0', canvasB:'#d7655a', canvasC:'#7cb7a3',
+  shutters:['#6f9c86','#5d7f9a','#8a5a3c','#7aa58f'], hull:'#f2ede4', hullBand:'#c4544b', hullBlue:'#2f5f8f',
+};
+const C_={}; for (const k in PAL) C_[k]=Array.isArray(PAL[k])?PAL[k].map(hex):hex(PAL[k]);
+const shade=(c,R,a=0.05)=>c.clone().multiplyScalar(1+(R()-0.5)*2*a), _tint=new THREE.Color();
+// the tone of the i-th voussoir of an arch: each a single dressed stone, set radially, a little lighter or darker
+// than its neighbours so that the joints between them read
+const vsTone=(c,i)=>c.clone().multiplyScalar(i%2?0.9:1.04+0.03*Math.sin(i*2.3));
+const GREY_ROCK=hex('#9a948a');
+const SP=1, SR=2, SS=3, SW=4, SB=7, SST=14; // surface patterns: plaster, roof tiles, stone, wood, brick, a step's stone
+// the patterns of a stall's goods (GOODS_GLSL): canvas, wicker, sawn boards, citrus peel, a smooth skin, bread crust,
+// cheese rind, cured meat, leaves, gingham, a paper label and cut cheese
+const SCV=15, SWK=16, SCR=17, SFR=18, SSK=19, SBR=20, SCH=21, SSA=22, SLF=23, SGH=24, SLB=25, SCC=26;
+// the patterns of the rooms' furnishings (ROOM_GLSL): terracotta, cement and chequered floor tiles, a rug's field, a
+// patchwork quilt and a row of books
+const SCT=27, SCM=28, SCQ=29, SRG=30, SQL=31, SBK=32;
+// the patterns of the locomotive's cab (CAB_GLSL): the speedometer's dial, a gauge's and chequer plate
+const SDL=33, SDS=34, SCP=35;
+// a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
+// portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
+// and the sun's light on it with depth, leaving lamps' light as it is
+const BORE_PAT=[SB,SS,SW,0], boreSurf=(sf,d)=>100+32*Math.max(0,BORE_PAT.indexOf(sf))+Math.min(31,Math.round(d));
+
+/* ================= geometry builder ================= */
+function tpl(geo,smooth){ const g=geo.index?geo.toNonIndexed():geo; return {p:g.attributes.position.array,n:g.attributes.normal.array,smooth}; }
+function prismTpl(){
+  const P=[-.5,0,-.5, 0,1,-.5, .5,0,-.5,   .5,0,.5, 0,1,.5, -.5,0,.5,
+    0,1,-.5, 0,1,.5, .5,0,.5,   0,1,-.5, .5,0,.5, .5,0,-.5,
+    0,1,.5, 0,1,-.5, -.5,0,-.5,  0,1,.5, -.5,0,-.5, -.5,0,.5];
+  return {p:new Float32Array(P),n:new Float32Array(P.length),smooth:false};
+}
+const T={
+  box:tpl(new THREE.BoxGeometry(1,1,1).translate(0,.5,0),false),
+  boxC:tpl(new THREE.BoxGeometry(1,1,1),false),
+  cyl:tpl(new THREE.CylinderGeometry(.5,.5,1,28).translate(0,.5,0),true),
+  cylC:tpl(new THREE.CylinderGeometry(.5,.5,1,28),true),
+  cyl8:tpl(new THREE.CylinderGeometry(.5,.5,1,8).translate(0,.5,0),false),
+  bowl:tpl(new THREE.CylinderGeometry(.5,.28,1,16).translate(0,.5,0),true),
+  pyr:tpl(new THREE.ConeGeometry(Math.SQRT1_2,1,4,1).rotateY(Math.PI/4).translate(0,.5,0),false),
+  cone:tpl(new THREE.ConeGeometry(.5,1,14).translate(0,.5,0),true),
+  taper:tpl(new THREE.CylinderGeometry(.36,.5,1,28,1,true).translate(0,.5,0),true),   // a lighthouse tower, narrowing to 72 per cent
+  sph:tpl(new THREE.IcosahedronGeometry(.5,2),true),
+  sphLo:tpl(new THREE.IcosahedronGeometry(.5,1),true),
+  cylS:tpl(new THREE.CylinderGeometry(.5,.5,1,10).translate(0,.5,0),true),   // a small cylinder: a bottle, a jar, a sausage
+  quad:tpl(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),false),
+  // the soffit of a round arch: a half tube along z, radius 0.5, length 1, its faces turned inward to be seen from below
+  vault:tpl((()=>{ const g=new THREE.CylinderGeometry(.5,.5,1,24,1,true,Math.PI/2,Math.PI).rotateX(Math.PI/2), ix=g.index.array;
+    for (let i=0;i<ix.length;i+=3){ const t=ix[i+1]; ix[i+1]=ix[i+2]; ix[i+2]=t; }
+    const n=g.attributes.normal.array; for (let i=0;i<n.length;i++) n[i]=-n[i]; return g; })(),true),
+  // the masonry over a round arch up to the height of its crown: a unit square whose lower edge is the half circle of
+  // radius 0.5 centred on the origin, 1 deep, centred on z; scaled, it fills over an arch of any span and rise
+  spandrel:tpl((()=>{ const sh=new THREE.Shape(); sh.moveTo(0.5,0); sh.lineTo(0.5,0.5); sh.lineTo(-0.5,0.5); sh.lineTo(-0.5,0);
+    for (let i=1;i<24;i++){ const a=Math.PI*(1-i/24); sh.lineTo(0.5*Math.cos(a),0.5*Math.sin(a)*0.999); } sh.lineTo(0.5,0);
+    return new THREE.ExtrudeGeometry(sh,{depth:1,bevelEnabled:false,curveSegments:1}).translate(0,0,-0.5); })(),false),
+  prism:prismTpl(),
+  ico:tpl(new THREE.IcosahedronGeometry(0.5,0),true),
+  crag:tpl(new THREE.IcosahedronGeometry(0.5,0),false),   // an angular, flat-faced rock
+  body:tpl(new THREE.CylinderGeometry(.12,.24,1.25,8).translate(0,.625,0),true),
+};
+const _nm=new THREE.Matrix3();
+class GB{
+  constructor(lod=0){ this.p=[]; this.n=[]; this.c=[]; this.s=[]; this.fl=[]; this.oy=0; this.lod=lod; this.glow=null; this.tree=null; this.force=false; }
+  // a tree is built between treeBegin and treeEnd. Beyond full detail its wood (the pieces set on the ground, a trunk
+  // or a limb, and those of the trunk's colour) is held back from the dropping of small pieces, and is added whole once
+  // the tree is done if any of its leaves were kept, so that a crown drawn at a distance always stands on its trunk,
+  // and a tree whose crown is left out leaves no bare trunk behind
+  treeBegin(){ if (this.lod===0 || this.tree) return false; this.tree={wood:[],leaf:false}; return true; }
+  treeEnd(){ const T=this.tree; this.tree=null; if (!T || !T.leaf) return; this.force=true;
+    try { for (const a of T.wood) this.add(...a); } finally { this.force=false; } }
+  // loc, for a box only, gives each corner its place on its own face in metres (floc), so that a pattern can be laid
+  // square to the box rather than to the world's axes: on the top, across the box and back from its nosing, the end
+  // at local -z (+z where loc.flip); on the sides, along the face and down from the top
+  add(t,m,color,aoBase=0,surf=0,loc=null){
+    if (this.tree && (aoBase!==null || color===C_.trunk)){ this.tree.wood.push([t,m.clone(),color.clone(),aoBase,surf,loc]); return; }
+    if (this.lod>0 && !this.force){ // drop pieces too small to read at this distance; simplify round shapes
+      const e=m.elements, sx=Math.hypot(e[0],e[1],e[2]), sy=Math.hypot(e[4],e[5],e[6]), sz=Math.hypot(e[8],e[9],e[10]);
+      const med=sx+sy+sz-Math.max(sx,sy,sz)-Math.min(sx,sy,sz);
+      // at the middle distance the windows keep their panes (glazed, 5, or dark, 10) and their shutters
+      if (this.lod===1 && med<0.55 && surf!==5 && surf!==10 && !(surf===SW && med>=0.25)) return;
+      if (this.lod>=2 && med<1.4){
+        if (surf===5 && this.glow && hash(Math.round(e[12]*3),Math.round(e[14]*3),77)<0.5) this.glow.push(e[12],e[13]+this.oy,e[14],1.4,1,0.62,0.3);
+        return; }
+      if (t===T.sph) t=this.lod===1?T.sphLo:T.ico;
+      else if (this.lod>=2 && (t===T.sphLo||t===T.body)) t=T.ico;
+      else if (this.lod>=2 && t===T.cyl) t=T.cyl8;
+      if (this.tree) this.tree.leaf=true;
+    }
+    const P=t.p, N=t.n, e=m.elements, len=P.length, oy=this.oy;
+    if (t.smooth) _nm.getNormalMatrix(m);
+    const ne=_nm.elements, pp=this.p, nn=this.n, cc=this.c, ss=this.s, ff=loc?[]:null;
+    if (loc) this.fl.push(pp.length/3,ff);   // (kept with the vertex it begins at, so that it stays in step with them)
+    const lsx=loc?Math.hypot(e[0],e[1],e[2]):0, lsy=loc?Math.hypot(e[4],e[5],e[6]):0, lsz=loc?Math.hypot(e[8],e[9],e[10]):0;
+    // (the corners are worked in plain numbers rather than a small array for each triangle: every block adds thousands of
+    // triangles, and building them was a good part of its cost)
+    const e0=e[0], e1=e[1], e2=e[2], e4=e[4], e5=e[5], e6=e[6], e8=e[8], e9=e[9], e10=e[10], e12=e[12], e13=e[13], e14=e[14];
+    const cr=color.r, cg=color.g, cb=color.b, ao=aoBase===null?null:aoBase+oy;
+    for (let i=0;i<len;i+=9){
+      let x=P[i], y=P[i+1], z=P[i+2];
+      const ax=e0*x+e4*y+e8*z+e12, ay=e1*x+e5*y+e9*z+e13+oy, az=e2*x+e6*y+e10*z+e14;
+      x=P[i+3]; y=P[i+4]; z=P[i+5];
+      const bx=e0*x+e4*y+e8*z+e12, by=e1*x+e5*y+e9*z+e13+oy, bz=e2*x+e6*y+e10*z+e14;
+      x=P[i+6]; y=P[i+7]; z=P[i+8];
+      const qx=e0*x+e4*y+e8*z+e12, qy=e1*x+e5*y+e9*z+e13+oy, qz=e2*x+e6*y+e10*z+e14;
+      // skip triangles of zero area, such as those that meet at the tip of a cone
+      const ux=bx-ax, uy=by-ay, uz=bz-az, vx=qx-ax, vy=qy-ay, vz=qz-az;
+      let a=uy*vz-uz*vy, b=uz*vx-ux*vz, c=ux*vy-uy*vx;
+      if (Math.abs(a)+Math.abs(b)+Math.abs(c)<1e-9) continue;
+      pp.push(ax,ay,az,bx,by,bz,qx,qy,qz);
+      if (t.smooth){
+        for (let k=0;k<3;k++){ const o=i+k*3, x=N[o], y=N[o+1], z=N[o+2];
+          const a=ne[0]*x+ne[3]*y+ne[6]*z, b=ne[1]*x+ne[4]*y+ne[7]*z, c=ne[2]*x+ne[5]*y+ne[8]*z, l=Math.hypot(a,b,c)||1; nn.push(a/l,b/l,c/l); }
+      } else {
+        const l=Math.hypot(a,b,c)||1; a/=l; b/=l; c/=l;
+        nn.push(a,b,c,a,b,c,a,b,c);
+      }
+      if (ao===null){ cc.push(cr,cg,cb,cr,cg,cb,cr,cg,cb); }
+      else { const fa=0.8+0.2*clamp((ay-ao)/2.4,0,1), fb=0.8+0.2*clamp((by-ao)/2.4,0,1), fq=0.8+0.2*clamp((qy-ao)/2.4,0,1);
+        cc.push(cr*fa,cg*fa,cb*fa,cr*fb,cg*fb,cb*fb,cr*fq,cg*fq,cb*fq); }
+      ss.push(surf,surf,surf);
+      if (loc){ const tx=(P[i+4]-P[i+1])*(P[i+8]-P[i+2])-(P[i+5]-P[i+2])*(P[i+7]-P[i+1]), ty=(P[i+5]-P[i+2])*(P[i+6]-P[i])-(P[i+3]-P[i])*(P[i+8]-P[i+2]);
+        for (let k=0;k<3;k++){ const lx=P[i+k*3]*lsx, ly=P[i+k*3+1]*lsy, lz=P[i+k*3+2]*lsz, back=loc.flip?lsz/2-lz:lz+lsz/2;
+          if (Math.abs(ty)>Math.abs(tx) && Math.abs(ty)>1e-6) ff.push(lx+lsx/2,ty>0?back:0);
+          else if (Math.abs(tx)>1e-6) ff.push(back,lsy-ly);
+          else ff.push(lx+lsx/2,lsy-ly); } }
+    }
+  }
+  // the positions are stored relative to (ox,0,oz), worked out before they are rounded to single precision
+  // compact (the blocks of the world, which hold most of the memory): the normals in bytes, the colours in half floats
+  // and the surface codes in bytes, 22 bytes a corner instead of 40, which matters most on a phone
+  geometry(ox=0,oz=0,compact=false){
+    const g=new THREE.BufferGeometry(), P=this.p, F=new Float32Array(P.length);
+    for (let i=0;i<P.length;i+=3){ F[i]=P[i]-ox; F[i+1]=P[i+1]; F[i+2]=P[i+2]-oz; }
+    g.setAttribute('position',new THREE.BufferAttribute(F,3));
+    if (compact){
+      const n=this.n, c=this.c, s=this.s, N=new Int8Array(n.length), Cc=new Uint16Array(c.length), S=new Uint8Array(s.length), h=THREE.DataUtils.toHalfFloat;
+      for (let i=0;i<n.length;i++) N[i]=Math.round(clamp(n[i],-1,1)*127);
+      for (let i=0;i<c.length;i++) Cc[i]=h(c[i]);
+      for (let i=0;i<s.length;i++) S[i]=s[i];
+      const Ff=new Uint16Array(P.length/3*2), fl=this.fl; for (let k=0;k<fl.length;k+=2){ const o=fl[k]*2, a=fl[k+1]; for (let i=0;i<a.length;i++) Ff[o+i]=h(a[i]); }
+      g.setAttribute('normal',new THREE.BufferAttribute(N,3,true));
+      g.setAttribute('color',new THREE.Float16BufferAttribute(Cc,3));
+      g.setAttribute('surf',new THREE.BufferAttribute(S,1));
+      g.setAttribute('floc',new THREE.Float16BufferAttribute(Ff,2));
+    } else {
+      g.setAttribute('normal',new THREE.Float32BufferAttribute(this.n,3));
+      g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));
+      g.setAttribute('surf',new THREE.Float32BufferAttribute(this.s,1));
+      const Ff=new Float32Array(P.length/3*2), fl=this.fl; for (let k=0;k<fl.length;k+=2) Ff.set(fl[k+1],fl[k]*2);
+      g.setAttribute('floc',new THREE.BufferAttribute(Ff,2));
+    }
+    g.computeBoundingSphere(); return g;
+  }
+}
+const _q=new THREE.Quaternion(), _e=new THREE.Euler(), _v1=new THREE.Vector3(), _v2=new THREE.Vector3();
+function mat(x,y,z,sx=1,sy=1,sz=1,ry=0,rx=0,rz=0){ _e.set(rx,ry,rz,'YXZ'); _q.setFromEuler(_e); return new THREE.Matrix4().compose(_v1.set(x,y,z),_q,_v2.set(sx,sy,sz)); }
+const mm=(A,B)=>new THREE.Matrix4().multiplyMatrices(A,B);
+
+/* ---------- from index.html: the shader library, the patterns of the goods and the rooms, the bogies and steps ---------- */
+const GLSL_LIB=`
+varying vec3 vWP; varying vec3 vWN;
+float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1.,0.)),f.x), mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),f.x), f.y); }
+float fb(vec2 p){ return vn(p)*.5+vn(p*2.1)*.3+vn(p*4.3)*.2; }
+vec2 wallUV(vec3 p, vec3 n){ return abs(n.x)>abs(n.z) ? vec2(p.z,p.y) : vec2(p.x,p.y); }
+float ashlar(vec2 uv, float bw, float bh){
+  float row=floor(uv.y/bh); vec2 q=vec2(uv.x/bw+0.5*mod(row,2.), uv.y/bh); vec2 id=floor(q), f=fract(q);
+  float m=min(min(f.x,1.-f.x)*bw, min(f.y,1.-f.y)*bh);
+  return mix(0.7, 0.88+0.2*h21(id)+0.06*vn(uv*7.), smoothstep(0.012,0.04,m)); }
+float ashlarA(vec2 uv, float bw, float bh, float fw){ return mix(0.93, ashlar(uv,bw,bh), 1.0-smoothstep(0.015,0.06,fw)); }
+`;
+const GOODS_GLSL=`
+float vn3(vec3 p, vec3 n){ vec3 w=abs(n)+0.001; w/=w.x+w.y+w.z; return vn(p.yz)*w.x+vn(p.xz+17.3)*w.y+vn(p.xy+31.7)*w.z; }
+#define GF(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+void goodsPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(fwidth(p.x),fwidth(p.y)),fwidth(p.z))+1e-6; amp=1.0-smoothstep(12.0,25.0,dist);
+  if (s<15.5){ vec2 uv=abs(n.y)>0.5?p.xz:wallUV(p,n);
+    float weave=GF(0.004)*0.07*sin(uv.x*1571.)*sin(uv.y*1571.);
+    float crease=0.09*sin(uv.x*6.0+3.0*vn(uv*1.3))*(0.4+vn(uv*0.8));
+    float stain=smoothstep(0.58,0.86,fb(uv*1.4+2.0));
+    k=(0.96+crease+weave)*(1.0-0.14*stain)*(0.95+0.1*vn(uv*18.0));
+    if (n.y>0.5) col=mix(col,vec3(dot(col,vec3(0.3,0.5,0.2))),0.12)*1.04; }
+  else if (s<16.5){
+    if (abs(n.y)>0.6){ k=mix(0.9,0.72+0.4*vn(p.xz*120.0),GF(0.016)); }
+    else { vec2 uv=wallUV(p,n); float row=floor(uv.y/0.011), u=uv.x/0.024+0.5*mod(row,2.0), fv=fract(uv.y/0.011);
+      // each weaver a rounded strand running round the basket, swelling where it passes over a stake and sinking where
+      // it passes behind one, alternately from row to row; the stakes show as faint darker uprights
+      float body=pow(max(sin(3.1416*fv),0.0),0.6), over=0.78+0.22*sin(3.1416*fract(u));
+      k=mix(0.88,(0.5+0.58*body*over)*(0.9+0.2*h21(vec2(floor(u*0.5),row))),GF(0.011)); } }
+  else if (s<17.5){ vec2 uv=fl; float side=step(abs(n.y),0.6);
+    float g=vn(vec2(uv.x*9.0,uv.y*160.0))*0.6+vn(vec2(uv.x*30.0,uv.y*500.0))*0.4;
+    k=0.86+0.22*mix(0.5,g,GF(0.004));
+    float gap=fract(uv.y/0.05); k*=1.0-side*0.45*GF(0.006)*(1.0-smoothstep(0.0,0.08,gap));
+    k*=0.94+0.12*vn(uv*3.0+floor(uv.y/0.05)); }
+  else if (s<18.5){ float pit=smoothstep(0.55,0.85,vn3(p*420.0,n));
+    k=mix(1.0,1.04-0.2*pit,GF(0.003))*(0.93+0.1*vn3(p*25.0,n));
+    col=mix(col,col*vec3(1.08,1.06,0.85),0.5*smoothstep(0.6,0.9,vn3(p*12.0+5.0,n))); }
+  else if (s<19.5){ float m=vn3(p*30.0,n), st=vn3(vec3(p.x*12.0,p.y*90.0,p.z*12.0),n);
+    k=0.9+0.16*m; col=mix(col,col*vec3(1.15,1.12,0.85),0.35*smoothstep(0.6,0.85,st)*GF(0.01)); }
+  else if (s<20.5){ float top=smoothstep(0.2,0.9,n.y), m=vn3(p*22.0,n);
+    float score=abs(vn3(p*14.0+3.0,n)-0.5), crack=1.0-smoothstep(0.0,0.025,score);
+    col*=mix(vec3(1.0),vec3(0.78,0.68,0.58),top*(0.5+0.5*m));
+    col=mix(col,vec3(0.96,0.9,0.8)*0.9,0.12*smoothstep(0.6,0.9,vn3(p*160.0,n))*GF(0.006));
+    col=mix(col,vec3(0.95,0.85,0.62),0.25*crack*top*GF(0.008));
+    k=0.92+0.12*mix(0.5,vn3(p*160.0,n),GF(0.006)); }
+  else if (s<21.5){ k=(0.86+0.2*vn3(p*18.0,n))*mix(1.0,0.9+0.2*vn3(p*240.0,n),GF(0.004));
+    col=mix(col,col*vec3(0.82,0.78,0.7),0.4*smoothstep(0.5,0.85,vn3(p*7.0+2.0,n))); }
+  else if (s<22.5){ vec3 c=floor(p*180.0); float e=h21(c.xy+c.z*3.7+c.x*0.31);
+    col=mix(col,vec3(0.9,0.8,0.76),(e>0.86?0.5:0.0)*GF(0.011));
+    float ring=abs(fract(p.y/0.04)-0.5);
+    col=mix(col,vec3(0.9,0.86,0.76),0.6*(1.0-smoothstep(0.03,0.08,ring))*GF(0.008)*step(abs(n.y),0.8));
+    k=0.9+0.14*vn3(p*40.0,n); }
+  else if (s<23.5){ float v=abs(vn3(p*35.0,n)-0.5), r=vn3(p*90.0,n);
+    k=(0.8+0.3*smoothstep(0.0,0.12,v))*mix(1.0,0.85+0.3*r,GF(0.006));
+    col=mix(col,col*vec3(1.2,1.2,1.0),0.4*(1.0-smoothstep(0.0,0.04,v))*GF(0.01)); }
+  else if (s<24.5){ vec2 uv=abs(n.y)>0.5?p.xz:wallUV(p,n); float cx=step(0.5,fract(uv.x/0.016)), cy=step(0.5,fract(uv.y/0.016));
+    float g=GF(0.016); col=mix(col,mix(vec3(0.96,0.94,0.9),col,0.5*(cx+cy)),g);
+    col=mix(col,col*0.72,cx*cy*g); }
+  else if (s<25.5){ float b=fract(p.y/0.012); k=mix(0.97,1.0-0.25*(1.0-smoothstep(0.1,0.25,b))*step(0.35,fract(p.y/0.05)),GF(0.012)); }
+  else { vec3 c=floor(p*70.0); float e=h21(c.xy+c.z*7.1); vec3 f=fract(p*70.0)-0.5;
+    float hole=e>0.88?1.0-smoothstep(0.18,0.3,length(f)):0.0; k=(1.0-0.28*hole*GF(0.014))*(0.96+0.06*vn3(p*60.0,n)); }
+}
+#undef GF
+`;
+const ROOM_GLSL=`
+#define GFR(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+void roomPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  vec2 uv=fl; float fw=max(max(abs(dFdx(uv.x))+abs(dFdy(uv.x)),abs(dFdx(uv.y))+abs(dFdy(uv.y))),1e-6);
+  amp=1.0-smoothstep(25.0,45.0,dist); bool top=n.y>0.5;
+  if (s<27.5){ vec2 q=uv/0.3, id=floor(q), f=fract(q); vec2 m=min(f,1.0-f)*0.3;
+    float j=smoothstep(0.004,0.009,min(m.x,m.y)), t1=h21(id+3.1), t2=h21(id+8.7);
+    vec3 tc=col*(0.84+0.3*t1)*mix(vec3(1.0),vec3(1.06,0.97,0.9),t2);
+    tc*=0.92+0.12*vn(uv*7.0+id)+0.06*vn(uv*40.0);
+    tc=mix(tc,tc*1.12+0.03,0.5*smoothstep(0.55,0.85,fb(uv*1.2+id*0.3)));
+    col=mix(vec3(0.55,0.52,0.48),tc,mix(0.94,j,GFR(0.02))); }
+  else if (s<28.5){ vec2 q=uv/0.2, id=floor(q), f=fract(q)-0.5; float r=length(f), a=atan(f.y,f.x);
+    vec3 ground=vec3(0.93,0.9,0.83), acc=col, acc2=mix(col,vec3(0.18,0.2,0.22),0.45);
+    float petal=0.24+0.09*cos(a*8.0), ros=1.0-smoothstep(petal-0.01,petal+0.01,r), eye=1.0-smoothstep(0.07,0.085,r);
+    vec2 cf=0.5-abs(f); float corner=1.0-smoothstep(0.2,0.215,length(0.5-abs(f))), cring=smoothstep(0.13,0.145,length(0.5-abs(f)));
+    float bord=1.0-smoothstep(0.02,0.03,min(cf.x,cf.y));
+    vec3 c=ground; c=mix(c,acc,ros); c=mix(c,ground,eye*0.85); c=mix(c,acc2,corner*cring); c=mix(c,acc2,bord*0.6);
+    c*=0.94+0.08*vn(uv*30.0);
+    vec3 mean=mix(ground,acc,0.4); float g=GFR(0.05); col=mix(mean,c,g);
+    float jn=1.0-smoothstep(0.0015,0.004,min(min(f.x+0.5,0.5-f.x),min(f.y+0.5,0.5-f.y))*0.2); col*=1.0-0.25*jn*GFR(0.01); }
+  else if (s<29.5){ vec2 q=uv/0.33, id=floor(q); float ch=mod(id.x+id.y,2.0);
+    vec3 pale=vec3(0.92,0.9,0.86)*(0.95+0.08*h21(id)); float vein=1.0-smoothstep(0.0,0.03,abs(fb(uv*3.0+id*1.7)-0.5));
+    pale=mix(pale,pale*0.78,0.5*vein*GFR(0.01));
+    vec3 dk=col*(0.9+0.15*h21(id+2.0)); vec3 c=mix(dk,pale,ch);
+    vec2 f=fract(q); vec2 m=min(f,1.0-f)*0.33; float j=smoothstep(0.002,0.005,min(m.x,m.y));
+    col=mix(mix(dk,pale,0.5),c*mix(0.85,1.0,j),GFR(0.04)); }
+  else if (s<30.5){ if (!top){ col*=0.8; return; }
+    // the field: rows of lozenges, alternately in the colour darkened and pale, with a small diamond at the middle of each
+    vec2 g=uv/vec2(0.22,0.3), id=floor(g+vec2(0.5*mod(floor(g.y),2.0),0.0)), f=fract(g+vec2(0.5*mod(floor(g.y),2.0),0.0))-0.5;
+    float dm=abs(f.x)+abs(f.y); vec3 dark=col*0.5, pale=vec3(0.9,0.84,0.72), c=col;
+    if (dm>0.42 && dm<0.5) c=dark; else if (dm<0.12) c=mod(id.x+id.y,2.0)<0.5?pale:dark; else if (dm<0.2) c=mix(col,pale,0.3);
+    c*=0.9+0.12*vn(uv*vec2(120.0,8.0))*GFR(0.01)+0.06*vn(uv*3.0);
+    col=mix(mix(col,dark,0.2),c,GFR(0.05)); }
+  else if (s<31.5){ vec2 q=uv/0.18, id=floor(q), f=fract(q); float t=h21(id+1.3), t2=h21(id+5.1);
+    vec3 c=t<0.14?mix(col,vec3(0.93,0.9,0.82),0.6):col*(0.78+0.4*t2)*mix(vec3(1.0),vec3(1.06,0.95,1.08),step(0.7,t));
+    vec2 m=min(f,1.0-f)*0.18; float seam=1.0-smoothstep(0.004,0.008,min(m.x,m.y));
+    c*=1.0-0.18*seam; c*=0.95+0.08*vn(uv*25.0);
+    col=mix(mix(col,vec3(0.9),0.25),c,GFR(0.05)); }
+  else { if (abs(n.y)>0.5){ col=top?vec3(0.85,0.8,0.68):col*0.3; return; }
+    float u=uv.x, sp=floor(u/0.03), o=h21(vec2(sp,3.0)); float w0=0.03;
+    // books of one to three units' width: a unit begins a book where its own draw says so
+    float b=sp; for (int i=0;i<2;i++){ if (h21(vec2(b,7.0))<0.45) b-=1.0; }
+    float bh=0.17+0.08*h21(vec2(b,11.0)), H=0.26, v=uv.y;   // v: down from the top of the row, which is 26 cm high
+    float t=h21(vec2(b,1.0)); vec3 bc=t<0.2?vec3(0.45,0.1,0.1):t<0.4?vec3(0.12,0.25,0.18):t<0.55?vec3(0.12,0.16,0.32):t<0.7?vec3(0.38,0.24,0.14):t<0.82?vec3(0.62,0.48,0.24):vec3(0.75,0.7,0.6);
+    bc*=0.85+0.3*h21(vec2(b,13.0));
+    float head=H-bh;   // the top of this book, measured down from the top of the row
+    float gilt=step(abs(v-head-0.025),0.004)+step(abs(v-head-0.05),0.004);
+    vec3 c=v<head?vec3(0.08,0.06,0.05):mix(bc,vec3(0.85,0.7,0.35),gilt*GFR(0.01));
+    float edge=fract(u/w0); bool first=h21(vec2(sp,7.0))>=0.45; c*=1.0-0.4*(first?1.0-smoothstep(0.0,0.08,edge):0.0)*GFR(0.006);
+    col=mix(mix(vec3(0.3,0.2,0.15),col,0.0),c,GFR(0.03)); }
+}
+#undef GFR
+`;
+// a bogie: two wheelsets on the rails (the car's origin is at the top of the rail), side frames outside the wheels
+// at axle height with axle boxes and springs, and a bolster across the middle; a locomotive's has three axles
+function addBogie(gb,zb,loco=false){
+  const dark=hex('#26262a'), steel=hex('#5d6066'), wheel=hex('#3a3632'), rim=hex('#9a9c9f'), r=loco?0.5:0.45, axles=loco?[-1.5,0,1.5]:[-1.1,1.1];
+  for (const dz of axles){ for (const sx of [-1,1]){ gb.add(T.cylC, mat(sx*0.72,r,zb+dz,2*r,0.12,2*r,0,0,Math.PI/2), wheel, null);
+      gb.add(T.cylC, mat(sx*0.79,r,zb+dz,2*r-0.12,0.02,2*r-0.12,0,0,Math.PI/2), rim, null); }
+    gb.add(T.cylC, mat(0,r,zb+dz,0.14,1.44,0.14,0,0,Math.PI/2), steel, null); }
+  const len=(axles[axles.length-1]-axles[0])+1.0;
+  for (const sx of [-1,1]){ gb.add(T.boxC, mat(sx*0.95,r+0.05,zb,0.12,0.28,len), dark, null);
+    for (const dz of axles){ gb.add(T.boxC, mat(sx*0.97,r,zb+dz,0.16,0.3,0.32), steel, null); gb.add(T.cyl8, mat(sx*0.95,r+0.19,zb+dz,0.18,0.2,0.18), steel, null); } }
+  gb.add(T.boxC, mat(0,r+0.3,zb,1.9,0.22,0.5), dark, null);
+}
+// two steps hung below a doorway, and grab rails either side of it
+// inset puts the grab rails inside the doorway, clear of a door sliding along the outside of the body
+function carSteps(gb,sx,W,z,dark,inset){
+  const tread=hex('#8d8a84');
+  gb.add(T.box, mat(sx*(W/2+0.12),0.78,z,0.3,0.06,0.95), tread, null);
+  gb.add(T.box, mat(sx*(W/2+0.3),0.42,z,0.3,0.06,0.95), tread, null);
+  for (const dz of [-0.5,0.5]){ gb.add(T.box, mat(sx*(W/2+0.06),0.42,z+dz,0.04,0.42,0.04), dark, null);
+    if (inset) gb.add(T.cyl8, mat(sx*(W/2-0.03),1.45,z+dz*0.84,0.04,1.4,0.04), hex('#c9c2b4'), null);
+    else gb.add(T.cyl8, mat(sx*(W/2+0.07),1.4,z+dz*1.08,0.04,1.5,0.04), hex('#c9c2b4'), null); }
+}
+
+
+/* ---------- the locomotive with its cab (to be pasted into index.html) ---------- */
+/* The patterns of the locomotive's cab, from the face coordinates of a box (fl, metres; the box built with loc) and
+   the normal (n); each fades to its mean tone where its detail grows finer than a pixel or two (GFC).
+     SDL  33  the speedometer's dial, 0.2 m across (a box of T.box, its face square to the dial): a white face within a
+              chrome bezel, a scale of 0 to 150 km/h over 270 degrees with a tick every 5 km/h, a longer one and a
+              figure every 30, a red band above 120, and a black boss at the middle; round it, the colour (the panel)
+     SDS  34  a gauge 0.13 m across, the same, with a scale of 0 to 10 bar and a red band above 8
+     SCP  35  chequer plate: short raised bars in a grid of 35 mm, turned alternately one way and the other, worn bright
+              where it is walked on */
+const CAB_GLSL=`
+#define GFC(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+void cabPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(abs(dFdx(fl.x))+abs(dFdy(fl.x)),abs(dFdx(fl.y))+abs(dFdy(fl.y))),1e-6);
+  amp=1.0-smoothstep(20.0,40.0,dist);
+  if (s<34.5){ if (abs(n.y)>0.98 && false) return;
+    float R=s<33.5?0.1:0.065; vec2 p=fl-vec2(R); p.y=-p.y; float r=length(p)/R;
+    if (r>1.0) return;
+    float a=atan(p.x,p.y), t=(a+2.35619)/4.71239, aa=fw/R;
+    vec3 face=vec3(0.93,0.92,0.87), ink=vec3(0.05), c=face;
+    float N=s<33.5?30.0:20.0, M=s<33.5?6.0:4.0, inS=step(-0.004,t)*step(t,1.004);
+    float q=t*N, tk=abs(fract(q+0.5)-0.5)*(4.71239/N)*r; bool major=mod(floor(q+0.5),M)<0.5;
+    float tw=major?0.03:0.015, r0=major?0.68:0.76;
+    c=mix(c,ink,(1.0-smoothstep(tw-aa,tw+aa,tk))*smoothstep(r0-aa,r0+aa,r)*(1.0-smoothstep(0.86-aa,0.86+aa,r))*inS*GFC(0.003));
+    // a figure at each long tick, drawn as a short bar across the radius
+    float qm=t*N/M, tm=abs(fract(qm+0.5)-0.5)*(4.71239*M/N)*r;
+    c=mix(c,ink,0.85*(1.0-smoothstep(0.06-aa,0.06+aa,tm))*(1.0-smoothstep(0.035-aa,0.035+aa,abs(r-0.54)))*inS*GFC(0.005));
+    // the red band at the top of the scale, and on the speedometer the unit's legend below the boss
+    c=mix(c,vec3(0.78,0.12,0.08),step(0.8,t)*inS*smoothstep(0.86-aa,0.86+aa,r)*(1.0-smoothstep(0.91-aa,0.91+aa,r)));
+    if (s<33.5) c=mix(c,ink,0.7*(1.0-smoothstep(0.1-aa,0.1+aa,abs(p.x/R)))*(1.0-smoothstep(0.03-aa,0.03+aa,abs(p.y/R+0.4)))*GFC(0.004));
+    c=mix(c,ink,1.0-smoothstep(0.08-aa,0.08+aa,r));
+    // the bezel, chrome lit from above, with a dark line inside it
+    vec3 chrome=mix(vec3(0.3),vec3(0.88),0.5+0.5*p.y/R*0.9);
+    c=mix(c,ink,smoothstep(0.91-aa,0.91+aa,r)); c=mix(c,chrome,smoothstep(0.93-aa,0.93+aa,r));
+    col=mix(face*0.9,c,GFC(0.012)); }
+  else {
+    // chequer plate: in each cell of 35 mm a raised bar 25 mm long along one diagonal, the next cell's along the other
+    vec2 q=fl/0.035, id=floor(q), f=fract(q)-0.5; float o=mod(id.x+id.y,2.0)<0.5?1.0:-1.0;
+    vec2 d=vec2(f.x+o*f.y,f.x-o*f.y)*0.7071; float e=length(vec2(d.x/0.36,d.y/0.1));
+    float bar=1.0-smoothstep(0.85,1.15,e), edge=smoothstep(0.6,1.0,e)*(1.0-smoothstep(1.0,1.3,e))*step(0.0,d.y*o);
+    vec3 c=col*(0.9+0.08*vn(fl*14.0)); c=mix(c,col*1.22,bar); c=mix(c,col*0.62,edge*0.6);
+    float wear=smoothstep(0.45,0.8,fb(fl*1.6)); c=mix(c,c*1.18+0.04,wear*0.6);
+    col=mix(col*1.02,c,GFC(0.03)); }
+}
+#undef GFC
+`;
+
+/* The locomotive: a square-fronted diesel for a branch-line service, 13 m long, in the coaches' green with a cream
+   band, a red buffer beam, a flat cab front with two windscreens, radiator fans on the roof and louvred grilles along
+   the machine room. Its other end is flat, with buffers and gangway bellows, and is coupled to the coaches; the
+   train has one at each end. The lamps on the cab front are separate meshes so that they can show white at the
+   front of the train and red at the rear.
+   The cab, the last 2.4 m at the front, is hollow: walls of two skins, green outside and lined within, round the
+   windscreens, a side window and a door each side, and a bulkhead to the machine room. The driver sits on the right
+   (at -x) at a desk under the windscreen, with the gauges on a raked panel and the controls before him; the second
+   man sits on the left at a smaller desk with the radio. The glass is built apart (LOCO.glass), to be drawn
+   transparent, and the speedometer's needle is a mesh of its own, turned by the train's speed about LOCO.speedo.
+   cut leaves out the roof and the cab's ceiling, so that the cab can be seen from above. */
+const LOCO_L=13;
+function buildLoco(cut=false){
+  const gb=new GB(), gl=new GB(), L=LOCO_L, W=2.8, H=2.7, y0=0.95, green=hex('#2f5d46'), cream=hex('#efe3c8'), dark=hex('#2a2a2e'),
+    roofC=hex('#8c8f93'), red=hex('#a8392c'), steel=hex('#6d7176'), F=L/2;
+  const A=(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry,rx,rz),c,null,s,loc);
+  // the cab: its bulkhead's face, its floor, the inner face of the front wall, the wall's skins
+  const ZB=F-2.4, FL=1.32, ZF=F-0.08, XI=W/2-0.06, XM=W/2-0.03, CE=3.3;
+  const upper=hex('#e2e2d4'), lower=hex('#85958c'), deskC=hex('#75837c'), panelC=hex('#46504c'), topC=hex('#3a3d3f'), seatC=hex('#56657c'), black=hex('#1c1e20'), chromeC=hex('#b9bcbf'), ylw=hex('#d9b23a');
+  // a wall in a plane, as boxes round its openings: across x (the front, the bulkhead) or along z (a side), between
+  // p0 and p1 through its thickness, from u0 to u1 and v0 to v1 (height), the colour cf(v) above and below vs
+  const wall=(ax,p0,p1,u0,u1,v0,v1,holes,cf,vs=[])=>{
+    const us=[u0,u1]; for (const h of holes) us.push(h[0],h[1]); us.sort((a,b)=>a-b);
+    const box=(a,b,c,d)=>{ if (b-a<1e-4||d-c<1e-4) return; const cuts=[c,...vs.filter(v=>v>c&&v<d),d];
+      for (let i=0;i<cuts.length-1;i++){ const y=cuts[i], h=cuts[i+1]-y, col=cf((y+cuts[i+1])/2);
+        if (ax==='x') A(T.box,(a+b)/2,y,(p0+p1)/2,b-a,h,p1-p0,col); else A(T.box,(p0+p1)/2,y,(a+b)/2,p1-p0,h,b-a,col); } };
+    for (let i=0;i<us.length-1;i++){ const a=Math.max(u0,us[i]), b=Math.min(u1,us[i+1]); if (b-a<1e-4) continue; const m=(a+b)/2;
+      const hs=holes.filter(h=>h[0]<m&&h[1]>m).sort((p,q)=>p[2]-q[2]); let c=v0;
+      for (const h of hs){ box(a,b,c,h[2]); c=h[3]; } box(a,b,c,v1); } };
+  const lining=v=>v<2.0?lower:upper;
+  // the machine room's body and the cab's underframe; the cream band along the machine room; the curved roof
+  A(T.box,0,y0,(-L/2+ZB)/2,W,H,ZB+L/2,green);
+  A(T.box,0,y0,(ZB+F)/2,W,FL-0.02-y0,F-ZB,green);
+  A(T.box,0,1.95,(-L/2+ZB)/2-0.005,W+0.02,0.55,ZB+L/2+0.01,cream);
+  // (the roof meets the tops of the walls, and its underside stays above the cab's ceiling)
+  if (!cut) gb.add(T.cylC, mat(0,y0+H,0,W,L-0.1,0.6,0,Math.PI/2), roofC, null);
+  // the front: two windscreens either side of a pillar, the outer skin green with the cream band below them and on the
+  // pillar and the corners, the inner lined
+  const WS=[[-1.12,-0.12,2.225,2.975],[0.12,1.12,2.225,2.975]];
+  wall('x',ZF+0.05,F,-W/2,W/2,FL-0.02,y0+H,WS,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
+  wall('x',ZF,ZF+0.05,-XI,XI,FL-0.02,y0+H,WS,lining,[2.0]);
+  // each side: a door and, ahead of it, a window; the door's own window drops into it
+  const DZ0=F-1.9, DZ1=F-1.1, SW0=F-0.88, SW1=F-0.14;
+  for (const sx of [-1,1]){ const o=sx>0?[XM,W/2]:[-W/2,-XM], i=sx>0?[XI,XM]:[-XM,-XI];
+    const holes=[[DZ0,DZ1,FL,3.2],[SW0,SW1,2.0,2.7]];
+    wall('z',...o,ZB,F,FL-0.02,y0+H,holes,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
+    wall('z',...i,ZB,ZF,FL-0.02,y0+H,holes,lining,[2.0]);
+    // the door, shut, of two skins round its window, its outer face a darker green, with a handle inside
+    const dho=[[DZ0+0.18,DZ1-0.18,2.22,2.78]];
+    wall('z',sx>0?XM-0.005:-(W/2-0.01),sx>0?W/2-0.01:-(XM-0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,()=>green.clone().multiplyScalar(0.8));
+    wall('z',sx>0?XI+0.005:-(XM-0.005),sx>0?XM-0.005:-(XI+0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,lining,[2.0]);
+    A(T.boxC,sx*(XI-0.02),1.95,DZ1-0.12,0.04,0.04,0.14,chromeC);
+    gl.add(T.boxC,mat(sx*(XM-0.01),2.5,(DZ0+DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
+    gl.add(T.boxC,mat(sx*XM,2.35,(SW0+SW1)/2,0.008,0.7,SW1-SW0),hex('#a9bcc6'),null);
+    // the side window's sliding frame: a bar down the middle, and the frame of the half that slides
+    A(T.boxC,sx*(XI+0.005),2.35,(SW0+SW1)/2,0.02,0.7,0.035,black);
+    A(T.boxC,sx*(XI+0.005),2.02,(SW0+SW1)/2,0.03,0.035,SW1-SW0,black); A(T.boxC,sx*(XI+0.005),2.68,(SW0+SW1)/2,0.03,0.035,SW1-SW0,black);
+    // the cream band on the machine room ends at the cab; a stainless line along it below the band
+    A(T.boxC,sx*(W/2+0.02),1.45,(-L/2+1.2+ZB-0.1)/2,0.03,0.06,ZB-0.1+L/2-1.2,steel); }
+  // the bulkhead to the machine room, lined, with a door in the middle
+  wall('x',ZB,ZB+0.04,-XI,XI,FL-0.02,CE,[[-0.32,0.32,FL,3.2]],lining,[2.0]);
+  // the windscreens' glass, and black rubber round them inside and out
+  for (const [x0,x1,yb,yt] of WS){ const xc=(x0+x1)/2, w=x1-x0, h=yt-yb;
+    gl.add(T.boxC,mat(xc,(yb+yt)/2,ZF+0.04,w,h,0.008),hex('#a9bcc6'),null);
+    for (const z of [ZF-0.005,F+0.01]){ A(T.boxC,xc,yb+0.015,z,w+0.04,0.03,0.02,black); A(T.boxC,xc,yt-0.015,z,w+0.04,0.03,0.02,black);
+      for (const x of [x0+0.015,x1-0.015]) A(T.boxC,x,(yb+yt)/2,z,0.03,h,0.02,black); } }
+  // ---- outside the cab front: the rain strips, the buffer beam, buffers, coupling, handrails, and the wipers, parked
+  // upright at the outer side of each windscreen
+  for (const sx of [-1,1]){ A(T.boxC,sx*0.62,2.99,F+0.03,1.05,0.05,0.04,dark);
+    gb.add(T.boxC, mat(sx*1.06,2.25,F+0.02,0.05,0.04,0.04), dark, null);
+    gb.add(T.boxC, mat(sx*1.0,2.56,F+0.035,0.018,0.56,0.012,0,0,sx*0.12), dark, null);
+    gb.add(T.boxC, mat(sx*1.03,2.43,F+0.025,0.012,0.36,0.01,0,0,sx*0.12), steel, null); }
+  A(T.boxC,0,0.72,F+0.06,W,0.42,0.12,red);
+  for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,F+0.3,0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,F+0.49,0.46,0.04,0.46,0,Math.PI/2), dark, null); }
+  A(T.boxC,0,0.75,F+0.25,0.3,0.22,0.3,dark);
+  for (const sx of [-1.25,1.25]) A(T.boxC,sx,1.6,F+0.08,0.05,1.0,0.05,steel);
+  A(T.boxC,0,3.5,F+0.05,1.6,0.05,0.05,steel);
+  // the bogies with their wheels, and the equipment slung between them
+  for (const zb of [-L/2+2.4,L/2-2.4]) addBogie(gb,zb,true);
+  A(T.box,0,0.55,0,W-0.4,0.42,L-6.4,dark);
+  // along each side of the machine room: louvred grilles; steps and grab rails below the cab door
+  for (const sx of [-1,1]){ const x=sx*(W/2+0.01);
+    carSteps(gb,sx,W,(DZ0+DZ1)/2,dark);
+    for (let k=0;k<4;k++){ const z=-L/2+1.4+k*1.6; A(T.boxC,x,2.85,z,0.04,0.55,1.2,steel);
+      for (let j=0;j<5;j++) A(T.boxC,sx*(W/2+0.035),2.62+j*0.11,z,0.02,0.03,1.1,dark); } }
+  // on the roof, two radiator fans under grilles and an exhaust stack
+  for (const z of [-L/4-1.2,-L/4+1.2]){ gb.add(T.cyl8, mat(0,y0+H+0.22,z,1.3,0.12,1.3), steel, null); gb.add(T.cyl8, mat(0,y0+H+0.3,z,1.1,0.03,1.1), dark, null); }
+  A(T.box,0.6,y0+H+0.2,0.6,0.35,0.3,0.6,dark);
+  // the coupled end: buffers, coupling and gangway bellows, as on the coaches
+  for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,-(F+0.2),0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,-(F+0.39),0.46,0.04,0.46,0,Math.PI/2), dark, null); }
+  A(T.boxC,0,0.75,-(F+0.15),0.3,0.22,0.3,dark);
+  A(T.box,0,1.05,-(F+0.2),1.5,2.3,0.4,hex('#1e1f22'));
+
+  // ---- inside the cab
+  // the floor of chequer plate, a rubber mat before the driver's seat, and the ceiling with its lamp and a vent
+  A(T.box,0,FL-0.02,(ZB+ZF)/2,2*XI,0.02,ZF-ZB,hex('#8d9093'),SCP,0,0,0,{});
+  A(T.box,-0.62,FL,F-1.25,0.6,0.008,0.75,hex('#26282a'));
+  if (!cut){ A(T.box,0,CE,(ZB+ZF)/2,2*XI,0.05,ZF-ZB,upper);
+    A(T.cylC,0,CE-0.02,(ZB+ZF)/2-0.2,0.3,0.04,0.3,hex('#fff1c8'),6);
+    A(T.cylC,0,CE-0.005,(ZB+ZF)/2-0.2,0.36,0.01,0.36,chromeC);
+    A(T.boxC,0,CE-0.01,ZB+0.45,0.5,0.02,0.3,hex('#3a3e40'));
+    for (let k=0;k<5;k++) A(T.boxC,0,CE-0.022,ZB+0.33+k*0.06,0.46,0.01,0.012,black);
+    // the roller blinds over the windscreens, the driver's drawn a little down, and the wipers' motors
+    for (const sx of [-1,1]){ A(T.cylC,sx*0.62,3.06,ZF-0.04,0.045,1.02,0.045,hex('#5e6b55'),0,0,0,Math.PI/2);
+      A(T.boxC,sx*1.2,3.14,ZF-0.06,0.1,0.08,0.08,hex('#8a8f8c')); } }
+  // lower lining along the front under the windscreens, between the desks: a heater grille
+  A(T.boxC,0,1.6,ZF-0.01,0.1,0.4,0.02,hex('#3a3e40'));
+
+  // the driver's desk, at -x: an apron under its top, a footwell, cheeks at each side; on its top the controls, and
+  // behind them a raked panel of gauges under the windscreen
+  const DX0=-XI, DX1=-0.06, KZ=F-0.78, DT=2.02;
+  A(T.box,(DX0+DX1)/2,1.72,(KZ+ZF)/2,DX1-DX0,DT-1.72,ZF-KZ,deskC);
+  A(T.box,(DX0+DX1)/2,FL,(KZ+0.35+ZF)/2,DX1-DX0,1.72-FL,ZF-KZ-0.35,deskC.clone().multiplyScalar(0.7));
+  for (const x of [DX0+0.02,DX1-0.02]) A(T.box,x,FL,(KZ+ZF)/2,0.04,1.72-FL,ZF-KZ,deskC);
+  A(T.box,(DX0+DX1)/2,DT,(KZ-0.02+ZF)/2,DX1-DX0+0.02,0.015,ZF-KZ+0.02,topC);
+  // the footrest, and the driver's safety pedal on the floor of the footwell
+  A(T.boxC,-0.62,FL+0.12,KZ+0.22,0.7,0.03,0.2,black,0,0,-0.6);
+  A(T.boxC,-0.85,FL+0.04,KZ+0.1,0.16,0.04,0.24,hex('#4a4d50'),0,0,-0.2);
+  // the raked panel: its top face rises from the front of the desk to the windscreen, with the gauges in it
+  const P0z=KZ+0.28, P0y=DT, th=Math.atan2(0.18,ZF-0.04-P0z), Ls=Math.hypot(0.18,ZF-0.04-P0z), ct=Math.cos(th), st=Math.sin(th);
+  const onSlope=(s,x,h)=>[x,P0y+s*st+h*ct,P0z+s*ct-h*st];
+  { const [x,y,z]=onSlope(Ls/2,-0.62,-0.09); A(T.boxC,x,y,z,1.08,0.18,Ls,panelC,0,0,-th); }
+  const dial=(x,s,D,code,needles)=>{ const [px,py,pz]=onSlope(s-D/2,x,0.004), M=mat(px,py,pz,1,1,1,Math.PI,th-Math.PI/2);
+    gb.add(T.box,mm(M,mat(0,0,0,D,D,0.008)),panelC,null,code,{});
+    for (const [t,c] of needles||[]){ const a=-2.35619+4.71239*t; gb.add(T.box,mm(M,mat(0,D/2,0.006,0.004,D*0.42,0.003,0,0,-a)),c,null); gb.add(T.cylC,mm(M,mat(0,D/2,0.007,0.014,0.006,0.014,0,Math.PI/2)),black,null); }
+    return M; };
+  const speedo=mm(dial(-0.62,0.25,0.2,SDL),mat(0,0.1,0.007));
+  dial(-0.86,0.2,0.13,SDS,[[0.5,hex('#c8281e')],[0.9,black]]); dial(-1.0,0.2,0.13,SDS,[[0.36,black]]);
+  dial(-0.38,0.2,0.13,SDS,[[0.42,black]]); dial(-0.24,0.2,0.13,SDS,[[0.62,black]]);
+  // warning lamps along the top of the panel, and a hood over it
+  [['#e0412c',-1.02],['#e8a33a',-0.9],['#57c26a',-0.78],['#f2efe0',-0.46],['#4f86d9',-0.34],['#e8a33a',-0.22]].forEach(([c,x])=>{
+    const [px,py,pz]=onSlope(Ls-0.05,x,0.006); A(T.cylC,px,py,pz,0.028,0.012,0.028,hex(c),6,0,Math.PI/2-th); });
+  { const [x,y,z]=onSlope(Ls+0.01,-0.62,0.05); A(T.boxC,x,y,z,1.08,0.012,0.1,panelC,0,0,-th-0.5); }
+  // the controls: the power controller under the driver's left hand, with a lever on a notched quadrant; the brake valve
+  // under his right, and the locomotive's own brake beside it; the reverser and its key; a row of push buttons
+  const top=DT+0.015;
+  A(T.box,-0.24,top,KZ+0.17,0.14,0.08,0.2,hex('#3a3e40'));
+  A(T.cylC,-0.24,top+0.08,KZ+0.17,0.16,0.12,0.16,hex('#2b2d2f'),0,0,0,Math.PI/2);
+  A(T.cylC,-0.24,top+0.2,KZ+0.13,0.022,0.22,0.022,chromeC,0,0,-0.35);
+  A(T.sph,-0.24,top+0.31,KZ+0.09,0.06,0.06,0.06,black);
+  A(T.cylC,-1.04,top+0.04,KZ+0.17,0.17,0.08,0.17,hex('#45494c'));
+  A(T.cylC,-1.04,top+0.09,KZ+0.17,0.11,0.03,0.11,hex('#b08a3a'));
+  A(T.boxC,-0.98,top+0.12,KZ+0.1,0.03,0.025,0.2,black,0,0.35);
+  A(T.sph,-0.94,top+0.12,KZ+0.01,0.045,0.045,0.045,black);
+  A(T.cylC,-1.22,top+0.03,KZ+0.2,0.11,0.06,0.11,hex('#45494c'));
+  A(T.boxC,-1.22,top+0.075,KZ+0.15,0.025,0.02,0.13,black,0,-0.3);
+  A(T.box,-0.42,top,KZ+0.2,0.1,0.05,0.1,hex('#3a3e40')); A(T.boxC,-0.42,top+0.07,KZ+0.2,0.06,0.03,0.015,ylw);
+  [['#3fae55',-0.9],['#d6402f',-0.82],['#e0e0d8',-0.74],['#1c1e20',-0.66],['#e8b03a',-0.58]].forEach(([c,x])=>A(T.cylC,x,top+0.008,KZ+0.06,0.03,0.016,0.03,hex(c)));
+  // the horn's lever, the sander's button, and the day's train sheet on a clipboard
+  A(T.boxC,-0.12,top+0.05,KZ+0.1,0.025,0.1,0.025,black,0,0,0.3); A(T.cylC,-0.15,top+0.008,KZ+0.22,0.035,0.016,0.035,hex('#e8b03a'));
+  A(T.box,-0.72,top,KZ+0.2,0.17,0.006,0.24,hex('#7a5a3e'),0,0.04); A(T.box,-0.72,top+0.006,KZ+0.21,0.15,0.003,0.21,hex('#f2efe6'),0,0.04);
+  A(T.boxC,-0.72,top+0.012,KZ+0.1,0.07,0.01,0.025,chromeC,0,0.04);
+
+  // the driver's seat on a pedestal, with arms, and the second man's opposite, without; their backs stand below the
+  // eye, so that it sees over them when it turns round
+  const seat=(x,z,arms)=>{ const sy=FL+0.5;
+    A(T.box,x,FL,z,0.36,0.02,0.36,black); A(T.cyl,x,FL+0.02,z,0.1,sy-0.08-FL,0.1,hex('#3a3e40'));
+    A(T.box,x,sy-0.08,z,0.48,0.1,0.48,seatC); A(T.box,x,sy-0.1,z,0.44,0.02,0.44,black);
+    A(T.box,x,sy,z-0.25,0.46,0.6,0.09,seatC,0,0,-0.12); A(T.box,x,sy+0.01,z-0.29,0.42,0.56,0.04,black,0,0,-0.12);
+    if (arms) for (const s of [-1,1]){ A(T.box,x+s*0.26,sy+0.15,z-0.02,0.05,0.04,0.34,black); A(T.box,x+s*0.26,sy-0.02,z-0.17,0.03,0.17,0.03,black); } };
+  seat(-0.62,F-1.42,true); seat(0.62,F-1.38,false);
+
+  // the second man's desk, at +x: the radio with its handset on a hook, a gauge of the brake pipe, a flask and a cap
+  const AX0=0.06, AX1=XI, AZ=F-0.55, AT=1.98;
+  A(T.box,(AX0+AX1)/2,FL,(AZ+ZF)/2,AX1-AX0,AT-FL,ZF-AZ,deskC);
+  A(T.box,(AX0+AX1)/2,AT,(AZ-0.02+ZF)/2,AX1-AX0+0.02,0.015,ZF-AZ+0.02,topC);
+  const at2=AT+0.015;
+  A(T.box,0.5,at2,AZ+0.25,0.3,0.12,0.2,hex('#3a3e40'));
+  A(T.boxC,0.5,at2+0.08,AZ+0.149,0.12,0.03,0.003,hex('#7fdc8a'),6);
+  for (const x of [0.4,0.6]) A(T.cylC,x,at2+0.04,AZ+0.15,0.025,0.012,0.025,black,0,0,Math.PI/2);
+  A(T.boxC,0.69,at2+0.06,AZ+0.25,0.05,0.12,0.06,black); A(T.boxC,0.69,at2+0.16,AZ+0.22,0.045,0.06,0.05,black);
+  { const M=mat(0.25,at2+0.004,AZ+0.24,1,1,1,Math.PI,-Math.PI/2+0.5); gb.add(T.box,mm(M,mat(0,0,0,0.13,0.13,0.008)),topC,null,SDS,{});
+    gb.add(T.box,mm(M,mat(0,0.065,0.006,0.004,0.055,0.003,0,0,-(-2.35619+4.71239*0.5))),hex('#c8281e'),null); }
+  A(T.cylS,0.95,at2,AZ+0.25,0.08,0.26,0.08,hex('#8a2b22')); A(T.cylS,0.95,at2+0.26,AZ+0.25,0.07,0.06,0.07,hex('#2b2d2f'));
+  A(T.cylC,1.17,at2+0.035,AZ+0.25,0.2,0.07,0.21,hex('#26304a')); A(T.boxC,1.17,at2+0.008,AZ+0.13,0.16,0.01,0.08,black);
+  A(T.cylC,1.17,at2+0.071,AZ+0.25,0.205,0.006,0.215,hex('#b08a3a'));
+  A(T.box,0.25,at2,AZ+0.12,0.21,0.012,0.15,hex('#2c4a6a'),0,0.2);
+
+  // on the bulkhead: at the right a locker, and a jacket hung below it with a bag on the floor; at the left the hand
+  // brake's wheel, the first-aid box above it and the fire extinguisher on the floor by the side wall
+  const zb=ZB+0.04;
+  A(T.box,-0.95,2.45,zb+0.17,0.7,0.8,0.34,hex('#77847d')); A(T.boxC,-0.95,2.85,zb+0.345,0.68,0.78,0.01,hex('#6c7a72'));
+  A(T.boxC,-0.68,2.85,zb+0.355,0.02,0.08,0.02,chromeC);
+  for (const x of [-1.15,-0.78]) A(T.boxC,x,2.3,zb+0.04,0.02,0.02,0.08,chromeC);
+  A(T.box,-1.15,1.55,zb+0.08,0.4,0.72,0.12,hex('#243049')); A(T.box,-1.15,2.12,zb+0.07,0.24,0.18,0.1,hex('#243049'));
+  A(T.box,-1.13,FL,zb+0.22,0.36,0.26,0.2,hex('#4a3a2c')); A(T.boxC,-1.13,FL+0.3,zb+0.22,0.22,0.03,0.03,black);
+  A(T.cylC,0.82,1.95,zb+0.1,0.07,0.2,0.07,steel,0,0,Math.PI/2);
+  A(T.cylC,0.82,1.95,zb+0.21,0.42,0.03,0.42,hex('#3c4144'),0,0,Math.PI/2);
+  A(T.cylC,0.82,1.95,zb+0.2,0.32,0.035,0.32,deskC,0,0,Math.PI/2);
+  for (let k=0;k<3;k++) A(T.boxC,0.82,1.95,zb+0.21,0.03,0.38,0.025,hex('#3c4144'),0,0,0,k*Math.PI/3);
+  A(T.boxC,0.82+0.15,1.95+0.08,zb+0.26,0.03,0.03,0.1,black);
+  A(T.box,0.82,2.6,zb+0.06,0.32,0.24,0.12,hex('#f0efe8')); A(T.boxC,0.82,2.72,zb+0.121,0.13,0.035,0.004,hex('#3a9a4a')); A(T.boxC,0.82,2.72,zb+0.121,0.035,0.13,0.004,hex('#3a9a4a'));
+  A(T.cyl,1.18,FL,zb+0.16,0.15,0.5,0.15,hex('#c8281e')); A(T.cylC,1.18,FL+0.54,zb+0.16,0.06,0.08,0.06,black);
+  A(T.boxC,1.18,FL+0.56,zb+0.24,0.03,0.02,0.12,black);
+  // the door to the machine room: panelled, with a dark window and a handle; a grab rail over it
+  A(T.box,0,FL,zb-0.02,0.62,3.18-FL,0.05,hex('#77847d'));
+  A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
+  A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
+  A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
+  return {geo:gb.geometry(),glass:gl.geometry(),L,speedo,eye:[-0.62,FL+1.23,F-1.47]};
+}
+// the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
+const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
+// the angle of the speedometer's needle for a speed in metres a second, over 0 to 150 km/h
+const speedoAngle=v=>-(-2.35619+4.71239*clamp(Math.abs(v)*3.6/150,0,1));
+
+
+/* ---------- the testbench ---------- */
+const Q=new URLSearchParams(location.search);
+const state={view:Q.get('v')||'driver', speed:+(Q.get('speed')??60), night:+(Q.get('night')??0)};
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true}); renderer.setPixelRatio(Math.min(2,devicePixelRatio));
+renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene(); const skyDay=hex('#9fc0dc'), skyNight=hex('#141a2a'); scene.background=skyDay.clone();
+const camera=new THREE.PerspectiveCamera(65,1,0.05,600);
+const controls=new OrbitControls(camera,canvas); controls.enableDamping=true;
+const hemi=new THREE.HemisphereLight(hex('#fff4e4'),hex('#8a7a66'),1.6); scene.add(hemi);
+const sun=new THREE.DirectionalLight(hex('#fff1dc'),2.4); sun.position.set(-7,10,9); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-10,right:10,top:10,bottom:-10,near:0.5,far:50}); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.02; scene.add(sun);
+const uNight={value:0};
+// the buildings' material of the game: its surface patterns, from the position, the normal and the face coordinates;
+// a lamp's glass (6) glows, faintly by day, and the dials (33, 34) are lit from within at night
+const matB=new THREE.MeshLambertMaterial({vertexColors:true});
+matB.onBeforeCompile=sh=>{ sh.uniforms.uNight=uNight;
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float surf; attribute vec2 floc; varying vec2 vFloc; varying float vSurf; varying vec3 vWP; varying vec3 vWN;')
+    .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight; varying float vSurf; varying vec2 vFloc;\n#define PAT_BL(a,b,w) 1.\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL)
+    .replace('void main() {','void main() {\n  vec3 _wp=vWP, _cp=cameraPosition, _pp=vWP; vec3 vPN=vWN, vPP=vWP;')
+    .replace('#include <color_fragment>',`#include <color_fragment>
+      { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
+        vec3 n=normalize(vPN);
+        if (vSurf>0.5 && vSurf<1.5){ vec2 uv=wallUV(_pp,n);
+          k=0.93+0.1*fb(uv*1.2)+0.05*vn(uv*11.);
+          float stain=smoothstep(0.55,0.95,fb(vec2(uv.x*0.7,uv.y*0.12)+3.)); k*=1.-0.07*stain;
+          float exposed=smoothstep(0.73,0.77,fb(uv*0.42+7.));
+          if (exposed>0.) k=mix(k, ashlar(uv,0.5,0.26)*0.96, exposed);
+          // patches of fresher plaster where a wall has been mended, in a grid of 1.7 by 1.15 m with ragged edges
+          { vec2 cs=vec2(1.7,1.15), c=floor(uv/cs), f=fract(uv/cs);
+            if (h21(c+31.7)>0.94){ vec2 m=min(f,1.0-f)*cs; float e=smoothstep(0.02,0.1,min(m.x,m.y)+0.06*(vn(uv*6.)-0.5)); k=mix(k,k*1.04+0.01,e*0.7); } }
+          // streaks of grime in columns, each running down from a ledge of its own height and fading over 2.5 m below it
+          { float cols=smoothstep(0.55,0.8,vn(vec2(uv.x*1.1,7.0))), rag=0.6+0.4*fb(vec2(uv.x*3.0,uv.y*0.2)+5.0);
+            float seg=4.0+2.0*vn(vec2(uv.x*0.5,3.0)), ht=(1.0-fract((uv.y+vn(vec2(uv.x*0.7,9.0))*seg)/seg))*seg;
+            k*=1.0-0.16*cols*rag*exp(-ht/2.5)*smoothstep(0.0,0.25,ht); }
+        } else if (vSurf>1.5 && vSurf<2.5){ vec2 dn=n.xz; float l=length(dn);
+          if (l>0.05){ dn/=l; vec2 pp=vec2(dot(_pp.xz,vec2(-dn.y,dn.x)), dot(_pp.xz,dn));
+            float a=pp.x/0.3, ridge=0.5+0.5*cos(6.2832*a), row=fract(pp.y/0.38);
+            float id=h21(vec2(floor(a),floor(pp.y/0.38)));
+            float aa=PAT_BL(0.05,0.12,fwidth(pp.x)); k=mix(0.88,(0.8+0.2*ridge)*mix(0.78,1.,smoothstep(0.,0.14,row))*(0.9+0.16*id),aa); }
+        } else if ((vSurf>2.5 && vSurf<3.5) || (vSurf>13.5 && vSurf<14.5)){
+          // a step's stone (SST) is laid square to the step from its own face coordinates (vFloc), in smaller blocks
+          // (36 by 18 cm, and 10.8 cm high on the riser) of the walls' stone: on the tread in courses parallel to the nosing, the first beginning at it, and on the riser in courses beginning
+          // at the arris
+          bool st=vSurf>13.5; float bw=st?0.36:0.75, bh=st?(abs(n.y)>0.7?0.18:0.108):0.38;
+          vec2 uv=st?vFloc:abs(n.y)>0.7?_pp.xz:wallUV(_pp,n); vec2 dw=fwidth(uv); float fw=max(dw.x,dw.y), fa=1.0-smoothstep(0.004,0.02,fw); k=ashlarA(uv,bw,bh,fw);
+          // dressed stone: each block a little warmer or cooler, its face pitted; on a wall, streaks of grime in columns
+          // each running down from a ledge of its own height, and here and there grey-green or orange lichen
+          { float rw=floor(uv.y/bh); vec2 sid=floor(vec2(uv.x/bw+0.5*mod(rw,2.),rw)); float t=h21(sid+4.4);
+            diffuseColor.rgb*=mix(vec3(1.0),mix(vec3(1.07,1.0,0.9),vec3(0.92,0.97,1.04),t)*(0.92+0.14*h21(sid+9.1)),amp*(1.0-smoothstep(0.08,0.25,fw)));
+            k*=0.88+0.14*mix(0.5,vn(uv*25.),1.0-smoothstep(0.01,0.04,fw))+0.08*mix(0.5,vn(uv*70.),fa);
+            if (abs(n.y)<0.7){
+              float cols=smoothstep(0.55,0.8,vn(vec2(uv.x*1.1,7.0))), rag=0.6+0.4*fb(vec2(uv.x*3.0,uv.y*0.2)+5.0);
+              float seg=4.0+2.0*vn(vec2(uv.x*0.5,3.0)), ht=(1.0-fract((uv.y+vn(vec2(uv.x*0.7,9.0))*seg)/seg))*seg;
+              k*=1.0-0.26*cols*rag*exp(-ht/2.5)*smoothstep(0.0,0.25,ht); }
+            float li=smoothstep(0.72,0.84,fb(uv*1.3+11.))*smoothstep(0.35,0.6,vn(uv*9.+2.));
+            diffuseColor.rgb=mix(diffuseColor.rgb,h21(floor(uv*0.6))>0.5?vec3(0.5,0.53,0.4):vec3(0.72,0.48,0.24),0.5*li*amp); }
+        } else if (vSurf>3.5 && vSurf<4.5){ vec2 uv=abs(n.y)>0.7?_pp.xz:wallUV(_pp,n); float pl=fract(uv.x/0.17), aa=PAT_BL(0.03,0.08,fwidth(uv.x));
+          k=mix(0.95,(0.82+0.18*smoothstep(0.,0.12,pl)*smoothstep(1.,0.88,pl)),aa)*(0.9+0.15*mix(0.5,vn(uv*vec2(5.,0.5)),aa)); }
+        else if (vSurf>7.5 && vSurf<8.5){ vec2 p=wallUV(_pp,n)+n.xz*0.37;
+          float c1=vn(p*6.5), c2=vn(p*15.+3.1), c3=vn(p*33.+7.7), far=1.-smoothstep(40.,120.,dist);
+          float bract=mix(0.8, smoothstep(0.26,0.48,c1*0.55+c2*0.3+c3*0.15), far);
+          diffuseColor.rgb=mix(vec3(0.21,0.33,0.12)*(0.8+0.4*c3), diffuseColor.rgb*(0.82+0.36*c3), bract);
+          k=mix(1.,0.72+0.36*c2,far); }
+        else if (vSurf>11.5 && vSurf<12.5){ vec2 uv=abs(n.y)>0.6?_pp.xz:wallUV(_pp,n);
+          k=0.9+0.12*fb(uv*0.3)+0.07*fb(uv*1.9)+0.04*vn(uv*9.);
+          k*=1.-0.07*smoothstep(0.66,0.86,vn(uv*2.3+7.));
+          if (abs(n.y)<0.6){ float bed=fract((_pp.y+0.5*uv.x+1.6*vn(vec2(uv.x,0.)*0.07))/2.3); k*=mix(0.9,1.,smoothstep(0.,0.12,bed)); }
+          amp=1.-smoothstep(70.,240.,dist); }
+        else if (vSurf>6.5 && vSurf<7.5){ vec2 uv=wallUV(_pp,n); float row=floor(uv.y/0.075);
+          vec2 q=vec2(uv.x/0.225+0.5*mod(row,2.), uv.y/0.075), f=fract(q), id=floor(q);
+          float m=min(min(f.x,1.-f.x)*0.225, min(f.y,1.-f.y)*0.075);
+          // the pixel's footprint on the wall (fw, m): the speckle, the joints and the bricks' own hues fade in turn to
+          // their mean as it reaches their size, so that the courses never break into moire at a distance or a glancing angle
+          vec2 dw=fwidth(uv); float fw=max(dw.x,dw.y), fsp=1.0-smoothstep(0.004,0.012,fw), fbk=1.0-smoothstep(0.02,0.06,fw);
+          // each brick its own hue and depth of firing, now and then a dark over-fired one, its face speckled; patches
+          // darkened by soot and weather; the joints of pale lime mortar, a little in shadow, between them
+          float r1=h21(id), r2=h21(id+5.3), r3=h21(id+11.1);
+          vec3 bc=mix(vec3(0.98,0.945,0.93),mix(vec3(1.07,0.94,0.86),vec3(0.9,0.95,1.0),r2)*(0.8+0.32*r1+0.08*vn(uv*9.))*(r3>0.95?0.6:1.0),fbk);
+          bc*=0.93+0.12*mix(0.5,vn(uv*vec2(60.,40.)+id*3.1),fsp);
+          bc*=1.0-0.2*smoothstep(0.55,0.85,fb(uv*0.45+2.));
+          float bm=smoothstep(0.004,0.011,m), aa=1.0-smoothstep(0.003,0.012,fw);
+          vec3 brick=diffuseColor.rgb*bc, mortar=vec3(0.5,0.46,0.39)*(0.9+0.15*vn(uv*30.));
+          vec3 cb=mix(mortar,brick,bm), cf=mix(mortar,brick,0.82);
+          amp=max(amp,1.-smoothstep(25.,60.,dist)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(cf,cb,aa),amp); k=1.; }
+        // a stall's goods, from the position in the shifted frame (to keep the precision their millimetres need)
+        // wrapped every 128 m, a whole fraction of the origin's step, so that the pattern stays put when it moves
+        else if (vSurf>14.5 && vSurf<26.5) goodsPat(vSurf,mod(vPP,128.0),n,vFloc,dist,diffuseColor.rgb,k,amp);
+        // a room's floor tiles, rugs, quilts and books, from the face coordinates of their boxes
+        else if (vSurf>26.5 && vSurf<32.5) roomPat(vSurf,vPP,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        diffuseColor.rgb*=mix(1.,k,amp); }`)
+    .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+  if (vSurf>5.5 && vSurf<6.5) totalEmissiveRadiance+=diffuseColor.rgb*(0.12+2.4*uNight);
+  else if (vSurf>32.5 && vSurf<34.5) totalEmissiveRadiance+=diffuseColor.rgb*0.45*uNight;`);
+};
+const matGlass=new THREE.MeshLambertMaterial({color:hex('#b8c8d0'),transparent:true,opacity:0.14,depthWrite:false});
+// the track and the country: ballast, sleepers and rails running ahead, grass either side, and trees along the line
+{ const gb=new GB(), ball=hex('#8f8578'), sl=hex('#5a4a3c'), rail=hex('#7c7f84');
+  gb.add(T.box,mat(0,-0.35,0,3.2,0.3,600),ball,null); gb.add(T.box,mat(0,-0.4,0,600,0.02,600),hex('#7d8a4e'),null);
+  for (let z=-300; z<300; z+=0.65) gb.add(T.box,mat(0,-0.2,z,2.5,0.12,0.24),sl,null);
+  for (const x of [-0.75,0.75]) gb.add(T.box,mat(x,-0.15,0,0.07,0.15,600),rail,null);
+  const R=rng(5); for (let k=0;k<120;k++){ const s=R()<0.5?-1:1, x=s*(5+R()*40), z=-60+R()*360, h=3+R()*6;
+    gb.add(T.cyl8,mat(x,-0.4,z,0.3,h*0.4,0.3),hex('#5a4634'),null); gb.add(T.sph,mat(x,-0.4+h*0.4+h*0.3,z,h*0.7,h*0.6,h*0.7),hex(R()<0.5?'#4f6b3a':'#62753f'),null); }
+  const m=new THREE.Mesh(gb.geometry(),matB); m.receiveShadow=true; scene.add(m); }
+let built=null, glass=null, needle=null, LOCO=null;
+function build(){
+  if (built){ scene.remove(built,glass); built.geometry.dispose(); glass.geometry.dispose(); }
+  LOCO=buildLoco(state.view==='cut');
+  built=new THREE.Mesh(LOCO.geo,matB); built.castShadow=true; built.receiveShadow=true; scene.add(built);
+  glass=new THREE.Mesh(LOCO.glass,matGlass); glass.renderOrder=1; scene.add(glass);
+  needle=new THREE.Mesh(SPEEDO_GEO,new THREE.MeshLambertMaterial({color:hex('#c8281e')})); needle.matrixAutoUpdate=false; built.add(needle);
+  setSpeed(); aim();
+  document.getElementById('stats').textContent=`Triangles ${Math.round(LOCO.geo.attributes.position.count/3)}`;
+}
+function setSpeed(){ needle.matrix.copy(LOCO.speedo).multiply(new THREE.Matrix4().makeRotationZ(speedoAngle(state.speed/3.6))); document.getElementById('speedV').textContent=state.speed+' km/h'; }
+function setNight(){ const n=state.night; uNight.value=n; hemi.intensity=1.6*(1-0.85*n); sun.intensity=2.4*(1-0.95*n); scene.background.copy(skyDay).lerp(skyNight,n);
+  document.getElementById('nightV').textContent=n.toFixed(2); }
+function aim(){ const e=LOCO.eye, F=LOCO.L/2, V={
+    driver:[e,[e[0],e[1]-0.25,e[2]+2]],
+    desk:[[e[0]+0.05,e[1]+0.05,e[2]+0.25],[e[0],e[1]-0.5,e[2]+1.1]],
+    second:[[0.62,e[1]-0.02,e[2]+0.05],[-0.55,2.0,F-0.2]],
+    back:[[0.3,2.75,F-0.25],[-0.2,1.6,F-2.4]],
+    cut:[[3.2,7.5,F+2.5],[0,1.6,F-1.2]],
+    outside:[[-5.5,2.4,F+8.5],[0,2.0,F-2.0]]}[state.view];
+  camera.position.set(...V[0]); controls.target.set(...V[1]); controls.update(); }
+const viewEl=document.getElementById('view'); viewEl.value=state.view; viewEl.onchange=()=>{ const was=state.view; state.view=viewEl.value; if ((was==='cut')!==(state.view==='cut')) build(); else aim(); };
+const spEl=document.getElementById('speed'); spEl.value=state.speed; spEl.oninput=()=>{ state.speed=+spEl.value; setSpeed(); };
+const nEl=document.getElementById('night'); nEl.value=state.night; nEl.oninput=()=>{ state.night=+nEl.value; setNight(); };
+if (Q.get('panel')==='0') document.getElementById('panel').classList.add('hide');
+function resize(){ const w=innerWidth, h=innerHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+addEventListener('resize',resize); resize(); build(); setNight();
+renderer.setAnimationLoop(()=>{ controls.update(); renderer.render(scene,camera); });
+window.__cab={state,build,camera,controls};
+</script>
+</body>
+</html>

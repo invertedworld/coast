@@ -580,6 +580,8 @@ const SCV=15, SWK=16, SCR=17, SFR=18, SSK=19, SBR=20, SCH=21, SSA=22, SLF=23, SG
 // the patterns of the rooms' furnishings (ROOM_GLSL): terracotta, cement and chequered floor tiles, a rug's field, a
 // patchwork quilt and a row of books
 const SCT=27, SCM=28, SCQ=29, SRG=30, SQL=31, SBK=32;
+// the patterns of the locomotive's cab (CAB_GLSL): the speedometer's dial, a gauge's and chequer plate
+const SDL=33, SDS=34, SCP=35;
 // a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
 // portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
 // and the sun's light on it with depth, leaving lamps' light as it is
@@ -7707,6 +7709,50 @@ void roomPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inout
 }
 #undef GFR
 `;
+/* The patterns of the locomotive's cab, from the face coordinates of a box (fl, metres; the box built with loc) and
+   the normal (n); each fades to its mean tone where its detail grows finer than a pixel or two (GFC).
+     SDL  33  the speedometer's dial, 0.2 m across (a box of T.box, its face square to the dial): a white face within a
+              chrome bezel, a scale of 0 to 150 km/h over 270 degrees with a tick every 5 km/h, a longer one and a
+              figure every 30, a red band above 120, and a black boss at the middle; round it, the colour (the panel)
+     SDS  34  a gauge 0.13 m across, the same, with a scale of 0 to 10 bar and a red band above 8
+     SCP  35  chequer plate: short raised bars in a grid of 35 mm, turned alternately one way and the other, worn bright
+              where it is walked on */
+const CAB_GLSL=`
+#define GFC(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+void cabPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(abs(dFdx(fl.x))+abs(dFdy(fl.x)),abs(dFdx(fl.y))+abs(dFdy(fl.y))),1e-6);
+  amp=1.0-smoothstep(20.0,40.0,dist);
+  if (s<34.5){
+    float R=s<33.5?0.1:0.065; vec2 p=fl-vec2(R); p.y=-p.y; float r=length(p)/R;
+    if (r>1.0) return;
+    float a=atan(p.x,p.y), t=(a+2.35619)/4.71239, aa=fw/R;
+    vec3 face=vec3(0.93,0.92,0.87), ink=vec3(0.05), c=face;
+    float N=s<33.5?30.0:20.0, M=s<33.5?6.0:4.0, inS=step(-0.004,t)*step(t,1.004);
+    float q=t*N, tk=abs(fract(q+0.5)-0.5)*(4.71239/N)*r; bool major=mod(floor(q+0.5),M)<0.5;
+    float tw=major?0.03:0.015, r0=major?0.68:0.76;
+    c=mix(c,ink,(1.0-smoothstep(tw-aa,tw+aa,tk))*smoothstep(r0-aa,r0+aa,r)*(1.0-smoothstep(0.86-aa,0.86+aa,r))*inS*GFC(0.003));
+    // a figure at each long tick, drawn as a short bar across the radius
+    float qm=t*N/M, tm=abs(fract(qm+0.5)-0.5)*(4.71239*M/N)*r;
+    c=mix(c,ink,0.85*(1.0-smoothstep(0.06-aa,0.06+aa,tm))*(1.0-smoothstep(0.035-aa,0.035+aa,abs(r-0.54)))*inS*GFC(0.005));
+    // the red band at the top of the scale, and on the speedometer the unit's legend below the boss
+    c=mix(c,vec3(0.78,0.12,0.08),step(0.8,t)*inS*smoothstep(0.86-aa,0.86+aa,r)*(1.0-smoothstep(0.91-aa,0.91+aa,r)));
+    if (s<33.5) c=mix(c,ink,0.7*(1.0-smoothstep(0.1-aa,0.1+aa,abs(p.x/R)))*(1.0-smoothstep(0.03-aa,0.03+aa,abs(p.y/R+0.4)))*GFC(0.004));
+    c=mix(c,ink,1.0-smoothstep(0.08-aa,0.08+aa,r));
+    // the bezel, chrome lit from above, with a dark line inside it
+    vec3 chrome=mix(vec3(0.3),vec3(0.88),0.5+0.5*p.y/R*0.9);
+    c=mix(c,ink,smoothstep(0.91-aa,0.91+aa,r)); c=mix(c,chrome,smoothstep(0.93-aa,0.93+aa,r));
+    col=mix(face*0.9,c,GFC(0.012)); }
+  else {
+    // chequer plate: in each cell of 35 mm a raised bar 25 mm long along one diagonal, the next cell's along the other
+    vec2 q=fl/0.035, id=floor(q), f=fract(q)-0.5; float o=mod(id.x+id.y,2.0)<0.5?1.0:-1.0;
+    vec2 d=vec2(f.x+o*f.y,f.x-o*f.y)*0.7071; float e=length(vec2(d.x/0.36,d.y/0.1));
+    float bar=1.0-smoothstep(0.85,1.15,e), edge=smoothstep(0.6,1.0,e)*(1.0-smoothstep(1.0,1.3,e))*step(0.0,d.y*o);
+    vec3 c=col*(0.9+0.08*vn(fl*14.0)); c=mix(c,col*1.22,bar); c=mix(c,col*0.62,edge*0.6);
+    float wear=smoothstep(0.45,0.8,fb(fl*1.6)); c=mix(c,c*1.18+0.04,wear*0.6);
+    col=mix(col*1.02,c,GFC(0.03)); }
+}
+#undef GFC
+`;
 
 // the surface patterns are worked from the position in the world, or for a thing that moves (local), from the
 // position on the thing itself, so that the pattern stays fixed to it however it moves; the light, the fading with
@@ -7730,7 +7776,7 @@ function patchBuildings(mat,clip=false,local=false){
       // dimmed with its depth from the portal, to a tenth by 14 m in
       .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
     sh.uniforms.uOrig=origU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
         vec3 n=normalize(vPN);
@@ -7801,6 +7847,7 @@ function patchBuildings(mat,clip=false,local=false){
         else if (vSurf>14.5 && vSurf<26.5) goodsPat(vSurf,mod(vPP,128.0),n,vFloc,dist,diffuseColor.rgb,k,amp);
         // a room's floor tiles, rugs, quilts and books, from the face coordinates of their boxes
         else if (vSurf>26.5 && vSurf<32.5) roomPat(vSurf,vPP,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
         diffuseColor.rgb*=mix(1.,k,amp); }`);
   };
   const prev=mat.onBeforeCompile;
@@ -7832,7 +7879,8 @@ function patchBuildings(mat,clip=false,local=false){
         #include <opaque_fragment>`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         if ((vSurf>4.5 && vSurf<5.5) || (vSurf>10.5 && vSurf<11.5)) totalEmissiveRadiance += vec3(0.95,0.52,0.18)*(0.62+0.2*h21(floor(_pp.xz*0.9)+floor(_pp.y*0.4)))*uNight;
-        else if (vSurf>5.5 && vSurf<6.5) totalEmissiveRadiance += diffuseColor.rgb*(0.12+2.4*uNight);`); };
+        else if (vSurf>5.5 && vSurf<6.5) totalEmissiveRadiance += diffuseColor.rgb*(0.12+2.4*uNight);
+        else if (vSurf>32.5 && vSurf<34.5) totalEmissiveRadiance += diffuseColor.rgb*0.45*uNight*smoothstep(0.45,0.75,dot(diffuseColor.rgb,vec3(0.333)));`); };
   mat.customProgramCacheKey=()=>local?'buildings-local':'buildings';
 }
 // nothing of the ground or of the town outside a room is drawn inside it. The ground is also cut away within the
@@ -13021,49 +13069,211 @@ const END_DOOR=(()=>{ const gb=new GB(), body=hex('#3e6a50');
   for (const s of [-1,1]) gb.add(T.box, mat(s*0.29,2.2,0,0.22,0.45,0.04), body, null);
   return gb.geometry(); })();
 
-// The locomotive: a square-fronted diesel for a branch-line service, 13 m long, in the coaches' green with a cream
-// band, a red buffer beam, a flat cab front with two windscreens, radiator fans on the roof and louvred grilles along
-// the machine room. Its other end is flat, with buffers and gangway bellows, and is coupled to the coaches; the
-// train has one at each end. The lamps on the cab front are separate meshes so that they can show white at the
-// front of the train and red at the rear.
+/* The locomotive: a square-fronted diesel for a branch-line service, 13 m long, in the coaches' green with a cream
+   band, a red buffer beam, a flat cab front with two windscreens, radiator fans on the roof and louvred grilles along
+   the machine room. Its other end is flat, with buffers and gangway bellows, and is coupled to the coaches; the
+   train has one at each end. The lamps on the cab front are separate meshes so that they can show white at the
+   front of the train and red at the rear.
+   The cab, the last 2.4 m at the front, is hollow: walls of two skins, green outside and lined within, round the
+   windscreens, a side window and a door each side, and a bulkhead to the machine room. The driver sits on the right
+   (at -x) at a desk under the windscreen, with the gauges on a raked panel and the controls before him; the second
+   man sits on the left at a smaller desk with the radio. The glass is built apart (LOCO.glass), to be drawn
+   transparent, and the speedometer's needle is a mesh of its own, turned by the train's speed about LOCO.speedo.
+   cut leaves out the roof and the cab's ceiling, so that the cab can be seen from above. */
 const LOCO_L=13;
-function buildLoco(){
-  const gb=new GB(), L=LOCO_L, W=2.8, H=2.7, y0=0.95, green=hex('#2f5d46'), cream=hex('#efe3c8'), dark=hex('#2a2a2e'), glass=hex('#2c3640'),
+function buildLoco(cut=false){
+  const gb=new GB(), gl=new GB(), L=LOCO_L, W=2.8, H=2.7, y0=0.95, green=hex('#2f5d46'), cream=hex('#efe3c8'), dark=hex('#2a2a2e'),
     roofC=hex('#8c8f93'), red=hex('#a8392c'), steel=hex('#6d7176'), F=L/2;
-  // the body, the cream band round its sides and cab front, and a curved roof
-  gb.add(T.box, mat(0,y0,0,W,H,L), green, null);
-  gb.add(T.box, mat(0,1.95,-0.01,W+0.02,0.55,L+0.0), cream, null);
-  gb.add(T.box, mat(0,1.95,F-0.2,W+0.02,0.55,0.42), cream, null);
-  gb.add(T.cylC, mat(0,y0+H-0.05,0,W,L-0.1,0.7,0,Math.PI/2), roofC, null);
-  // the cab front: two windscreens either side of a pillar, a red buffer beam, buffers, coupling and handrails
-  for (const sx of [-1,1]){ gb.add(T.boxC, mat(sx*0.62,2.6,F+0.015,1.0,0.75,0.04), glass, null, 5);
-    gb.add(T.boxC, mat(sx*0.62,2.97,F+0.03,1.05,0.05,0.04), dark, null); }
-  gb.add(T.boxC, mat(0,0.72,F+0.06,W,0.42,0.12), red, null);
+  const A=(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry,rx,rz),c,null,s,loc);
+  // the cab: its bulkhead's face, its floor, the inner face of the front wall, the wall's skins
+  const ZB=F-2.4, FL=1.32, ZF=F-0.08, XI=W/2-0.06, XM=W/2-0.03, CE=3.3;
+  const upper=hex('#e2e2d4'), lower=hex('#85958c'), deskC=hex('#75837c'), panelC=hex('#46504c'), topC=hex('#3a3d3f'), seatC=hex('#56657c'), black=hex('#1c1e20'), chromeC=hex('#b9bcbf'), ylw=hex('#d9b23a');
+  // a wall in a plane, as boxes round its openings: across x (the front, the bulkhead) or along z (a side), between
+  // p0 and p1 through its thickness, from u0 to u1 and v0 to v1 (height), the colour cf(v) above and below vs
+  const wall=(ax,p0,p1,u0,u1,v0,v1,holes,cf,vs=[])=>{
+    const us=[u0,u1]; for (const h of holes) us.push(h[0],h[1]); us.sort((a,b)=>a-b);
+    const box=(a,b,c,d)=>{ if (b-a<1e-4||d-c<1e-4) return; const cuts=[c,...vs.filter(v=>v>c&&v<d),d];
+      for (let i=0;i<cuts.length-1;i++){ const y=cuts[i], h=cuts[i+1]-y, col=cf((y+cuts[i+1])/2);
+        if (ax==='x') A(T.box,(a+b)/2,y,(p0+p1)/2,b-a,h,p1-p0,col); else A(T.box,(p0+p1)/2,y,(a+b)/2,p1-p0,h,b-a,col); } };
+    for (let i=0;i<us.length-1;i++){ const a=Math.max(u0,us[i]), b=Math.min(u1,us[i+1]); if (b-a<1e-4) continue; const m=(a+b)/2;
+      const hs=holes.filter(h=>h[0]<m&&h[1]>m).sort((p,q)=>p[2]-q[2]); let c=v0;
+      for (const h of hs){ box(a,b,c,h[2]); c=h[3]; } box(a,b,c,v1); } };
+  const lining=v=>v<2.0?lower:upper;
+  // the machine room's body and the cab's underframe; the cream band along the machine room; the curved roof
+  A(T.box,0,y0,(-L/2+ZB)/2,W,H,ZB+L/2,green);
+  A(T.box,0,y0,(ZB+F)/2,W,FL-0.02-y0,F-ZB,green);
+  A(T.box,0,1.95,(-L/2+ZB)/2-0.005,W+0.02,0.55,ZB+L/2+0.01,cream);
+  // (the roof meets the tops of the walls, and its underside stays above the cab's ceiling)
+  if (!cut) gb.add(T.cylC, mat(0,y0+H,0,W,L-0.1,0.6,0,Math.PI/2), roofC, null);
+  // the front: two windscreens either side of a pillar, the outer skin green with the cream band below them and on the
+  // pillar and the corners, the inner lined
+  const WS=[[-1.12,-0.12,2.225,2.975],[0.12,1.12,2.225,2.975]];
+  wall('x',ZF+0.05,F,-W/2,W/2,FL-0.02,y0+H,WS,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
+  wall('x',ZF,ZF+0.05,-XI,XI,FL-0.02,y0+H,WS,lining,[2.0]);
+  // each side: a door and, ahead of it, a window; the door's own window drops into it
+  const DZ0=F-1.9, DZ1=F-1.1, SW0=F-0.88, SW1=F-0.14;
+  for (const sx of [-1,1]){ const o=sx>0?[XM,W/2]:[-W/2,-XM], i=sx>0?[XI,XM]:[-XM,-XI];
+    const holes=[[DZ0,DZ1,FL,3.2],[SW0,SW1,2.0,2.7]];
+    wall('z',...o,ZB,F,FL-0.02,y0+H,holes,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
+    wall('z',...i,ZB,ZF,FL-0.02,y0+H,holes,lining,[2.0]);
+    // the door, shut, of two skins round its window, its outer face a darker green, with a handle inside
+    const dho=[[DZ0+0.18,DZ1-0.18,2.22,2.78]];
+    wall('z',sx>0?XM-0.005:-(W/2-0.01),sx>0?W/2-0.01:-(XM-0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,()=>green.clone().multiplyScalar(0.8));
+    wall('z',sx>0?XI+0.005:-(XM-0.005),sx>0?XM-0.005:-(XI+0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,lining,[2.0]);
+    A(T.boxC,sx*(XI-0.02),1.95,DZ1-0.12,0.04,0.04,0.14,chromeC);
+    gl.add(T.boxC,mat(sx*(XM-0.01),2.5,(DZ0+DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
+    gl.add(T.boxC,mat(sx*XM,2.35,(SW0+SW1)/2,0.008,0.7,SW1-SW0),hex('#a9bcc6'),null);
+    // the side window's sliding frame: a bar down the middle, and the frame of the half that slides
+    A(T.boxC,sx*(XI+0.005),2.35,(SW0+SW1)/2,0.02,0.7,0.035,black);
+    A(T.boxC,sx*(XI+0.005),2.02,(SW0+SW1)/2,0.03,0.035,SW1-SW0,black); A(T.boxC,sx*(XI+0.005),2.68,(SW0+SW1)/2,0.03,0.035,SW1-SW0,black);
+    // the cream band on the machine room ends at the cab; a stainless line along it below the band
+    A(T.boxC,sx*(W/2+0.02),1.45,(-L/2+1.2+ZB-0.1)/2,0.03,0.06,ZB-0.1+L/2-1.2,steel); }
+  // the bulkhead to the machine room, lined, with a door in the middle
+  wall('x',ZB,ZB+0.04,-XI,XI,FL-0.02,CE,[[-0.32,0.32,FL,3.2]],lining,[2.0]);
+  // the windscreens' glass, and black rubber round them inside and out
+  for (const [x0,x1,yb,yt] of WS){ const xc=(x0+x1)/2, w=x1-x0, h=yt-yb;
+    gl.add(T.boxC,mat(xc,(yb+yt)/2,ZF+0.04,w,h,0.008),hex('#a9bcc6'),null);
+    for (const z of [ZF-0.005,F+0.01]){ A(T.boxC,xc,yb+0.015,z,w+0.04,0.03,0.02,black); A(T.boxC,xc,yt-0.015,z,w+0.04,0.03,0.02,black);
+      for (const x of [x0+0.015,x1-0.015]) A(T.boxC,x,(yb+yt)/2,z,0.03,h,0.02,black); } }
+  // ---- outside the cab front: the rain strips, the buffer beam, buffers, coupling, handrails, and the wipers, parked
+  // upright at the outer side of each windscreen
+  for (const sx of [-1,1]){ A(T.boxC,sx*0.62,2.99,F+0.03,1.05,0.05,0.04,dark);
+    gb.add(T.boxC, mat(sx*1.06,2.25,F+0.02,0.05,0.04,0.04), dark, null);
+    gb.add(T.boxC, mat(sx*1.0,2.56,F+0.035,0.018,0.56,0.012,0,0,sx*0.12), dark, null);
+    gb.add(T.boxC, mat(sx*1.03,2.43,F+0.025,0.012,0.36,0.01,0,0,sx*0.12), steel, null); }
+  A(T.boxC,0,0.72,F+0.06,W,0.42,0.12,red);
   for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,F+0.3,0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,F+0.49,0.46,0.04,0.46,0,Math.PI/2), dark, null); }
-  gb.add(T.boxC, mat(0,0.75,F+0.25,0.3,0.22,0.3), dark, null);
-  for (const sx of [-1.25,1.25]) gb.add(T.boxC, mat(sx,1.6,F+0.08,0.05,1.0,0.05), steel, null);
-  gb.add(T.boxC, mat(0,3.5,F+0.05,1.6,0.05,0.05), steel, null);
+  A(T.boxC,0,0.75,F+0.25,0.3,0.22,0.3,dark);
+  for (const sx of [-1.25,1.25]) A(T.boxC,sx,1.6,F+0.08,0.05,1.0,0.05,steel);
+  A(T.boxC,0,3.5,F+0.05,1.6,0.05,0.05,steel);
   // the bogies with their wheels, and the equipment slung between them
   for (const zb of [-L/2+2.4,L/2-2.4]) addBogie(gb,zb,true);
-  gb.add(T.box, mat(0,0.55,0,W-0.4,0.42,L-6.4), dark, null);
-  // along each side: the cab window and door, louvred grilles over the machine room, and a stainless line
+  A(T.box,0,0.55,0,W-0.4,0.42,L-6.4,dark);
+  // along each side of the machine room: louvred grilles; steps and grab rails below the cab door
   for (const sx of [-1,1]){ const x=sx*(W/2+0.01);
-    gb.add(T.boxC, mat(x,2.35,F-0.5,0.05,0.7,0.8), glass, null, 5);
-    gb.add(T.boxC, mat(sx*(W/2+0.015),1.55,F-1.5,0.03,1.95,0.8), green.clone().multiplyScalar(0.8), null);
-    gb.add(T.boxC, mat(sx*(W/2+0.03),2.45,F-1.5,0.03,0.5,0.5), glass, null, 5);
-    carSteps(gb,sx,W,F-1.5,dark);
-    for (let k=0;k<4;k++){ const z=-L/2+1.4+k*1.6; gb.add(T.boxC, mat(x,2.85,z,0.04,0.55,1.2), steel, null);
-      for (let j=0;j<5;j++) gb.add(T.boxC, mat(sx*(W/2+0.035),2.62+j*0.11,z,0.02,0.03,1.1), dark, null); }
-    gb.add(T.boxC, mat(sx*(W/2+0.02),1.45,-0.5,0.03,0.06,L-2.4), steel, null); }
+    carSteps(gb,sx,W,(DZ0+DZ1)/2,dark);
+    for (let k=0;k<4;k++){ const z=-L/2+1.4+k*1.6; A(T.boxC,x,2.85,z,0.04,0.55,1.2,steel);
+      for (let j=0;j<5;j++) A(T.boxC,sx*(W/2+0.035),2.62+j*0.11,z,0.02,0.03,1.1,dark); } }
   // on the roof, two radiator fans under grilles and an exhaust stack
   for (const z of [-L/4-1.2,-L/4+1.2]){ gb.add(T.cyl8, mat(0,y0+H+0.22,z,1.3,0.12,1.3), steel, null); gb.add(T.cyl8, mat(0,y0+H+0.3,z,1.1,0.03,1.1), dark, null); }
-  gb.add(T.box, mat(0.6,y0+H+0.2,0.6,0.35,0.3,0.6), dark, null);
+  A(T.box,0.6,y0+H+0.2,0.6,0.35,0.3,0.6,dark);
   // the coupled end: buffers, coupling and gangway bellows, as on the coaches
   for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,-(F+0.2),0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,-(F+0.39),0.46,0.04,0.46,0,Math.PI/2), dark, null); }
-  gb.add(T.boxC, mat(0,0.75,-(F+0.15),0.3,0.22,0.3), dark, null);
-  gb.add(T.box, mat(0,1.05,-(F+0.2),1.5,2.3,0.4), hex('#1e1f22'), null);
-  return {geo:gb.geometry(),L};
+  A(T.boxC,0,0.75,-(F+0.15),0.3,0.22,0.3,dark);
+  A(T.box,0,1.05,-(F+0.2),1.5,2.3,0.4,hex('#1e1f22'));
+
+  // ---- inside the cab
+  // the floor of chequer plate, a rubber mat before the driver's seat, and the ceiling with its lamp and a vent
+  A(T.box,0,FL-0.02,(ZB+ZF)/2,2*XI,0.02,ZF-ZB,hex('#8d9093'),SCP,0,0,0,{});
+  A(T.box,-0.62,FL,F-1.25,0.6,0.008,0.75,hex('#26282a'));
+  if (!cut){ A(T.box,0,CE,(ZB+ZF)/2,2*XI,0.05,ZF-ZB,upper);
+    A(T.cylC,0,CE-0.02,(ZB+ZF)/2-0.2,0.3,0.04,0.3,hex('#fff1c8'),6);
+    A(T.cylC,0,CE-0.005,(ZB+ZF)/2-0.2,0.36,0.01,0.36,chromeC);
+    A(T.boxC,0,CE-0.01,ZB+0.45,0.5,0.02,0.3,hex('#3a3e40'));
+    for (let k=0;k<5;k++) A(T.boxC,0,CE-0.022,ZB+0.33+k*0.06,0.46,0.01,0.012,black);
+    // the roller blinds over the windscreens, the driver's drawn a little down, and the wipers' motors
+    for (const sx of [-1,1]){ A(T.cylC,sx*0.62,3.06,ZF-0.04,0.045,1.02,0.045,hex('#5e6b55'),0,0,0,Math.PI/2);
+      A(T.boxC,sx*1.2,3.14,ZF-0.06,0.1,0.08,0.08,hex('#8a8f8c')); } }
+  // lower lining along the front under the windscreens, between the desks: a heater grille
+  A(T.boxC,0,1.6,ZF-0.01,0.1,0.4,0.02,hex('#3a3e40'));
+
+  // the driver's desk, at -x: an apron under its top, a footwell, cheeks at each side; on its top the controls, and
+  // behind them a raked panel of gauges under the windscreen
+  const DX0=-XI, DX1=-0.06, KZ=F-0.78, DT=2.02;
+  A(T.box,(DX0+DX1)/2,1.72,(KZ+ZF)/2,DX1-DX0,DT-1.72,ZF-KZ,deskC);
+  A(T.box,(DX0+DX1)/2,FL,(KZ+0.35+ZF)/2,DX1-DX0,1.72-FL,ZF-KZ-0.35,deskC.clone().multiplyScalar(0.7));
+  for (const x of [DX0+0.02,DX1-0.02]) A(T.box,x,FL,(KZ+ZF)/2,0.04,1.72-FL,ZF-KZ,deskC);
+  A(T.box,(DX0+DX1)/2,DT,(KZ-0.02+ZF)/2,DX1-DX0+0.02,0.015,ZF-KZ+0.02,topC);
+  // the footrest, and the driver's safety pedal on the floor of the footwell
+  A(T.boxC,-0.62,FL+0.12,KZ+0.22,0.7,0.03,0.2,black,0,0,-0.6);
+  A(T.boxC,-0.85,FL+0.04,KZ+0.1,0.16,0.04,0.24,hex('#4a4d50'),0,0,-0.2);
+  // the raked panel: its top face rises from the front of the desk to the windscreen, with the gauges in it
+  const P0z=KZ+0.28, P0y=DT, th=Math.atan2(0.18,ZF-0.04-P0z), Ls=Math.hypot(0.18,ZF-0.04-P0z), ct=Math.cos(th), st=Math.sin(th);
+  const onSlope=(s,x,h)=>[x,P0y+s*st+h*ct,P0z+s*ct-h*st];
+  { const [x,y,z]=onSlope(Ls/2,-0.62,-0.09); A(T.boxC,x,y,z,1.08,0.18,Ls,panelC,0,0,-th); }
+  const dial=(x,s,D,code,needles)=>{ const [px,py,pz]=onSlope(s-D/2,x,0.004), M=mat(px,py,pz,1,1,1,Math.PI,th-Math.PI/2);
+    gb.add(T.box,mm(M,mat(0,0,0,D,D,0.008)),panelC,null,code,{});
+    for (const [t,c] of needles||[]){ const a=-2.35619+4.71239*t; gb.add(T.box,mm(M,mat(0,D/2,0.006,0.004,D*0.42,0.003,0,0,-a)),c,null); gb.add(T.cylC,mm(M,mat(0,D/2,0.007,0.014,0.006,0.014,0,Math.PI/2)),black,null); }
+    return M; };
+  const speedo=mm(dial(-0.62,0.25,0.2,SDL),mat(0,0.1,0.007));
+  dial(-0.86,0.2,0.13,SDS,[[0.5,hex('#c8281e')],[0.9,black]]); dial(-1.0,0.2,0.13,SDS,[[0.36,black]]);
+  dial(-0.38,0.2,0.13,SDS,[[0.42,black]]); dial(-0.24,0.2,0.13,SDS,[[0.62,black]]);
+  // warning lamps along the top of the panel, and a hood over it
+  [['#e0412c',-1.02],['#e8a33a',-0.9],['#57c26a',-0.78],['#f2efe0',-0.46],['#4f86d9',-0.34],['#e8a33a',-0.22]].forEach(([c,x])=>{
+    const [px,py,pz]=onSlope(Ls-0.05,x,0.006); A(T.cylC,px,py,pz,0.028,0.012,0.028,hex(c),6,0,Math.PI/2-th); });
+  { const [x,y,z]=onSlope(Ls+0.01,-0.62,0.05); A(T.boxC,x,y,z,1.08,0.012,0.1,panelC,0,0,-th-0.5); }
+  // the controls: the power controller under the driver's left hand, with a lever on a notched quadrant; the brake valve
+  // under his right, and the locomotive's own brake beside it; the reverser and its key; a row of push buttons
+  const top=DT+0.015;
+  A(T.box,-0.24,top,KZ+0.17,0.14,0.08,0.2,hex('#3a3e40'));
+  A(T.cylC,-0.24,top+0.08,KZ+0.17,0.16,0.12,0.16,hex('#2b2d2f'),0,0,0,Math.PI/2);
+  A(T.cylC,-0.24,top+0.2,KZ+0.13,0.022,0.22,0.022,chromeC,0,0,-0.35);
+  A(T.sph,-0.24,top+0.31,KZ+0.09,0.06,0.06,0.06,black);
+  A(T.cylC,-1.04,top+0.04,KZ+0.17,0.17,0.08,0.17,hex('#45494c'));
+  A(T.cylC,-1.04,top+0.09,KZ+0.17,0.11,0.03,0.11,hex('#b08a3a'));
+  A(T.boxC,-0.98,top+0.12,KZ+0.1,0.03,0.025,0.2,black,0,0.35);
+  A(T.sph,-0.94,top+0.12,KZ+0.01,0.045,0.045,0.045,black);
+  A(T.cylC,-1.22,top+0.03,KZ+0.2,0.11,0.06,0.11,hex('#45494c'));
+  A(T.boxC,-1.22,top+0.075,KZ+0.15,0.025,0.02,0.13,black,0,-0.3);
+  A(T.box,-0.42,top,KZ+0.2,0.1,0.05,0.1,hex('#3a3e40')); A(T.boxC,-0.42,top+0.07,KZ+0.2,0.06,0.03,0.015,ylw);
+  [['#3fae55',-0.9],['#d6402f',-0.82],['#e0e0d8',-0.74],['#1c1e20',-0.66],['#e8b03a',-0.58]].forEach(([c,x])=>A(T.cylC,x,top+0.008,KZ+0.06,0.03,0.016,0.03,hex(c)));
+  // the horn's lever, the sander's button, and the day's train sheet on a clipboard
+  A(T.boxC,-0.12,top+0.05,KZ+0.1,0.025,0.1,0.025,black,0,0,0.3); A(T.cylC,-0.15,top+0.008,KZ+0.22,0.035,0.016,0.035,hex('#e8b03a'));
+  A(T.box,-0.72,top,KZ+0.2,0.17,0.006,0.24,hex('#7a5a3e'),0,0.04); A(T.box,-0.72,top+0.006,KZ+0.21,0.15,0.003,0.21,hex('#f2efe6'),0,0.04);
+  A(T.boxC,-0.72,top+0.012,KZ+0.1,0.07,0.01,0.025,chromeC,0,0.04);
+
+  // the driver's seat on a pedestal, with arms, and the second man's opposite, without; their backs stand below the
+  // eye, so that it sees over them when it turns round
+  const seat=(x,z,arms)=>{ const sy=FL+0.5;
+    A(T.box,x,FL,z,0.36,0.02,0.36,black); A(T.cyl,x,FL+0.02,z,0.1,sy-0.08-FL,0.1,hex('#3a3e40'));
+    A(T.box,x,sy-0.08,z,0.48,0.1,0.48,seatC); A(T.box,x,sy-0.1,z,0.44,0.02,0.44,black);
+    A(T.box,x,sy,z-0.25,0.46,0.6,0.09,seatC,0,0,-0.12); A(T.box,x,sy+0.01,z-0.29,0.42,0.56,0.04,black,0,0,-0.12);
+    if (arms) for (const s of [-1,1]){ A(T.box,x+s*0.26,sy+0.15,z-0.02,0.05,0.04,0.34,black); A(T.box,x+s*0.26,sy-0.02,z-0.17,0.03,0.17,0.03,black); } };
+  seat(-0.62,F-1.42,true); seat(0.62,F-1.38,false);
+
+  // the second man's desk, at +x: the radio with its handset on a hook, a gauge of the brake pipe, a flask and a cap
+  const AX0=0.06, AX1=XI, AZ=F-0.55, AT=1.98;
+  A(T.box,(AX0+AX1)/2,FL,(AZ+ZF)/2,AX1-AX0,AT-FL,ZF-AZ,deskC);
+  A(T.box,(AX0+AX1)/2,AT,(AZ-0.02+ZF)/2,AX1-AX0+0.02,0.015,ZF-AZ+0.02,topC);
+  const at2=AT+0.015;
+  A(T.box,0.5,at2,AZ+0.25,0.3,0.12,0.2,hex('#3a3e40'));
+  A(T.boxC,0.5,at2+0.08,AZ+0.149,0.12,0.03,0.003,hex('#7fdc8a'),6);
+  for (const x of [0.4,0.6]) A(T.cylC,x,at2+0.04,AZ+0.15,0.025,0.012,0.025,black,0,0,Math.PI/2);
+  A(T.boxC,0.69,at2+0.06,AZ+0.25,0.05,0.12,0.06,black); A(T.boxC,0.69,at2+0.16,AZ+0.22,0.045,0.06,0.05,black);
+  { const M=mat(0.25,at2+0.004,AZ+0.24,1,1,1,Math.PI,-Math.PI/2+0.5); gb.add(T.box,mm(M,mat(0,0,0,0.13,0.13,0.008)),topC,null,SDS,{});
+    gb.add(T.box,mm(M,mat(0,0.065,0.006,0.004,0.055,0.003,0,0,-(-2.35619+4.71239*0.5))),hex('#c8281e'),null); }
+  A(T.cylS,0.95,at2,AZ+0.25,0.08,0.26,0.08,hex('#8a2b22')); A(T.cylS,0.95,at2+0.26,AZ+0.25,0.07,0.06,0.07,hex('#2b2d2f'));
+  A(T.cylC,1.17,at2+0.035,AZ+0.25,0.2,0.07,0.21,hex('#26304a')); A(T.boxC,1.17,at2+0.008,AZ+0.13,0.16,0.01,0.08,black);
+  A(T.cylC,1.17,at2+0.071,AZ+0.25,0.205,0.006,0.215,hex('#b08a3a'));
+  A(T.box,0.25,at2,AZ+0.12,0.21,0.012,0.15,hex('#2c4a6a'),0,0.2);
+
+  // on the bulkhead: at the right a locker, and a jacket hung below it with a bag on the floor; at the left the hand
+  // brake's wheel, the first-aid box above it and the fire extinguisher on the floor by the side wall
+  const zb=ZB+0.04;
+  A(T.box,-0.95,2.45,zb+0.17,0.7,0.8,0.34,hex('#77847d')); A(T.boxC,-0.95,2.85,zb+0.345,0.68,0.78,0.01,hex('#6c7a72'));
+  A(T.boxC,-0.68,2.85,zb+0.355,0.02,0.08,0.02,chromeC);
+  for (const x of [-1.15,-0.78]) A(T.boxC,x,2.3,zb+0.04,0.02,0.02,0.08,chromeC);
+  A(T.box,-1.15,1.55,zb+0.08,0.4,0.72,0.12,hex('#243049')); A(T.box,-1.15,2.12,zb+0.07,0.24,0.18,0.1,hex('#243049'));
+  A(T.box,-1.13,FL,zb+0.22,0.36,0.26,0.2,hex('#4a3a2c')); A(T.boxC,-1.13,FL+0.3,zb+0.22,0.22,0.03,0.03,black);
+  A(T.cylC,0.82,1.95,zb+0.1,0.07,0.2,0.07,steel,0,0,Math.PI/2);
+  A(T.cylC,0.82,1.95,zb+0.21,0.42,0.03,0.42,hex('#3c4144'),0,0,Math.PI/2);
+  A(T.cylC,0.82,1.95,zb+0.2,0.32,0.035,0.32,deskC,0,0,Math.PI/2);
+  for (let k=0;k<3;k++) A(T.boxC,0.82,1.95,zb+0.21,0.03,0.38,0.025,hex('#3c4144'),0,0,0,k*Math.PI/3);
+  A(T.boxC,0.82+0.15,1.95+0.08,zb+0.26,0.03,0.03,0.1,black);
+  A(T.box,0.82,2.6,zb+0.06,0.32,0.24,0.12,hex('#f0efe8')); A(T.boxC,0.82,2.72,zb+0.121,0.13,0.035,0.004,hex('#3a9a4a')); A(T.boxC,0.82,2.72,zb+0.121,0.035,0.13,0.004,hex('#3a9a4a'));
+  A(T.cyl,1.18,FL,zb+0.16,0.15,0.5,0.15,hex('#c8281e')); A(T.cylC,1.18,FL+0.54,zb+0.16,0.06,0.08,0.06,black);
+  A(T.boxC,1.18,FL+0.56,zb+0.24,0.03,0.02,0.12,black);
+  // the door to the machine room: panelled, with a dark window and a handle; a grab rail over it
+  A(T.box,0,FL,zb-0.02,0.62,3.18-FL,0.05,hex('#77847d'));
+  A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
+  A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
+  A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
+  return {geo:gb.geometry(),glass:gl.geometry(),L,speedo,eye:[-0.62,FL+1.23,F-1.47]};
 }
+// the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
+const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
+// the angle of the speedometer's needle for a speed in metres a second, over 0 to 150 km/h
+const speedoAngle=v=>-(-2.35619+4.71239*clamp(Math.abs(v)*3.6/150,0,1));
 // the lamps on the cab front: two low and one high, white or red
 const LOCO_LAMP_GEO=new THREE.CylinderGeometry(0.15,0.15,0.08,16).rotateX(Math.PI/2);
 const lampWhite=new THREE.MeshBasicMaterial({color:hex('#fff6dc')}), lampRed=new THREE.MeshBasicMaterial({color:hex('#ff2a18')});
@@ -13108,6 +13318,12 @@ function buildShunter(){
   return {geo:gb.geometry(),L};
 }
 const LOCO=buildLoco(), COACH=buildCoach();
+// the glass of the cab's windows, which the driver sees out through and the cab is seen in through; the needle
+const matCabGlass=new THREE.MeshLambertMaterial({color:hex('#b8c8d0'),transparent:true,opacity:0.14,depthWrite:false});
+const matNeedle=new THREE.MeshLambertMaterial({color:hex('#c8281e')});
+// the speedometers' needles follow the train's speed
+const _ndQ=new THREE.Matrix4();
+function updateSpeedos(){ for (const c of train.cars) if (c.needle) c.needle.matrix.copy(LOCO.speedo).multiply(_ndQ.makeRotationZ(speedoAngle(train.v))); }
 const train={cars:[], x:0, dir:1, sp:17, v:17, wait:0, init:false, GAP:0.8, lead:0};
 // headlights: a spotlight from the front of the locomotive aimed along the line, and warm light from the
 // coach windows falling on the ground either side; they light the surroundings at dusk, at night and in tunnels
@@ -13150,7 +13366,9 @@ function updateTrainLights(){
 }
 for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THREE.Mesh(spec.geo,matTrain); m.castShadow=true; m.receiveShadow=true; m.rotation.order='YXZ'; world.add(m);
   const doors=[]; if (!loco) for (const sx of [-1,1]) for (const e of [-1,1]){ const d=new THREE.Mesh(CAR_DOOR,matTrain); d.castShadow=true; d.receiveShadow=true; d.userData={sx,e}; m.add(d); doors.push(d); }
-  train.cars.push({m,L:spec.L,doors,loco,flip:i===5,lamps:loco?locoLamps(m):null});
+  let needle=null; if (loco){ const g=new THREE.Mesh(LOCO.glass,matCabGlass); g.renderOrder=2; m.add(g);
+    needle=new THREE.Mesh(SPEEDO_GEO,matNeedle); needle.matrixAutoUpdate=false; needle.matrix.copy(LOCO.speedo); m.add(needle); }
+  train.cars.push({m,L:spec.L,doors,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
   m.traverse(o=>o.layers.enable(REFL_L)); }   // seen in the sea's reflection, doors and lamps with it
 // the car at the front of the train, and the coaches
 const leadCar=()=>train.cars[train.lead?train.cars.length-1:0], isCoach=i=>!train.cars[i].loco;
@@ -13289,7 +13507,7 @@ function updateTrain(dt){
     c.m.visible=((riding()&&!rideGoods)||mode==='coach') || carGround(c.m.position);
     xf=railBack(xr,train.GAP,train.dir);
   }
-  updateTrainLights(); updateCarDoors(dt);
+  updateTrainLights(); updateSpeedos(); updateCarDoors(dt);
 
 }
 
@@ -16600,14 +16818,20 @@ function trainSeat(){
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ if (mode==='coach' && !sit) sitWindow('coach',q,[0,q.z,1.3]); })); }
 function toggleGoods(){ if (ridden) leaveFerry(prevModeF); if (mode==='coach' && coachFrom!==null) leaveCoach(); if (riding() && rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
   const pm=riding()?prevMode:mode==='above'?'above':'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; toast('View','Cab view'); }
-// 0 with a train steps through its views: the cab, a window seat in the first coach (in the passenger train), following
-// from behind and the trackside view, and back to the cab. Away from a train it follows the nearer one
+// 0 with a train steps through its views: the cab, in the passenger train the view from the track just ahead of the
+// locomotive and a window seat in the first coach, following
+// from behind and the trackside view, and on to the passenger locomotive's cab, from the goods train too, since only
+// that cab is furnished. Away from a train it follows the nearer one
 function toggleChase(){ if (ridden) leaveFerry(prevModeF);
   if (mode==='coach' && coachFrom!==null){ const pm=coachFrom; if (sit) sit=null; coachFrom=null; mode='street'; chase.side=false; ride('chase','pass'); prevMode=pm; toast('View','Chase view'); return; }
-  if (mode==='train' && !rideGoods){ coachFrom=prevMode; leaveTrain('street'); trainSeat(); toast('View','Passenger view'); return; }
+  if (mode==='train' && !rideGoods && !cabFront){ cabFront=true; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Forward view'); return; }
+  if (mode==='train' && !rideGoods){ cabFront=false; coachFrom=prevMode; leaveTrain('street'); trainSeat(); toast('View','Passenger view'); return; }
   if (mode==='train'){ chase.side=false; ride('chase'); toast('View','Chase view'); return; }
   if (mode==='chase' && !chase.side){ chase.side=true; chase.spot=null; chase.fresh=true; toast('View','Trackside view'); return; }
-  if (mode==='chase'){ chase.side=false; mode='train'; cam.y=null; tYaw=0; tPitch=-0.04; camera.fov=65; camera.updateProjectionMatrix(); glowScale(); toast('View','Cab view'); return; }
+  if (mode==='chase' && rideGoods){ chase.side=false; rideGoods=false; cam.y=null;
+    if (Math.abs(train.x-player.x)>250){ train.x=player.x; train.v=train.sp*0.6; train.wait=0; }
+    ride('train','pass'); toast('View','Cab view'); return; }
+  if (mode==='chase'){ chase.side=false; cabFront=false; mode='train'; cam.y=null; tYaw=0; tPitch=-0.04; camera.fov=65; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); toast('View','Cab view'); return; }
   chase.side=false; ride('chase'); toast('View','Chase view'); }
 // whether the line from one point to another passes clear of the ground and the buildings
 function sightClear(ax,ay,az,bx,by,bz){
@@ -16641,10 +16865,14 @@ function tracksideSpot(RT){
   return null; }
 // the train the cab and chase views ride with: the passenger train, or the goods train when that is the nearer
 let rideGoods=false;
+// whether the passenger train's cab view is the forward view, from the track just ahead of the locomotive, rather than
+// from the driver's seat
+let cabFront=false;
 // the end of the goods train that leads (1 the last car): standing at a quay before it reverses, the shunter that will
 // lead away, at the end clear of the buffers
 function goodsRev(){ const g=goods; return g.wait>0 && !g.legs.length && g.tail!==undefined; }
 function goodsLeadEnd(){ return goodsRev()?1-goods.lead:goods.lead; }
+const _cabQ=new THREE.Quaternion(), _cabE=new THREE.Euler();
 function rideTrain(){ if (rideGoods){ const g=goods, R=g.R;
     // standing at a quay before it reverses, the cab is the shunter that will lead away, at the end clear of the buffers
     const rev=goodsRev(), ld=goodsLeadEnd();
@@ -16666,10 +16894,10 @@ function ride(kind,which){
     if (!rideGoods && Math.abs(train.x-player.x)>250){ train.x=player.x; train.v=train.sp*0.6; train.wait=0; }
     if (document.pointerLockElement&&kind==='chase') document.exitPointerLock(); }
   if (kind==='chase' && mode!=='chase') chase.fresh=true;
-  mode=kind; tYaw=0; tPitch=-0.04;
+  mode=kind; cabFront=false; tYaw=0; tPitch=-0.04;
   for (const c of rideTrain().cars) c.m.visible=true;
   if (kind==='chase'){ tunnelK=0; sky.visible=true; scene.fog.near=90; scene.fog.far=1500; }
-  camera.fov=kind==='train'?65:60; camera.near=0.3; camera.far=3600; camera.updateProjectionMatrix(); glowScale();
+  camera.fov=kind==='train'?65:60; camera.near=kind==='train'?0.1:0.3; camera.far=3600; camera.updateProjectionMatrix(); glowScale();
   sea.scale.setScalar(1); islandMesh.visible=false; farMesh.visible=farGlow.visible=true;
 }
 function leaveTrain(to){
@@ -16995,7 +17223,7 @@ function sceneState(){
   else if (mode==='swim'){ const S=swimmer.state; o.m='swim'; o.p=P(S.x,S.y,S.z); o.l=[...A(yaw,fpPitch),S.under?1:0]; ret(uwReturn); }
   else if (mode==='train'||mode==='chase'){
     if (rideGoods){ if (!goods.R){ o.m='walk'; o.l=A(yaw,fpPitch); return o; } G(); } else T();
-    if (mode==='train'){ o.m='cab'; o.l=A(tYaw,tPitch); }
+    if (mode==='train'){ o.m=cabFront&&!rideGoods?'front':'cab'; o.l=A(tYaw,tPitch); }
     else if (chase.side){ o.m='side'; const S=chase.spot; if (S) o.S=[...P(S.x,S.y,S.z),sr1(S.tx)]; }
     else { o.m='chase'; o.l=[...A(chase.yaw,chase.pitch),sr1(chase.d)]; } }
   else if (mode==='coach'){ T(); o.m='coach'; o.C=[co.car,...A(co.lx,co.lz)]; o.l=A(co.yaw,co.pitch); seat(); }
@@ -17153,9 +17381,9 @@ function sceneRestore(o){
   else if (m==='swim'){ walk(); mode='swim'; swimmer.enter({x:player.x,y:player.y+1.62,z:player.z,yaw,pitch:fpPitch});
     if (N(l,2)){ const S=swimmer.state; S.mode='under'; S.under=true; S.underT=2; diveQuiet=true; }
     uwReturn=Array.isArray(o.r)?{x:N(o.r,0),y:N(o.r,1),z:N(o.r,2),yaw:N(o.r,3)}:null; }
-  else if ((m==='cab'||m==='chase'||m==='side') && (o.T || (o.G && goods.R))){
-    ride(m==='cab'?'train':'chase',o.G?'goods':'pass'); prevMode='street';
-    if (m==='cab'){ tYaw=clamp(N(l,0),-2.6,2.6); tPitch=N(l,1,-0.04); }
+  else if ((m==='cab'||m==='front'||m==='chase'||m==='side') && (o.T || (o.G && goods.R))){
+    ride(m==='cab'||m==='front'?'train':'chase',o.G?'goods':'pass'); prevMode='street'; cabFront=m==='front';
+    if (m==='cab'||m==='front'){ tYaw=clamp(N(l,0),-2.6,2.6); tPitch=N(l,1,-0.04); }
     else if (m==='chase'){ chase.side=false; chase.yaw=N(l,0); chase.pitch=clamp(N(l,1,0.32),0.02,1.3); chase.d=clamp(N(l,2,34),10,160); chase.fresh=true; }
     else { chase.side=true; chase.fresh=true; chase.blind=0; chase.retry=0.4; chase.cab=false;
       chase.spot=Array.isArray(o.S)?{x:N(o.S,0),y:N(o.S,1),z:N(o.S,2),tx:N(o.S,3)}:null; } }
@@ -18142,10 +18370,18 @@ function frame0(now){
     }
     const inCab=mode==='train' || (chase.side && !sideOk);
     if (inCab){
-      // cab view: the eye rides on the track just in front of the train, which is drawn behind it
-      if (mode!=='train'){ chase.cab=true; const xc=RT.x+RT.dir*1.2; camera.position.set(xc,cam.y,RT.Z(xc)); } else
-      camera.position.set(xe,cam.y,RT.Z(xe));
-      camera.rotation.set(tPitch+cam.grade, rot+Math.PI+tYaw, 0, 'YXZ');
+      if (mode!=='train') chase.cab=true;
+      if (!rideGoods && !cabFront){
+        // the passenger train's cab view: the eye is in the driver's seat and moves with the locomotive, turned by the
+        // mouse from straight ahead
+        const L=RT.lead; L.updateMatrix(); camera.position.set(...LOCO.eye).applyMatrix4(L.matrix);
+        camera.quaternion.copy(L.quaternion).multiply(_cabQ.setFromEuler(_cabE.set(tPitch,Math.PI+tYaw,0,'YXZ')));
+      } else {
+        // the shunter's, and the passenger train's forward view: the eye rides on the track just in front of the
+        // locomotive, which is drawn behind it
+        if (mode!=='train'){ const xc=RT.x+RT.dir*1.2; camera.position.set(xc,cam.y,RT.Z(xc)); } else
+        camera.position.set(xe,cam.y,RT.Z(xe));
+        camera.rotation.set(tPitch+cam.grade, rot+Math.PI+tYaw, 0, 'YXZ'); }
     } else if (sideOk){
       const S=chase.spot, loco=RT.lead;
       if (S){ camera.position.set(S.x,S.y,S.z); camPos.copy(camera.position);
