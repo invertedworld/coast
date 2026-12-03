@@ -574,6 +574,9 @@ const shade=(c,R,a=0.05)=>c.clone().multiplyScalar(1+(R()-0.5)*2*a), _tint=new T
 const vsTone=(c,i)=>c.clone().multiplyScalar(i%2?0.9:1.04+0.03*Math.sin(i*2.3));
 const GREY_ROCK=hex('#9a948a');
 const SP=1, SR=2, SS=3, SW=4, SB=7, SST=14; // surface patterns: plaster, roof tiles, stone, wood, brick, a step's stone
+// the patterns of a stall's goods (GOODS_GLSL): canvas, wicker, sawn boards, citrus peel, a smooth skin, bread crust,
+// cheese rind, cured meat, leaves, gingham, a paper label and cut cheese
+const SCV=15, SWK=16, SCR=17, SFR=18, SSK=19, SBR=20, SCH=21, SSA=22, SLF=23, SGH=24, SLB=25, SCC=26;
 // a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
 // portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
 // and the sun's light on it with depth, leaving lamps' light as it is
@@ -599,6 +602,7 @@ const T={
   taper:tpl(new THREE.CylinderGeometry(.36,.5,1,28,1,true).translate(0,.5,0),true),   // a lighthouse tower, narrowing to 72 per cent
   sph:tpl(new THREE.IcosahedronGeometry(.5,2),true),
   sphLo:tpl(new THREE.IcosahedronGeometry(.5,1),true),
+  cylS:tpl(new THREE.CylinderGeometry(.5,.5,1,10).translate(0,.5,0),true),   // a small cylinder: a bottle, a jar, a sausage
   quad:tpl(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),false),
   // the soffit of a round arch: a half tube along z, radius 0.5, length 1, its faces turned inward to be seen from below
   vault:tpl((()=>{ const g=new THREE.CylinderGeometry(.5,.5,1,24,1,true,Math.PI/2,Math.PI).rotateX(Math.PI/2), ix=g.index.array;
@@ -3997,6 +4001,92 @@ function buildBeachFurniture(gb,ch,cx,cz,lod){
 // café terraces round the edge of a square, in front of the houses: tables and chairs under a striped awning on
 // posts, or each under its own square parasol. They draw on their own random sequence, so the rest of the square
 // is laid out as before. Heights are relative to the paving.
+/* A market stall: a wooden counter under a canvas roof on four posts, the roof sloping down to the front, which faces
+   the square (+z in its frame H). It sells one of four kinds of goods, laid out on the counter:
+     fruit    crates of oranges and lemons at the front, a basket of apples, and at the back round loaves in a basket
+              and long loaves standing in another
+     bottles  wine and olive oil on a stepped shelf at the back, and jars of honey and of preserves at the front
+     veg      crates of tomatoes, peppers and aubergines, courgettes laid in a tray, and heads of lettuce
+     cheese   whole cheeses stacked and one cut open on a board, with sausages and a ham hung from a rail under the roof
+   R is the stall's own random sequence; the counter's top is at 0.9 m. */
+const STALL_KINDS=['fruit','bottles','veg','cheese'];
+const STALL_COL={ wood:'#8a6440', crate:'#b48a58', basket:'#a97b45', orange:'#e8862a', lemon:'#ecd04a', appleR:'#b8342c',
+  appleG:'#8fb043', crust:'#c98a45', crustD:'#a8692f', wine:'#3d2030', wineG:'#2f4a2a', oil:'#a8a03a', glass:'#cfe0d0',
+  honey:'#d08a1e', jam:'#9c2a35', apricot:'#e09a3c', lidR:'#c8463c', lidW:'#f1ebe0', cork:'#b58a5a', tomato:'#c8382a',
+  pepR:'#c42f22', pepY:'#e8b828', aub:'#4a2a4e', courg:'#4f7a32', lettuce:'#88b34a', cheese:'#f0d48a', rind:'#d6a64e',
+  rindD:'#b8863c', salami:'#7a2f2a', ham:'#a85a3e', string:'#e8dcc4', board:'#b88b5a', label:'#efe6cf', labelB:'#d9c79a' };
+const SC={}; for (const k in STALL_COL) SC[k]=hex(STALL_COL[k]);
+function addStall(gb,H,kind,cv,R){
+  // put(surface, template, place, size, colour, turn) adds a piece in the stall's frame; a box is given its face
+  // coordinates (loc) so that the grain of a board runs along it
+  const put=(sf,t,x,y,z,sx,sy,sz,c,ry=0,rx=0,rz=0)=>gb.add(t,mm(H,mat(x,y,z,sx,sy,sz,ry,rx,rz)),c,null,sf,t===T.box?{}:null);
+  gb.add(T.box, mm(H,mat(0,0,0,2.2,0.9,1.1)), C_.trunk, 0, SW);
+  // the roof slopes down to the front (0.18 rad), so each post rises to meet it where it stands
+  for (const sx of [-1,1]) for (const sz of [-1,1]) gb.add(T.box, mm(H,mat(sx*1.05,0,sz*0.5,0.08,2.25-sz*0.5*Math.tan(0.18),0.08)), C_.trunk, null, SW);
+  gb.add(T.boxC, mm(H,mat(0,2.25,0,2.6,0.08,1.6,0,0.18)), cv, null, SCV);
+  const Y=0.9;
+  // an open crate, w by d and h deep, standing at (x, z)
+  const crate=(x,z,w,d,h,c=SC.crate)=>{ put(SCR,T.box,x,Y,z,w,0.025,d,c);
+    for (const s of [-1,1]){ put(SCR,T.box,x,Y,z+s*(d/2-0.012),w,h,0.025,c); put(SCR,T.box,x+s*(w/2-0.012),Y,z,0.025,h,d,c); } };
+  // round fruit heaped in a crate or a basket: a layer filling it and a smaller one on top, of radius r
+  const heap=(x,z,w,d,y0,r,cols,layers=2,sf=SSK)=>{ for (let L=0;L<layers;L++){
+      const nx=Math.max(1,Math.floor(w/(2*r))-L), nz=Math.max(1,Math.floor(d/(2*r))-L);
+      for (let i=0;i<nx;i++) for (let j=0;j<nz;j++){
+        const px=x+(i-(nx-1)/2)*2*r+(R()-0.5)*r*0.35, pz=z+(j-(nz-1)/2)*2*r+(R()-0.5)*r*0.35;
+        put(sf,T.sphLo,px,y0+r*0.92+L*r*1.45,pz,2*r,2*r*0.9,2*r,shade(cols[Math.floor(R()*cols.length)],R,0.07),R()*6); } } };
+  const basket=(x,z,r,h,y=Y)=>put(SWK,T.bowl,x,y,z,2*r,h,2*r,SC.basket);
+  // a bottle of height h and radius r: its body with a paper label, its shoulder, its neck and its cap
+  const bottle=(x,y,z,h,r,c,cap,label)=>{ put(0,T.cylS,x,y,z,2*r,h*0.62,2*r,c); put(0,T.cone,x,y+h*0.62,z,2*r,h*0.16,2*r,c);
+    put(0,T.cylS,x,y+h*0.62,z,0.8*r,h*0.36,0.8*r,c); put(0,T.cylS,x,y+h*0.95,z,0.9*r,h*0.07,0.9*r,cap);
+    if (label) put(SLB,T.cylS,x,y+h*0.18,z,2*r+0.004,h*0.3,2*r+0.004,label); };
+  // a jar with its lid, or with a square of gingham tied over it
+  const jar=(x,y,z,h,r,c,lid,cloth)=>{ put(0,T.cylS,x,y,z,2*r,h,2*r,c);
+    if (cloth){ put(SGH,T.cylS,x,y+h-0.025,z,2*r+0.016,0.04,2*r+0.016,cloth,R()); put(SGH,T.sphLo,x,y+h+0.012,z,2*r+0.012,0.03,2*r+0.012,cloth); }
+    else put(0,T.cylS,x,y+h,z,2*r+0.01,0.025,2*r+0.01,lid); };
+  if (kind==='fruit'){
+    crate(-0.62,0.22,0.62,0.42,0.1); heap(-0.62,0.22,0.56,0.36,Y+0.02,0.045,[SC.orange],2,SFR);
+    crate(0.02,0.22,0.5,0.42,0.1); heap(0.02,0.22,0.44,0.36,Y+0.02,0.042,[SC.lemon],2,SFR);
+    basket(0.64,0.2,0.24,0.12); heap(0.64,0.2,0.34,0.34,Y+0.05,0.05,[SC.appleR,SC.appleR,SC.appleG],3);
+    // the bread on a step at the back: round loaves in a wide basket, long loaves standing in a tall one, and a few
+    // laid on the step
+    const B=Y+0.2; put(SCR,T.box,0,Y,-0.33,2.0,0.2,0.32,SC.wood);
+    basket(-0.5,-0.33,0.28,0.1,B);
+    for (let k=0;k<6;k++){ const a=k/5*Math.PI*2+R(), rr=k?0.15:0; put(SBR,T.sphLo,-0.5+Math.cos(a)*rr,B+0.1+(k?0:0.05),-0.33+Math.sin(a)*rr*0.8,0.18,0.11,0.18,shade(SC.crust,R,0.08)); }
+    put(SWK,T.cyl,0.2,B,-0.36,0.22,0.22,0.22,SC.basket);
+    for (let k=0;k<5;k++){ const a=k/5*Math.PI*2+R()*0.4; put(SBR,T.cylS,0.2+Math.cos(a)*0.05,B+0.06,-0.36+Math.sin(a)*0.05,0.075,0.46,0.075,shade(SC.crust,R,0.1),0,Math.sin(a)*0.25,-Math.cos(a)*0.25); }
+    for (let k=0;k<3;k++) put(SBR,T.sphLo,0.68+(k-1)*0.03,B+0.045,-0.43+k*0.095,0.38,0.09,0.1,shade(SC.crustD,R,0.08),(k-1)*0.08);
+  } else if (kind==='bottles'){
+    // a stepped shelf at the back, with the tallest bottles on its upper step
+    put(SCR,T.box,0,Y,-0.3,2.0,0.14,0.36,SC.wood); put(SCR,T.box,0,Y,-0.39,2.0,0.3,0.18,SC.wood);
+    for (let k=0;k<11;k++){ const x=-0.9+k*0.18, wine=k%4!==3; bottle(x,Y+0.3,-0.39,wine?0.3:0.34,0.036,wine?(k%2?SC.wine:SC.wineG):SC.oil,wine?SC.cork:SC.lidW,k%3===2?SC.labelB:SC.label); }
+    for (let k=0;k<12;k++){ const x=-0.92+k*0.167; bottle(x,Y+0.14,-0.22,0.2,0.03,k%3===0?SC.oil:k%3===1?SC.wineG:SC.glass,SC.cork,k%2?SC.label:null); }
+    // jars at the front, in rows by kind: honey under white lids, preserves under red gingham
+    for (let i=0;i<9;i++) for (let j=0;j<2;j++){ const c=i<3?SC.honey:i<6?SC.jam:SC.apricot; jar(-0.88+i*0.22,Y,0.08+j*0.16,0.11,0.05,c,SC.lidW,i<3?null:SC.lidR); }
+    for (let i=0;i<4;i++) jar(-0.6+i*0.4,Y+0.11+0.025,0.16,0.09,0.045,i%2?SC.honey:SC.jam,SC.lidW,i%2?null:SC.lidR);
+  } else if (kind==='veg'){
+    crate(-0.66,0.2,0.6,0.42,0.1); heap(-0.66,0.2,0.54,0.36,Y+0.02,0.042,[SC.tomato]);
+    crate(-0.04,0.2,0.56,0.42,0.1); heap(-0.04,0.2,0.5,0.36,Y+0.02,0.045,[SC.pepR,SC.pepY,SC.pepY]);
+    crate(0.62,0.2,0.56,0.42,0.1);
+    for (let i=0;i<4;i++) for (let j=0;j<3;j++) put(SSK,T.sphLo,0.43+i*0.125,Y+0.06+(j%2)*0.02,0.09+j*0.11,0.085,0.085,0.19,shade(SC.aub,R,0.08),(R()-0.5)*0.3);
+    // courgettes laid in a tray at the back, and heads of lettuce beside them
+    put(SCR,T.box,-0.45,Y,-0.28,0.8,0.05,0.34,SC.wood);
+    for (let k=0;k<12;k++) put(SSK,T.cylS,-0.8+(k%6)*0.13+((k/6|0))*0.05,Y+0.08+(k/6|0)*0.04,-0.28+(R()-0.5)*0.04,0.05,0.28,0.05,shade(SC.courg,R,0.1),0,Math.PI/2+(R()-0.5)*0.2,0);
+    for (let k=0;k<4;k++) put(SLF,T.sphLo,0.25+(k%2)*0.28+((k/2|0))*0.14,Y+0.1+((k/2|0))*0.06,-0.3+((k/2|0))*0.05,0.25,0.2,0.25,shade(SC.lettuce,R,0.1),R()*6);
+  } else {
+    // whole cheeses stacked at the back, one cut open on a board in front
+    for (const [x,n] of [[-0.68,3],[-0.3,2],[0.62,2]]) for (let k=0;k<n;k++) put(SCH,T.cyl,x+(R()-0.5)*0.03,Y+k*0.11,-0.25,0.34,0.105,0.34,k%2?SC.rind:SC.rindD);
+    put(SCR,T.box,0.05,Y,0.18,0.55,0.03,0.34,SC.board);
+    put(SCH,T.cyl,-0.05,Y+0.03,0.18,0.3,0.1,0.3,SC.rind); put(SCC,T.prism,0.22,Y+0.03,0.2,0.14,0.1,0.16,SC.cheese,Math.PI/2,0,0);
+    for (let k=0;k<3;k++) put(SCC,T.prism,-0.55+k*0.2,Y,0.22,0.12,0.09,0.14,k%2?SC.cheese:shade(SC.cheese,R,0.1),R()*0.6);
+    put(SCC,T.cyl,0.68,Y,0.2,0.22,0.08,0.22,SC.cheese);
+    // a rail under the front of the roof, with sausages and a ham hanging from it
+    const ry=2.02; put(0,T.boxC,0,ry,0.46,2.1,0.04,0.04,C_.trunk);
+    for (let k=0;k<7;k++){ const x=-0.8+k*0.24+(R()-0.5)*0.04, L=0.26+R()*0.14;
+      if (k===3){ put(0,T.cylS,x,ry-0.12,0.46,0.008,0.12,0.008,SC.string); put(SSA,T.sphLo,x,ry-0.32,0.46,0.18,0.36,0.14,SC.ham); continue; }
+      put(0,T.cylS,x,ry-0.08,0.46,0.008,0.08,0.008,SC.string); put(SSA,T.cylS,x,ry-0.08-L,0.46,0.06,L,0.06,shade(SC.salami,R,0.1)); }
+  }
+}
+
 function addCafes(gb,ch,P){
   const RC=rng(Math.floor(hash(Math.round(P.x*4),Math.round(P.z*4),5501)*4294967296)), canv=[C_.canvasB,C_.canvasC,hex('#2d5f9e'),hex('#c98a2e')];
   const chairC=[hex('#2f5d46'),hex('#ece8df'),hex('#8a5a3a'),hex('#3b4a6b')], wood=hex('#6e5136'), metal=hex('#3a3a3c');
@@ -6016,15 +6106,13 @@ function genChunk(cx,cz,lod=0){
       ch.circles.push({x:px,z:pz,r:P.small?1.35:1.85,top:Infinity});
     }
     const nst=ch.kind==='piazza'?Math.floor(R()*3.5):0;
+    let k0s=0;
     for (let s=0;s<nst;s++){
       const a=R()*6.28, r=P.r*(0.55+R()*0.25), x=px+Math.cos(a)*r, z=pz+Math.sin(a)*r, rot=Math.atan2(-Math.cos(a),-Math.sin(a));
       const H=mat(x,0,z,1,1,1,rot), cv=[C_.canvasA,C_.canvasB,C_.canvasC][Math.floor(R()*3)];
-      gb.add(T.box, mm(H,mat(0,0,0,2.2,0.9,1.1)), C_.trunk, 0, SW);
-      // the roof slopes down to the front (0.18 rad), so each post rises to meet it where it stands
-      for (const sx of [-1,1]) for (const sz of [-1,1]) gb.add(T.box, mm(H,mat(sx*1.05,0,sz*0.5,0.08,2.25-sz*0.5*Math.tan(0.18),0.08)), C_.trunk, null);
-      gb.add(T.boxC, mm(H,mat(0,2.25,0,2.6,0.08,1.6,0,0.18)), cv, null);
-      gb.add(T.sphLo, mm(H,mat(-0.5,0.95,0,0.5,0.3,0.4)), C_.roofOrange, null);
-      gb.add(T.sphLo, mm(H,mat(0.4,0.95,0.1,0.5,0.3,0.4)), C_.olive, null);
+      // the stalls of a square each sell a different kind of goods, the first chosen at random
+      if (!s) k0s=Math.floor(R()*STALL_KINDS.length);
+      addStall(gb,H,STALL_KINDS[(k0s+s)%STALL_KINDS.length],cv,rng(Math.floor(R()*4294967295)));
       ch.obbs.push({x,z,hw:1.15,hd:0.6,rot,top:gb.oy+0.9});   // the counter can be climbed onto
       addFigure(gb,x+Math.sin(rot)*1.3,0,z+Math.cos(rot)*1.3,R,rot+Math.PI);
     }
@@ -7449,6 +7537,74 @@ float ashlar(vec2 uv, float bw, float bh){
   return mix(0.7, 0.88+0.2*h21(id)+0.06*vn(uv*7.), smoothstep(0.012,0.04,m)); }
 float ashlarA(vec2 uv, float bw, float bh, float fw){ return mix(0.93, ashlar(uv,bw,bh), 1.0-smoothstep(0.015,0.06,fw)); }
 `;
+/* The patterns of a market stall's goods, laid over their colour close by (to 25 m) by the buildings' material, from
+   the position (p, metres), the normal (n), the face coordinates of a box (fl, metres, where it was built with loc)
+   and the distance; each fades to its mean tone where its detail grows finer than a pixel or two (GF), so that nothing
+   shimmers. k multiplies the colour and amp is how much of the pattern is shown.
+     SCV  15  canvas: a fine weave, soft creases running down the slope, stains, and bleaching by the sun on top
+     SWK  16  wicker: rows of woven cane, each strand rounded and a little lighter or darker
+     SCR  17  sawn boards (built with loc): grain along the board and a gap between boards every 5 cm of a side
+     SFR  18  citrus peel: pitted with oil glands, and a paler blush here and there
+     SSK  19  a smooth skin (tomatoes, peppers, aubergines, apples, courgettes): faint mottling and pale streaks
+     SBR  20  bread crust: browner on top, cracked along scores, dusted with flour at the sides
+     SCH  21  cheese rind: waxy mottling, fine pits and patches of a darker crust
+     SSA  22  cured meat: specks of white fat and rings of string every 4 cm
+     SLF  23  leaves: veins and crinkled ridges
+     SGH  24  gingham cloth over a jar's lid: checks of 16 mm, the crossings darker
+     SLB  25  a paper label: lines of print across it
+     SCC  26  cut cheese: small round eyes */
+const GOODS_GLSL=`
+float vn3(vec3 p, vec3 n){ vec3 w=abs(n)+0.001; w/=w.x+w.y+w.z; return vn(p.yz)*w.x+vn(p.xz+17.3)*w.y+vn(p.xy+31.7)*w.z; }
+#define GF(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+void goodsPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(fwidth(p.x),fwidth(p.y)),fwidth(p.z))+1e-6; amp=1.0-smoothstep(12.0,25.0,dist);
+  if (s<15.5){ vec2 uv=abs(n.y)>0.5?p.xz:wallUV(p,n);
+    float weave=GF(0.004)*0.07*sin(uv.x*1571.)*sin(uv.y*1571.);
+    float crease=0.09*sin(uv.x*6.0+3.0*vn(uv*1.3))*(0.4+vn(uv*0.8));
+    float stain=smoothstep(0.58,0.86,fb(uv*1.4+2.0));
+    k=(0.96+crease+weave)*(1.0-0.14*stain)*(0.95+0.1*vn(uv*18.0));
+    if (n.y>0.5) col=mix(col,vec3(dot(col,vec3(0.3,0.5,0.2))),0.12)*1.04; }
+  else if (s<16.5){
+    if (abs(n.y)>0.6){ k=mix(0.9,0.72+0.4*vn(p.xz*120.0),GF(0.016)); }
+    else { vec2 uv=wallUV(p,n); float row=floor(uv.y/0.016), u=uv.x/0.032+0.5*mod(row,2.0);
+      float a=sin(3.1416*fract(u))*sin(3.1416*fract(uv.y/0.016));
+      k=mix(0.88,(0.55+0.55*sqrt(max(a,0.0)))*(0.88+0.24*h21(vec2(floor(u),row))),GF(0.016)); } }
+  else if (s<17.5){ vec2 uv=fl; float side=step(abs(n.y),0.6);
+    float g=vn(vec2(uv.x*9.0,uv.y*160.0))*0.6+vn(vec2(uv.x*30.0,uv.y*500.0))*0.4;
+    k=0.86+0.22*mix(0.5,g,GF(0.004));
+    float gap=fract(uv.y/0.05); k*=1.0-side*0.45*GF(0.006)*(1.0-smoothstep(0.0,0.08,gap));
+    k*=0.94+0.12*vn(uv*3.0+floor(uv.y/0.05)); }
+  else if (s<18.5){ float pit=smoothstep(0.55,0.85,vn3(p*420.0,n));
+    k=mix(1.0,1.04-0.2*pit,GF(0.003))*(0.93+0.1*vn3(p*25.0,n));
+    col=mix(col,col*vec3(1.08,1.06,0.85),0.5*smoothstep(0.6,0.9,vn3(p*12.0+5.0,n))); }
+  else if (s<19.5){ float m=vn3(p*30.0,n), st=vn3(vec3(p.x*12.0,p.y*90.0,p.z*12.0),n);
+    k=0.9+0.16*m; col=mix(col,col*vec3(1.15,1.12,0.85),0.35*smoothstep(0.6,0.85,st)*GF(0.01)); }
+  else if (s<20.5){ float top=smoothstep(0.2,0.9,n.y), m=vn3(p*22.0,n);
+    float score=abs(vn3(p*14.0+3.0,n)-0.5), crack=1.0-smoothstep(0.0,0.05,score);
+    col*=mix(vec3(1.0),vec3(0.78,0.68,0.58),top*(0.5+0.5*m));
+    col=mix(col,vec3(0.96,0.9,0.8)*0.9,0.22*smoothstep(0.5,0.85,vn3(p*70.0,n))*(1.0-top));
+    col=mix(col,vec3(0.95,0.85,0.62),0.6*crack*top*GF(0.008));
+    k=0.92+0.12*mix(0.5,vn3(p*160.0,n),GF(0.006)); }
+  else if (s<21.5){ k=(0.86+0.2*vn3(p*18.0,n))*mix(1.0,0.9+0.2*vn3(p*240.0,n),GF(0.004));
+    col=mix(col,col*vec3(0.82,0.78,0.7),0.4*smoothstep(0.5,0.85,vn3(p*7.0+2.0,n))); }
+  else if (s<22.5){ vec3 c=floor(p*180.0); float e=h21(c.xy+c.z*3.7+c.x*0.31);
+    col=mix(col,vec3(0.9,0.8,0.76),(e>0.86?0.5:0.0)*GF(0.011));
+    float ring=abs(fract(p.y/0.04)-0.5);
+    col=mix(col,vec3(0.9,0.86,0.76),0.6*(1.0-smoothstep(0.03,0.08,ring))*GF(0.008)*step(abs(n.y),0.8));
+    k=0.9+0.14*vn3(p*40.0,n); }
+  else if (s<23.5){ float v=abs(vn3(p*35.0,n)-0.5), r=vn3(p*90.0,n);
+    k=(0.8+0.3*smoothstep(0.0,0.12,v))*mix(1.0,0.85+0.3*r,GF(0.006));
+    col=mix(col,col*vec3(1.2,1.2,1.0),0.4*(1.0-smoothstep(0.0,0.04,v))*GF(0.01)); }
+  else if (s<24.5){ vec2 uv=abs(n.y)>0.5?p.xz:wallUV(p,n); float cx=step(0.5,fract(uv.x/0.016)), cy=step(0.5,fract(uv.y/0.016));
+    float g=GF(0.016); col=mix(col,mix(vec3(0.96,0.94,0.9),col,0.5*(cx+cy)),g);
+    col=mix(col,col*0.72,cx*cy*g); }
+  else if (s<25.5){ float b=fract(p.y/0.012); k=mix(0.97,1.0-0.25*(1.0-smoothstep(0.1,0.25,b))*step(0.35,fract(p.y/0.05)),GF(0.012)); }
+  else { vec3 c=floor(p*70.0); float e=h21(c.xy+c.z*7.1); vec3 f=fract(p*70.0)-0.5;
+    float hole=e>0.88?1.0-smoothstep(0.18,0.3,length(f)):0.0; k=(1.0-0.28*hole*GF(0.014))*(0.96+0.06*vn3(p*60.0,n)); }
+}
+#undef GF
+`;
+
 // the surface patterns are worked from the position in the world, or for a thing that moves (local), from the
 // position on the thing itself, so that the pattern stays fixed to it however it moves; the light, the fading with
 // distance and the clipping of rooms stay in the world. On a thing that moves, the finest lines (planks, tiles and
@@ -7471,7 +7627,7 @@ function patchBuildings(mat,clip=false,local=false){
       // dimmed with its depth from the portal, to a tenth by 14 m in
       .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
     sh.uniforms.uOrig=origU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+GOODS_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
         vec3 n=normalize(vPN);
@@ -7537,6 +7693,9 @@ function patchBuildings(mat,clip=false,local=false){
           vec3 brick=diffuseColor.rgb*bc, mortar=vec3(0.5,0.46,0.39)*(0.9+0.15*vn(uv*30.));
           vec3 cb=mix(mortar,brick,bm), cf=mix(mortar,brick,0.82);
           amp=max(amp,1.-smoothstep(25.,60.,dist)); diffuseColor.rgb=mix(diffuseColor.rgb,mix(cf,cb,aa),amp); k=1.; }
+        // a stall's goods, from the position in the shifted frame (to keep the precision their millimetres need)
+        // wrapped every 128 m, a whole fraction of the origin's step, so that the pattern stays put when it moves
+        else if (vSurf>14.5 && vSurf<26.5) goodsPat(vSurf,mod(vPP,128.0),n,vFloc,dist,diffuseColor.rgb,k,amp);
         diffuseColor.rgb*=mix(1.,k,amp); }`);
   };
   const prev=mat.onBeforeCompile;
