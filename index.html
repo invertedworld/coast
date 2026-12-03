@@ -4736,7 +4736,9 @@ function addHouse(gb,ch,R,o){
   if (!o.tower && !o.noDoor){ const RB=rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4401)*4294967296));
     if (RB()<0.3){ climber=true; addBougainvillea(gb,H,RB,w,fz,Math.min(h-0.4,floors>1?4.4:h-0.3)); } }
   // now and then a fountain against the front, beside the door, on its own random sequence
-  if (!o.tower && doorX!==null && !climber && o.kind!=='station') addHouseFountain(gb,ch,o,w,d,base,doorX,h);
+  // its fountain, if any, once every building of the block is placed, so that one against a side wall is never put where
+  // the next house of the row is to stand
+  if (!o.tower && o.kind!=='station'){ const fdx=doorX!==null && !climber ? doorX : null; (ch.wfQ||(ch.wfQ=[])).push(()=>addHouseFountain(gb,ch,o,w,d,base,fdx,h)); }
   // hanging baskets, pots and valerian at the front door, on their own random sequence
   if (!o.tower && doorX!==null) addDoorPlants(gb,ch,H,rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4461)*4294967296)),o,w,fz,doorX,h,lampX,climber);
   for (let f=1; f<floors; f++){
@@ -5017,29 +5019,44 @@ function addWallFountain(gb,ch,F,kind){
 // before it must lie at that level; it keeps out of the street, its alleys and steps, and of whatever stands there
 // already, and keeps the houses built after it clear of it. (The washing trough is too long for the front of a house,
 // and stands against the long walls of a citadel and a station.)
-const WF_P=0.08;
+const WF_P=0.75;   // the chance a house is given a fountain where one fits against it
+/* a spout or a niche against a house: beside the door on its front, where the front has no climber, or on either of its
+   side walls; the walls are tried in a random order and the first where the fountain fits on level open ground is taken.
+   On the front the ground must be at the house's floor, by the door; beside a side wall it may lie up to a metre above or
+   below it, the fountain standing at the ground's own level
+   dx is the door's place along the front, or null where the front is not to be used */
 function addHouseFountain(gb,ch,o,w,d,base,dx,h){
   const RW=rng(Math.floor(hash(Math.round(o.x*8),Math.round(o.z*8),4471)*4294967296));
   if (RW()>=WF_P) return;
-  const kind=RW()<0.65||h<3.6?'spout':'niche', first=RW()<0.5?1:-1, [x0,x1,,z1]=WF_EXT[kind];
-  const c=Math.cos(o.rot), sn=Math.sin(o.rot), fz=d/2+0.005, F=wfFrame(o.x+sn*fz,base,o.z+c*fz,o.rot);
-  for (const s of [first,-first]){
-    // the run of the front beside the door that the fountain may take, and its end nearest the door
-    const t0=s>0?dx+1.75:-w/2+0.1, t1=s>0?w/2-0.1:dx-1.75;
-    if (x1-x0>t1-t0) continue;
-    const lx=s>0?t0-x0:t1-x1;
+  const kind=RW()<0.65||h<3.6?'spout':'niche', [x0,x1,,z1]=WF_EXT[kind];
+  const c=Math.cos(o.rot), sn=Math.sin(o.rot), walls=[];
+  // the runs of wall: the front either side of the door, then the two side walls, each a frame and the run along it
+  if (dx!==null) for (const s of [1,-1]) walls.push({rot:o.rot, off:d/2, s, t0:s>0?dx+0.8:-w/2+0.15, t1:s>0?w/2-0.15:dx-0.8});
+  for (const s of [1,-1]) walls.push({rot:o.rot+s*Math.PI/2, off:w/2, t0:-d/2+0.4, t1:d/2-0.4});
+  for (let i=walls.length-1;i>0;i--){ const j=Math.floor(RW()*(i+1)); [walls[i],walls[j]]=[walls[j],walls[i]]; }
+  for (const W of walls){
+    if (x1-x0>W.t1-W.t0) continue;
+    const side=W.rot!==o.rot, ws=Math.sin(W.rot), wc=Math.cos(W.rot), fz=W.off+0.005, F=wfFrame(o.x+ws*fz,base,o.z+wc*fz,W.rot);
+    // the side walls take the fountain at their middle, the front at the end of its run nearest the door
+    const lx=side?(W.t0+W.t1)/2-(x0+x1)/2 : W.s>0?W.t0-x0:W.t1-x1;
+    const [mx,,mz]=F.P(lx+(x0+x1)/2,0,z1/2), lv=side?heightAt(mx,mz):base;
+    if (lv<base-1 || lv>base+1) continue;
     let ok=true; const nu=Math.ceil((x1-x0)/0.5);
-    for (let i=0;i<=nu && ok;i++) for (const v of [0.15,z1/2,z1,z1+0.6]){
+    // the ground it stands on, and before it, level; and room to stand at it, clear of any building, 1.5 m beyond it
+    for (let i=0;i<=nu && ok;i++) for (const v of [0.15,z1/2,z1,z1+0.6,z1+1.5]){
       const [x,,z]=F.P(lx+x0+(x1-x0)*i/nu,0,v), g=heightAt(x,z), inside=v<=z1;
-      if (Math.abs(g-base)>0.12 || g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
+      // within the block, whose buildings alone are known here
+      if (Math.floor(x/C)!==ch.cx || Math.floor(z/C)!==ch.cz){ ok=false; break; }
+      if (v>z1+1){ if (ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z))){ ok=false; break; } continue; }
+      if (Math.abs(g-lv)>0.12 || g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
         || ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z)) || ch.circles.some(e=>Math.hypot(x-e.x,z-e.z)<e.r)
         || (inside && ch.place.some(b=>obbIn(b,x,z)))
         || (inside && alleyInfo(Math.floor(x/C),Math.floor(z/C)).some(A=>(A.dir==='h'?Math.abs(z-A.f(x)):Math.abs(x-A.f(z)))<A.hw+0.1))){ ok=false; break; } }
     if (!ok) continue;
-    const [fx,,fzz]=F.P(lx,0,0), G=wfFrame(fx,base,fzz,o.rot);
+    const [fx,,fzz]=F.P(lx,0,0), G=wfFrame(fx,lv,fzz,W.rot);
     addWallFountain(gb,ch,G,kind); wfObb(ch,G,kind);
     const [px,,pz]=G.P((x0+x1)/2,0,z1/2);
-    ch.place.push({x:px,z:pz,hw:(x1-x0)/2+0.3,hd:z1/2+0.5,rot:o.rot});
+    ch.place.push({x:px,z:pz,hw:(x1-x0)/2+0.3,hd:z1/2+0.5,rot:W.rot});
     return; }
 }
 const fountMat=new THREE.ShaderMaterial({
@@ -6797,6 +6814,7 @@ function genChunk(cx,cz,lod=0){
   gg.setAttribute('plaza',new THREE.Float32BufferAttribute(gplz,4));
   gg.setIndex(idx); gg.computeBoundingSphere();
 
+  if (ch.wfQ) for (const f of ch.wfQ) f();
   if (ch.checker){ const K=ch.checker; gb.oy=P.level;
     const H=mat(K.x,0.03,K.z,1,1,1,K.rot);
     for (let i=0;i<K.n;i++) for (let j=0;j<K.n;j++){ const lx=(i-K.n/2+0.5)*K.s, lz=(j-K.n/2+0.5)*K.s;
