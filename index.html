@@ -16625,7 +16625,7 @@ const CAB_PASS=LOCO_L/2-1.75;
 // that stands open, and out of the coupled end across the gangway to the coach
 function cabValid(lx,lz){
   const F=LOCO_L/2, b=Math.abs(lx), c=train.cars[co.car], ZB=LOCO.ZB;
-  if (lz<ZB+0.3){ if (lz>ZB-0.3) return b<=0.2 && c.bOpen>0.9; return b<=LOCO.CX-0.14 && lz>-(F+train.GAP/2+0.05); }
+  if (lz<ZB+0.3){ if (lz>ZB-0.3) return b<=0.2 && c.bOpen>0.9; return b<=LOCO.CX-0.14 && lz>-(F+train.GAP/2+1.0); }   // (beyond the gap's middle the walk has passed to the coach; a long step may overshoot it)
   if (b<=0.2 && lz<F-2.05) return true;
   if (b<=1.05) return lz>=F-2.05 && lz<=F-1.0 && !(Math.abs(b-0.62)<0.28 && lz>F-1.7 && lz<F-1.08);
   return false; }
