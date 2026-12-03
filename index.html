@@ -5139,21 +5139,26 @@ function addHouseFountain(gb,ch,o,w,d,base,dx,h){
     const side=W.rot!==o.rot, ws=Math.sin(W.rot), wc=Math.cos(W.rot), fz=W.off+0.005, F=wfFrame(o.x+ws*fz,base,o.z+wc*fz,W.rot);
     // the side walls take the fountain at their middle, the front at the end of its run nearest the door
     const lx=side?(W.t0+W.t1)/2-(x0+x1)/2 : W.s>0?W.t0-x0:W.t1-x1;
-    const [mx,,mz]=F.P(lx+(x0+x1)/2,0,z1/2), lv=side?heightAt(mx,mz):base;
-    if (lv<base-1 || lv>base+1) continue;
-    let ok=true; const nu=Math.ceil((x1-x0)/0.5);
-    // the ground it stands on, and before it, level; and room to stand at it, clear of any building, 1.5 m beyond it
+    // the ground under the fountain may slope by up to 0.45 m: the fountain stands at its highest, on a footing of the
+    // walls' stone down into the lowest; the house's plinth comes down to the lowest ground round it, so any ground
+    // from 3 m below the floor to 1.5 m above it has wall behind it
+    let ok=true, gmin=Infinity, gmax=-Infinity; const nu=Math.ceil((x1-x0)/0.5), outer=[];
     for (let i=0;i<=nu && ok;i++) for (const v of [0.15,z1/2,z1,z1+0.6,z1+1.5]){
       const [x,,z]=F.P(lx+x0+(x1-x0)*i/nu,0,v), g=heightAt(x,z), inside=v<=z1;
       // within the block, whose buildings alone are known here
       if (Math.floor(x/C)!==ch.cx || Math.floor(z/C)!==ch.cz){ ok=false; break; }
+      // room to stand at it, clear of any building, 1.5 m beyond it
       if (v>z1+1){ if (ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z))){ ok=false; break; } continue; }
-      if (Math.abs(g-lv)>0.12 || g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
+      if (inside){ gmin=Math.min(gmin,g); gmax=Math.max(gmax,g); } else outer.push(g);
+      if (g<0.5 || streetTread(x,z)!==null || (inside && roadDist(x,z)<-0.3)
         || ch.obbs.some(b=>b.top===Infinity && !b.stair && obbIn(b,x,z)) || ch.circles.some(e=>Math.hypot(x-e.x,z-e.z)<e.r)
         || (inside && ch.place.some(b=>obbIn(b,x,z)))
         || (inside && alleyInfo(Math.floor(x/C),Math.floor(z/C)).some(A=>(A.dir==='h'?Math.abs(z-A.f(x)):Math.abs(x-A.f(z)))<A.hw+0.1))){ ok=false; break; } }
-    if (!ok) continue;
+    const lv=gmax;
+    // the ground where one stands at it lies within half a metre of its foot
+    if (!ok || gmax-gmin>0.45 || lv<base-3 || lv>base+1.5 || outer.some(g=>Math.abs(g-lv)>0.5)) continue;
     const [fx,,fzz]=F.P(lx,0,0), G=wfFrame(fx,lv,fzz,W.rot);
+    if (lv-gmin>0.02) wfAdd(gb,G,T.box,(x0+x1)/2,gmin-lv-0.3,z1/2,x1-x0+0.1,lv-gmin+0.3,z1+0.05,C_.stone,SS);
     addWallFountain(gb,ch,G,kind); wfObb(ch,G,kind);
     const [px,,pz]=G.P((x0+x1)/2,0,z1/2);
     ch.place.push({x:px,z:pz,hw:(x1-x0)/2+0.3,hd:z1/2+0.5,rot:W.rot});
@@ -6120,9 +6125,11 @@ function genChunk(cx,cz,lod=0){
     for (let s=0;s<nst;s++){
       const a=R()*6.28, r=P.r*(0.55+R()*0.25), x=px+Math.cos(a)*r, z=pz+Math.sin(a)*r, rot=Math.atan2(-Math.cos(a),-Math.sin(a));
       const H=mat(x,0,z,1,1,1,rot), cv=[C_.canvasA,C_.canvasB,C_.canvasC][Math.floor(R()*3)];
-      // the stalls of a square each sell a different kind of goods, the first chosen at random
-      if (!s) k0s=Math.floor(R()*STALL_KINDS.length);
-      addStall(gb,H,STALL_KINDS[(k0s+s)%STALL_KINDS.length],cv,rng(Math.floor(R()*4294967295)));
+      // the stalls of a square each sell a different kind of goods, the first chosen at random; these choices and each
+      // stall's own sequence come from hashes of the square's and the stall's places, so that the square's sequence (R),
+      // from which the rest of it is laid out, is drawn as it was before the stalls had goods
+      if (!s) k0s=Math.floor(hash(Math.round(px*4),Math.round(pz*4),6113)*STALL_KINDS.length);
+      addStall(gb,H,STALL_KINDS[(k0s+s)%STALL_KINDS.length],cv,rng(Math.floor(hash(Math.round(x*8),Math.round(z*8),6117)*4294967296)));
       ch.obbs.push({x,z,hw:1.15,hd:0.6,rot,top:gb.oy+0.9});   // the counter can be climbed onto
       addFigure(gb,x+Math.sin(rot)*1.3,0,z+Math.cos(rot)*1.3,R,rot+Math.PI);
     }
