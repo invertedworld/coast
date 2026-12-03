@@ -3643,6 +3643,12 @@ function galleryChanged(){
     const m=buildGallery(D); m.position.set(D.x,0,D.z); m.updateMatrix(); m.matrixAutoUpdate=false; world.add(m); D.room=m; setRoomLights(D);
     world.remove(old); old.geometry.dispose(); old.material.dispose(); for (const c of old.children){ c.geometry.dispose(); if (!c.userData.shared) c.material.dispose(); }
     for (const t of texs||[]) if (![...galTex.values()].includes(t)) t.dispose(); }
+  // so is each house's room standing now with pictures on its walls, which show the pictures on show in the gallery
+  for (const D of [...rooms]) if (D.hung && D.room && D.kind!=='gallery' && D.kind!=='church'){ const old=D.room;
+    const m=buildHouseRoom(D); m.position.set(D.x,0,D.z); m.updateMatrix(); m.matrixAutoUpdate=false;
+    if (D.glassGB && D.glassGB.p.length){ const g=new THREE.Mesh(D.glassGB.geometry(D.x,D.z),glassMat); g.renderOrder=5; m.add(g); } D.glassGB=null;
+    world.add(m); D.room=m; setRoomLights(D);
+    world.remove(old); old.geometry.dispose(); old.material.dispose(); for (const c of old.children){ c.geometry.dispose(); if (c.userData.art) c.material.dispose(); } }
   // the textures of pictures no longer hung are let go, and those of the pictures hung now are made and sent to the
   // graphics card at once, so that a gallery is ready with its pictures whenever it is built
   const live=new Set(pics.map(p=>p.image)); for (const [img,t] of galTex) if (!live.has(img)){ t.dispose(); galTex.delete(img); }
@@ -8158,9 +8164,9 @@ vec3 roomLight(vec3 n, vec3 wp){ vec3 L=uAmbL;
     if (P.w<1.5){ vec4 M=uLn[i]; float fw=max(0.,dot(M.xyz,-l)); L+=uDayL*S.z*M.w*fw*(0.2+0.8*nl)*2.4/(r2+M.w); }
     else { float R2=uLn[i].w*uLn[i].w, q=R2/(r2+R2); L+=uLampL*S.z*q*q*(0.25+0.75*nl); } }
   return L; }`;
-function makeRoomMaterial(church,local=false){
-  const m=new THREE.MeshBasicMaterial({vertexColors:true}); patchBuildings(m,false,local);
-  const U={uLN:{value:0},uLp:{value:Array.from({length:ROOM_L},()=>new THREE.Vector4())},uLn:{value:Array.from({length:ROOM_L},()=>new THREE.Vector4())},uLs:{value:Array.from({length:ROOM_L},()=>new THREE.Vector3())}};
+function makeRoomMaterial(church,local=false,U0=null,map=null){
+  const m=new THREE.MeshBasicMaterial({vertexColors:true}); patchBuildings(m,false,local); if (map) m.map=map;
+  const U=U0||{uLN:{value:0},uLp:{value:Array.from({length:ROOM_L},()=>new THREE.Vector4())},uLn:{value:Array.from({length:ROOM_L},()=>new THREE.Vector4())},uLs:{value:Array.from({length:ROOM_L},()=>new THREE.Vector3())}};
   const prev=m.onBeforeCompile;
   m.onBeforeCompile=sh=>{ prev(sh); sh.uniforms.uRoom=roomU; Object.assign(sh.uniforms,U,roomLightU); if (church) Object.assign(sh.uniforms,churchU);
     sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 objectNormal=vec3(normal);\n#include <begin_vertex>');
@@ -8178,7 +8184,7 @@ function makeRoomMaterial(church,local=false){
           if (abs(hh.z)<uChB.z+0.2) for (int i=0;i<8;i++){ if (i>=uChN) break; float u=hh.z-uChW[i], v=hh.y-uChB.w, rr=clamp(0.012+0.008*t,0.012,0.05);
             if (abs(u)<0.3+rr && v>-rr && v<1.9+rr) outgoingLight+=sgCast(vec2(u*sign(sd.x),v),uChSeed,t)*uSunK*max(0.,dot(n,uSunL))*1.2; } }`:'')+` }
 #include <opaque_fragment>`); };
-  m.customProgramCacheKey=()=>church?'church-lit':local?'rooms-lit-local':'rooms-lit'; m.userData.U=U; return m;
+  m.customProgramCacheKey=()=>(church?'church-lit':local?'rooms-lit-local':'rooms-lit')+(map?'-map':''); m.userData.U=U; return m;
 }
 // a room material with no lights of its own, which gives the even light of a room not yet lit (the ferry's cabins
 // have their own, lit by FERRY_LIGHTS)
@@ -14591,7 +14597,7 @@ function playerRadius(dt){
 /* ---------- rooms ---------- */
 // built for the nearest enterable houses, a few at a time, and taken down again as the player moves away
 const rooms=new Set(); let roomScan=0;
-function disposeRoom(D){ if (!D.room) return; world.remove(D.room); D.room.geometry.dispose(); if (D.room.material!==matR) D.room.material.dispose(); for (const c of D.room.children){ c.geometry.dispose(); if (D.texs && !c.userData.shared) c.material.dispose(); }
+function disposeRoom(D){ if (!D.room) return; world.remove(D.room); D.room.geometry.dispose(); if (D.room.material!==matR) D.room.material.dispose(); for (const c of D.room.children){ c.geometry.dispose(); if ((D.texs || c.userData.art) && !c.userData.shared) c.material.dispose(); }
   if (D.texs){ for (const t of D.texs) if (![...galTex.values()].includes(t)) t.dispose(); D.texs=null; D.pics=null; } D.room=null; D.flames=null; rooms.delete(D); }
 function roomsUpdate(dt){
   if (doorsDirty) doorsRebuild();
@@ -14607,7 +14613,7 @@ function roomsUpdate(dt){
   cand.sort((a,b)=>a[0]-b[0]); const want=new Set(cand.filter(c=>c[0]<26).slice(0,ROOM_MAX).map(c=>c[1]));
   const short=[...want].some(D=>!D.room);
   for (const D of rooms) if (!live.has(D) || (!want.has(D) && (short || D.kind==='gallery' || Math.hypot(D.x-player.x,D.z-player.z)>30))) disposeRoom(D);
-  for (const D of want) if (!D.room && rooms.size<ROOM_MAX-1){ D.room=D.kind==='church'?buildChurch(D):D.kind==='gallery'?buildGallery(D):new THREE.Mesh(buildRoomGeo(D),makeRoomMaterial(false)); setRoomLights(D); D.room.position.set(D.x,0,D.z); D.room.updateMatrix(); D.room.matrixAutoUpdate=false;
+  for (const D of want) if (!D.room && rooms.size<ROOM_MAX-1){ D.room=D.kind==='church'?buildChurch(D):D.kind==='gallery'?buildGallery(D):buildHouseRoom(D); setRoomLights(D); D.room.position.set(D.x,0,D.z); D.room.updateMatrix(); D.room.matrixAutoUpdate=false;
     if (D.glassGB && D.glassGB.p.length){ const g=new THREE.Mesh(D.glassGB.geometry(D.x,D.z),glassMat); g.renderOrder=5; D.room.add(g); } D.glassGB=null;
     world.add(D.room); rooms.add(D); break; }
   // each box is [u,v,half width,half depth,top,wall,circle]: the ground is cut away a further 'wall' beyond it, 2 cm
@@ -14661,7 +14667,7 @@ function roomFloor(R,hall=false){ const r=R();
   return r<0.5?{surf:SCT,col:pick(R,RMC.cotto)}:r<0.82?{surf:SCM,col:pick(R,RMC.cement)}:{surf:SCQ,col:pick(R,RMC.chequer)}; }
 function furnishRoom(X,kind){
   const {gb,H,R,F,Hc,iw,zb,zf,ao}=X, C=RMC, dark=X.dark, wood=X.wood;
-  const adder=M=>(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc=null)=>gb.add(t,mm(M,mat(x,y,z,sx,sy,sz,ry,rx,rz)),c,ao,s,loc);
+  const adder=M=>Object.assign((t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc=null)=>gb.add(t,mm(M,mat(x,y,z,sx,sy,sz,ry,rx,rz)),c,ao,s,loc),{M});
   const room=adder(H), at=(x,z,ry=0,y=F)=>adder(mm(H,mat(x,y,z,1,1,1,ry))), sh=(c,a=0.06)=>shade(c,R,a);
   const fabric=pick(R,C.fabric), fabric2=pick(R,C.fabric), tall=[...(X.blocks||[])], used=[]; X.kind=kind;   // used: things hung on the walls, [wall, u0, u1, y0, y1]
   // ---------- placing against the walls ----------
@@ -14822,7 +14828,14 @@ function furnishRoom(X,kind){
     a(T.box,0,0.85,0.0,w+0.04,0.03,0.5,cd,SW,0,0,0,{});
     const n=w>1.2?3:2; for (let k=0;k<n;k++){ const x=-w/2+(k+0.5)*w/n; a(T.box,x,0.18,0.241,w/n-0.08,0.5,0.01,cd,SW); a(T.sphLo,x,0.6,0.25,0.03,0.03,0.03,C.brass); }
     if (R()<0.6){ const x=-w/2+0.3; a(T.box,x,0.88,0,0.42,0.28,0.2,hex('#5a3a22'),SW); a(T.box,x-0.06,0.92,0.101,0.24,0.2,0.005,hex('#c9b48a'),SCV); a(T.cylS,x+0.13,0.98,0.1,0.06,0.02,0.06,C.cream,0,0,Math.PI/2); }
-    for (let k=0;k<2+Math.floor(R()*2);k++){ const x=w/2-0.15-k*0.17; a(T.box,x,0.88,-0.05,0.13,0.17,0.015,sh(hex('#c9a04a'),0.1),0,0,-0.15); a(T.box,x,0.9,-0.042,0.1,0.13,0.004,pick(R,[hex('#a89a86'),hex('#8a8070'),hex('#c0b4a0')]),0,0,-0.15); }
+    // framed photographs standing on it, leaning back a little; where the gallery has pictures on show, each shows one
+    // of them in turn (X.artI) not yet shown in the house, its frame fitted to its shape, and otherwise a plain grey
+    // print
+    for (let k=0;k<2+Math.floor(R()*2);k++){ const x=w/2-0.15-k*0.17, fc=sh(hex('#c9a04a'),0.1), pc=pick(R,[hex('#a89a86'),hex('#8a8070'),hex('#c0b4a0')]), art=X.takeArt?X.takeArt(X.artI++):null; X.hung=true;
+      if (art){ const img=art.image, ar=(img.width||4)/(img.height||3), pw=ar>=1?0.13:0.13*ar, ph=ar>=1?0.13/ar:0.13;
+        a(T.box,x,0.88,-0.05,pw+0.03,ph+0.04,0.015,fc,0,0,-0.15);
+        X.art(mm(a.M,mat(x,0.88,-0.042,1,1,1,0,-0.15)),pw,ph,art,mat(0,0.02+ph/2,0.0025,1,1,1)); }
+      else { a(T.box,x,0.88,-0.05,0.13,0.17,0.015,fc,0,0,-0.15); a(T.box,x,0.9,-0.042,0.1,0.13,0.004,pc,0,0,-0.15); } }
   }
   function standardLamp(x,z){ const a=at(x,z); a(T.cylS,0,0,0,0.3,0.03,0.3,C.brass); a(T.cylS,0,0.03,0,0.025,1.45,0.025,C.brass);
     a(T.cone,0,1.42,0,0.42,0.26,0.42,pick(R,[C.cream,hex('#c9a46a'),hex('#9c3f34')]),SCV); X.lamp(x,F+1.4,z,1.6,0.8); }
@@ -14831,12 +14844,23 @@ function furnishRoom(X,kind){
     a(T.bowl,0,0,0,0.17,0.14,0.17,sh(C.terra)); for (let k=0;k<5;k++) a(T.sphLo,(R()-0.5)*0.1,0.16+R()*0.06,(R()-0.5)*0.1,0.11,0.09,0.11,sh(C.leaf,0.1),SLF);
     if (R()<0.6) for (let k=0;k<4;k++) a(T.sphLo,(R()-0.5)*0.12,0.24+R()*0.06,(R()-0.5)*0.12,0.05,0.05,0.05,pick(R,[hex('#d8283a'),hex('#e8508a'),hex('#f4efe6')])); }
   // a picture: a frame and its painting, a view of the sea and the hills, or a portrait, or a still life
-  function picture(p,w,h){ const a=hang(p), fc=R()<0.4?sh(C.brass,0.1):dark, k=R();
-    a(T.boxC,0,0,0.015,w,h,0.03,fc); const iw2=w-0.08, ih=h-0.08;
-    if (k<0.5){ const hz=(R()-0.5)*0.2; a(T.boxC,0,ih*(0.25+hz/2),0.031,iw2,ih*(0.5-hz),0.004,sh(hex('#9cc0d8'),0.1)); a(T.boxC,0,-ih*0.12,0.031,iw2,ih*0.25,0.004,sh(hex('#3f6a9a'),0.1));
-      a(T.boxC,0,-ih*0.37,0.031,iw2,ih*0.25,0.004,sh(hex('#8a9a5a'),0.1)); a(T.boxC,iw2*(R()-0.5)*0.5,-ih*0.2,0.033,iw2*0.12,ih*0.12,0.004,C.white); }
-    else if (k<0.78){ a(T.boxC,0,0,0.031,iw2,ih,0.004,sh(hex('#4a3a2a'),0.15)); a(T.sphLo,0,ih*0.12,0.034,iw2*0.38,ih*0.38,0.01,hex('#d8b898')); a(T.sphLo,0,-ih*0.38,0.034,iw2*0.7,ih*0.4,0.01,pick(R,[hex('#2a2a3a'),hex('#5a2a2a')])); }
-    else { a(T.boxC,0,0,0.031,iw2,ih,0.004,sh(hex('#6a5a3a'),0.15)); a(T.sphLo,0,-ih*0.18,0.034,iw2*0.5,ih*0.22,0.01,C.terra); for (let j=0;j<3;j++) a(T.sphLo,(j-1)*iw2*0.15,-ih*0.02,0.036,iw2*0.16,iw2*0.16,0.01,pick(R,[hex('#e8862a'),hex('#b8342c'),hex('#ecd04a')])); } }
+  // where the gallery has pictures on show (X.arts), one of them not yet hung in the house (X.takeArt), from the one k chooses, in a moulded frame fitted to its shape
+  // within w by h (a photograph in a pale mount), the picture itself a mesh of its own (X.art); the painting that
+  // would have hung is still drawn for nothing (b), so that the rest of the room is furnished as it would be
+  function picture(p,w,h){ const a=hang(p), fc=R()<0.4?sh(C.brass,0.1):dark, k=R(), art=X.takeArt?X.takeArt(k*X.arts.length):null;
+    const b=art?()=>{}:a; X.hung=true;
+    if (art){ const img=art.image, ar=(img.width||4)/(img.height||3), fw=0.035, m=art.painting?0:Math.min(w,h)*0.08;
+      let pw=w-2*(fw+m), ph=pw/ar; if (ph>h-2*(fw+m)){ ph=h-2*(fw+m); pw=ph*ar; }
+      const ow=pw+2*(fw+m), oh=ph+2*(fw+m);
+      a(T.boxC,0,0,0.012,ow,oh,0.024,m?C.paper:fc);
+      for (const [sx,sy,x,y] of [[ow,fw,0,oh/2-fw/2],[ow,fw,0,-oh/2+fw/2],[fw,oh-2*fw,ow/2-fw/2,0],[fw,oh-2*fw,-ow/2+fw/2,0]]) a(T.boxC,x,y,0.022,sx,sy,0.044,fc);
+      X.art(mm(H,mat(p.x,p.y,p.z,1,1,1,p.ry)),pw,ph,art); }
+    else a(T.boxC,0,0,0.015,w,h,0.03,fc);
+    const iw2=w-0.08, ih=h-0.08;
+    if (k<0.5){ const hz=(R()-0.5)*0.2; b(T.boxC,0,ih*(0.25+hz/2),0.031,iw2,ih*(0.5-hz),0.004,sh(hex('#9cc0d8'),0.1)); b(T.boxC,0,-ih*0.12,0.031,iw2,ih*0.25,0.004,sh(hex('#3f6a9a'),0.1));
+      b(T.boxC,0,-ih*0.37,0.031,iw2,ih*0.25,0.004,sh(hex('#8a9a5a'),0.1)); b(T.boxC,iw2*(R()-0.5)*0.5,-ih*0.2,0.033,iw2*0.12,ih*0.12,0.004,C.white); }
+    else if (k<0.78){ b(T.boxC,0,0,0.031,iw2,ih,0.004,sh(hex('#4a3a2a'),0.15)); b(T.sphLo,0,ih*0.12,0.034,iw2*0.38,ih*0.38,0.01,hex('#d8b898')); b(T.sphLo,0,-ih*0.38,0.034,iw2*0.7,ih*0.4,0.01,pick(R,[hex('#2a2a3a'),hex('#5a2a2a')])); }
+    else { b(T.boxC,0,0,0.031,iw2,ih,0.004,sh(hex('#6a5a3a'),0.15)); b(T.sphLo,0,-ih*0.18,0.034,iw2*0.5,ih*0.22,0.01,C.terra); for (let j=0;j<3;j++) b(T.sphLo,(j-1)*iw2*0.15,-ih*0.02,0.036,iw2*0.16,iw2*0.16,0.01,pick(R,[hex('#e8862a'),hex('#b8342c'),hex('#ecd04a')])); } }
   function mirror(p,w,h){ const a=hang(p); a(T.boxC,0,0,0.015,w,h,0.03,R()<0.5?C.brass:dark); a(T.boxC,0,0,0.031,w-0.08,h-0.08,0.004,C.mirror); }
   function clockOn(p){ const a=hang(p); a(T.cylC,0,0,0.03,0.34,0.05,0.34,dark,0,0,Math.PI/2); a(T.cylC,0,0,0.056,0.28,0.004,0.28,C.cream,0,0,Math.PI/2);
     a(T.boxC,0.03,0.02,0.06,0.09,0.012,0.004,C.ink,0,0,0,0.6); a(T.boxC,0,0.05,0.06,0.012,0.11,0.004,C.ink); }
@@ -15106,6 +15130,18 @@ function furnishRoom(X,kind){
     for (const v2 of winsAll){ if (R()<0.8) curtains(v2); }
   }
 }
+// a house's room: its geometry, and the artworks of the gallery hung in it (D.arts), each a mesh of its own on the face
+// of its frame, lit by the room's lights as the room is (its material shares the room's)
+function buildHouseRoom(D){
+  const room=new THREE.Mesh(buildRoomGeo(D),makeRoomMaterial(false));
+  for (const A of D.arts||[]){ const g=new THREE.PlaneGeometry(A.w,A.h), n=g.attributes.position.count;
+    g.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(n*3).fill(1),3));
+    g.setAttribute('surf',new THREE.Float32BufferAttribute(new Float32Array(n),1)); g.setAttribute('floc',new THREE.Float32BufferAttribute(new Float32Array(n*2),2));
+    const pm=new THREE.Mesh(g,makeRoomMaterial(false,false,room.material.userData.U,galleryTexture(A.pic.image)));
+    mm(A.M,A.off||mat(0,0,0.025,1,1,1)).decompose(pm.position,pm.quaternion,pm.scale); pm.position.x-=D.x; pm.position.z-=D.z;
+    pm.userData.art=true; pm.userData.picture=A.pic.item; room.add(pm); }
+  return room;
+}
 function buildRoomGeo(D){
   if (D.kind==='tower') return buildTowerGeo(D);
   if (D.kind==='lighthouse') return buildLighthouseGeo(D);
@@ -15119,7 +15155,10 @@ function buildRoomGeo(D){
   const hw=D.w/2, hd=D.d/2, nf=D.levels.length, solid=[], hingeX=D.dx-D.s*DR;
   // the room's seats, in world metres: a seat at (x,y,z) of the room's frame whose sitter faces the frame's (dx,dz)
   D.seats=[]; const seat=(x,y,z,dx,dz,h,kind)=>D.seats.push(seatOf(mm(H,mat(x,y,z,1,1,1,Math.atan2(dx,dz))),0,0,0,0,h,kind));
-  let hearth=null; D.lights=[];
+  // the gallery's pictures on show, each shown at most once in the house: takeArt gives the first not yet taken from
+  // place i in the list round, or none once all are taken
+  let hearth=null; D.lights=[]; D.arts=[]; const arts=galleryPictures(), artUsed=new Set(), artI0=Math.floor(Math.abs(D.seed)*7919)%997;
+  const takeArt=i=>{ const n=arts.length; for (let j=0;j<n;j++){ const A=arts[(Math.floor(i)+j)%n]; if (!artUsed.has(A)){ artUsed.add(A); return A; } } return null; };
   for (let fi=0; fi<nf; fi++){
     const {F,Hc}=D.levels[fi], below=fi>0?flight(D,fi-1):null, here=fi<nf-1?flight(D,fi):null;
     const wellBelow=below?[below.x0,below.x1,below.well[0],below.well[1]]:null, wellHere=here?[here.x0,here.x1,here.well[0],here.well[1]]:null;
@@ -15197,8 +15236,9 @@ function buildRoomGeo(D){
       const X={gb,H,ao,R,F,Hc,iw,zb,zf,wallC,dark,wood,blocks,door:fi?null:D.dx,office:kind==='hall'?(R()<0.5?-1:1):0,fits,take,seat,
         wins:wins.map(v=>{ const wl=wallOf(v); return {wall:wl,u:wl==='F'||wl==='B'?v.x:v.z,y:v.y,w:v.w,h:v.h}; }),
         lie:(M,hw2,hl2,h)=>{ const S=seatOf(mm(H,M),0,0,0,0,h,'bed',0.75); S.hw=hw2; S.hl=hl2; D.seats.push(S); },
-        lamp:(x,y,z,area,k=1)=>roomLightAt(D,2,x,y,z,null,area,F-0.05,Hc+0.05,k)};
-      furnishRoom(X,kind); if (!fi && X.hearth) hearth=X.hearth; }
+        lamp:(x,y,z,area,k=1)=>roomLightAt(D,2,x,y,z,null,area,F-0.05,Hc+0.05,k),
+        arts, takeArt:arts.length?takeArt:null, artI:artI0+fi*3, art:(M,w,h,pic,off=null)=>D.arts.push({M,w,h,pic,off})};
+      furnishRoom(X,kind); if (!fi && X.hearth) hearth=X.hearth; if (X.hung) D.hung=true; }
     else if (!fi) furnishBarn();
     function lamp(x,z){ roomLightAt(D,2,x,F+1.7,z,null,2.8,F-0.05,Hc+0.05);
       gb.add(T.cyl8, mm(H,mat(x,F+1.9,z,0.015,Hc-F-1.9,0.015)), hex('#2a2624'), null);
