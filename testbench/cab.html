@@ -90,6 +90,7 @@ const SCV=15, SWK=16, SCR=17, SFR=18, SSK=19, SBR=20, SCH=21, SSA=22, SLF=23, SG
 const SCT=27, SCM=28, SCQ=29, SRG=30, SQL=31, SBK=32;
 // the patterns of the locomotive's cab (CAB_GLSL): the speedometer's dial, a gauge's and chequer plate
 const SDL=33, SDS=34, SCP=35;
+const SRD=36, SNC=37, SPL=38, SCK=39;   // the wheelhouse's radar, paper chart, chart plotter and clock (WH_GLSL)
 // a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
 // portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
 // and the sun's light on it with depth, leaving lamps' light as it is
@@ -349,6 +350,69 @@ void roomPat(float s, vec3 p, vec3 n, vec2 fl, float dist, inout vec3 col, inout
 }
 #undef GFR
 `;
+const WH_GLSL=`
+#define GFW(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+float whLand(vec2 q){ return fb(q*5.0+vec2(4.3,1.7))+0.22*vn(q*21.0+3.1); }
+float whSeg(vec2 p, float t, float l0, float l1, float w, float aa){ vec2 d=vec2(sin(t),cos(t)); float al=dot(p,d), ac=abs(p.x*d.y-p.y*d.x);
+  return (1.0-smoothstep(w,w+aa,ac))*step(l0,al)*(1.0-smoothstep(l1,l1+aa,al)); }
+void whPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(abs(dFdx(fl.x))+abs(dFdy(fl.x)),abs(dFdx(fl.y))+abs(dFdy(fl.y))),1e-6);
+  amp=1.0-smoothstep(20.0,40.0,dist);
+  if (s<36.5){
+    vec2 p=fl-vec2(0.13); p.y=-p.y; float R=0.105, r=length(p)/R, aa=fw/R;
+    vec3 c=vec3(0.03,0.035,0.035);
+    if (r<1.0){ float a=atan(p.x,p.y); vec3 bg=vec3(0.015,0.07,0.04), gr=vec3(0.35,1.0,0.55);
+      float rings=0.0; for (int i=1;i<4;i++) rings=max(rings,1.0-smoothstep(0.007,0.007+aa,abs(r-float(i)*0.25)));
+      float head=(1.0-smoothstep(0.006,0.006+aa,abs(p.x/R)))*step(0.0,p.y);
+      float d=mod(2.2-a,6.28318), trail=exp(-d*1.3), line=1.0-smoothstep(0.0,0.03+aa/max(r,0.05),d);
+      vec2 q=p/R; float land=smoothstep(0.56,0.62,fb(q*2.0+vec2(5.1,2.3))+0.4*(q.x-0.15))*step(0.15,r);
+      vec2 g=floor(q*8.0); float blip=step(0.94,h21(g+7.3))*(1.0-smoothstep(0.1,0.22,length(fract(q*8.0)-0.5)))*step(0.25,r);
+      float ech=max(land*(0.5+0.5*vn(q*28.0)),blip);
+      c=bg+gr*(0.25*rings*GFW(0.002)+0.35*head+0.14*trail+0.55*line)+gr*ech*(0.3+0.7*trail);
+      c=mix(c,gr*0.7,1.0-smoothstep(0.035,0.035+aa,r)); }
+    else if (r<1.14){ float a=atan(p.x,p.y)/6.28318*36.0, tk=abs(fract(a+0.5)-0.5)*6.28318/36.0*r;
+      c=mix(vec3(0.07,0.08,0.08),vec3(0.55,0.7,0.6),(1.0-smoothstep(0.012,0.012+aa,tk))*step(1.04,r)*GFW(0.002)); }
+    col=mix(vec3(0.04,0.09,0.06),c,GFW(0.01)); }
+  else if (s<38.5){ bool scr=s>37.5;
+    vec2 q=scr?fl*1.4+vec2(0.83,0.41):fl; float h=whLand(q), L=0.62, fh=max(fwidth(h),1e-4);
+    float landM=smoothstep(L-fh,L+fh,h), coast=1.0-smoothstep(0.0,1.6*fh,abs(h-L));
+    float lv=(L-h)*14.0, flv=max(fwidth(lv),1e-4), cont=(1.0-smoothstep(0.0,1.2*flv,abs(fract(lv+0.5)-0.5)))*step(h,L-0.02)*step(lv,4.5);
+    float near=1.0-smoothstep(0.3,1.6,lv);
+    vec3 c;
+    if (!scr){ vec3 paper=vec3(0.95,0.94,0.89), ink=vec3(0.18,0.2,0.26);
+      c=mix(paper,vec3(0.72,0.84,0.92),near); c=mix(c,vec3(0.6,0.7,0.82),cont*0.7*GFW(0.002));
+      c=mix(c,vec3(0.93,0.83,0.57),landM); c=mix(c,ink,coast*0.9*GFW(0.002));
+      vec2 gq=abs(fract(fl/0.1+0.5)-0.5)*0.1; float grid=1.0-smoothstep(0.0006,0.0006+fw,min(gq.x,gq.y));
+      c=mix(c,vec3(0.55,0.4,0.5),grid*0.5*GFW(0.002));
+      vec2 rp=fl-vec2(0.12,0.3); float rr=length(rp);
+      float ring=max(1.0-smoothstep(0.0008,0.0008+fw,abs(rr-0.055)),1.0-smoothstep(0.0008,0.0008+fw,abs(rr-0.045)));
+      float a=atan(rp.x,-rp.y), star=step(rr,0.05)*step(rr*(0.25+0.75*abs(cos(2.0*a))),0.012+0.0*rr);
+      float spokes=0.0; for (int i=0;i<4;i++) spokes=max(spokes,whSeg(rp*vec2(1,-1),float(i)*1.5708,0.0,0.05,0.0006,fw));
+      c=mix(c,vec3(0.5,0.25,0.4),max(ring,spokes)*0.8*GFW(0.002));
+      vec2 a0=vec2(0.06,0.66), a1=vec2(0.44,0.12), ab=a1-a0; float t=clamp(dot(fl-a0,ab)/dot(ab,ab),0.0,1.0);
+      float pen=1.0-smoothstep(0.0007,0.0007+fw,length(fl-a0-ab*t));
+      c=mix(c,vec3(0.35,0.35,0.38),pen*0.85*GFW(0.002));
+      col=mix(vec3(0.9,0.89,0.82),c,GFW(0.01)); }
+    else { vec2 sz=vec2(0.24,0.19), m=min(fl,sz-fl); float frame=step(min(m.x,m.y),0.008);
+      c=mix(vec3(0.04,0.16,0.36),vec3(0.2,0.45,0.7),near); c=mix(c,vec3(0.3,0.55,0.8),cont*0.8*GFW(0.002));
+      c=mix(c,vec3(0.78,0.66,0.38),landM); c=mix(c,vec3(0.15,0.12,0.08),coast*GFW(0.002));
+      vec2 p=fl-sz*0.5; float trk=(1.0-smoothstep(0.0012,0.0012+fw,abs(p.x+0.25*p.y*p.y*8.0)))*step(0.0,p.y);
+      c=mix(c,vec3(0.95,0.2,0.15),trk);
+      float tri=step(abs(p.x)*2.2,0.012+p.y)*step(p.y,0.0)*step(-0.014,p.y); c=mix(c,vec3(1.0,0.95,0.3),tri);
+      c=mix(c,vec3(0.02),frame); col=mix(vec3(0.12,0.25,0.4),c,GFW(0.01)); } }
+  else {
+    vec2 p=fl-vec2(0.07); p.y=-p.y; float R=0.062, r=length(p)/R, aa=fw/R;
+    vec3 face=vec3(0.95,0.94,0.9), ink=vec3(0.06), c=face;
+    float a=atan(p.x,p.y)/6.28318*12.0, tk=abs(fract(a+0.5)-0.5)*6.28318/12.0*r;
+    float five=mod(floor(a+0.5),3.0)<0.5?1.0:0.0;
+    c=mix(c,ink,(1.0-smoothstep(0.02+0.015*five,0.02+0.015*five+aa,tk))*smoothstep(0.78-0.08*five,0.8-0.08*five,r)*(1.0-smoothstep(0.92,0.92+aa,r))*GFW(0.002));
+    vec2 pn=p/R; c=mix(c,ink,max(whSeg(pn,-1.0472,-0.1,0.5,0.035,aa),whSeg(pn,1.0472+0.0873,-0.12,0.78,0.022,aa))*GFW(0.002));
+    c=mix(c,ink,1.0-smoothstep(0.06,0.06+aa,r));
+    c=mix(c,vec3(0.78,0.62,0.28)*(0.8+0.3*pn.y),smoothstep(0.96,0.96+aa,r));
+    col=mix(face*0.92,c,GFW(0.01)); }
+}
+#undef GFW
+`;
 // a bogie: two wheelsets on the rails (the car's origin is at the top of the rail), side frames outside the wheels
 // at axle height with axle boxes and springs, and a bolster across the middle; a locomotive's has three axles
 function addBogie(gb,zb,loco=false){
@@ -374,6 +438,12 @@ function carSteps(gb,sx,W,z,dark,inset){
 
 
 /* ---------- the locomotive with its cab (to be pasted into index.html) ---------- */
+function wallRects(u0,u1,v0,v1,holes){
+  const us=[u0,u1]; for (const h of holes) us.push(h[0],h[1]); us.sort((a,b)=>a-b); const R=[];
+  for (let i=0;i<us.length-1;i++){ const a=Math.max(u0,us[i]), b=Math.min(u1,us[i+1]); if (b-a<1e-4) continue; const m=(a+b)/2;
+    const hs=holes.filter(h=>h[0]<m&&h[1]>m).sort((p,q)=>p[2]-q[2]); let c=v0;
+    for (const h of hs){ if (h[2]-c>1e-4) R.push([a,b,c,h[2]]); c=h[3]; } if (v1-c>1e-4) R.push([a,b,c,v1]); }
+  return R; }
 /* The patterns of the locomotive's cab, from the face coordinates of a box (fl, metres; the box built with loc) and
    the normal (n); each fades to its mean tone where its detail grows finer than a pixel or two (GFC).
      SDL  33  the speedometer's dial, 0.2 m across (a box of T.box, its face square to the dial): a white face within a
@@ -466,12 +536,6 @@ function buildLoco(cut=false){
     const holes=[[DZ0,DZ1,FL,3.2],[SW0,SW1,2.0,2.7]];
     wall('z',...o,ZB,F,FL-0.02,y0+H,holes,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
     wall('z',...i,ZB,ZF,FL-0.02,y0+H,holes,lining,[2.0]);
-    // the door, shut, of two skins round its window, its outer face a darker green, with a handle inside
-    const dho=[[DZ0+0.18,DZ1-0.18,2.22,2.78]];
-    wall('z',sx>0?XM-0.005:-(W/2-0.01),sx>0?W/2-0.01:-(XM-0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,()=>green.clone().multiplyScalar(0.8));
-    wall('z',sx>0?XI+0.005:-(XM-0.005),sx>0?XM-0.005:-(XI+0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,lining,[2.0]);
-    A(T.boxC,sx*(XI-0.02),1.95,DZ1-0.12,0.04,0.04,0.14,chromeC);
-    gl.add(T.boxC,mat(sx*(XM-0.01),2.5,(DZ0+DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
     gl.add(T.boxC,mat(sx*XM,2.35,(SW0+SW1)/2,0.008,0.7,SW1-SW0),hex('#a9bcc6'),null);
     // the side window's sliding frame: a bar down the middle, and the frame of the half that slides
     A(T.boxC,sx*(XI+0.005),2.35,(SW0+SW1)/2,0.02,0.7,0.035,black);
@@ -618,7 +682,18 @@ function buildLoco(cut=false){
   A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
   A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
   A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
-  return {geo:gb.geometry(),glass:gl.geometry(),L,speedo,eye:[-0.62,FL+1.23,F-1.47]};
+  // the doors, built apart to swing open: a leaf of two skins round its window, its outer face a darker green, with a
+  // handle inside, in the frame of its hinge at the forward edge of the doorway on the +x side (mirrored for the
+  // other), the leaf running back along -z and its outer face at x 0
+  const dg=new GB(), dgl=new GB(), dk=green.clone().multiplyScalar(0.8), hole=[[DZ0+0.18-DZ1,-0.18,2.22,2.78]];
+  for (const [x0,x1,inner] of [[XM-0.005-W/2,-0.01,false],[XI+0.005-W/2,XM-0.005-W/2,true]])
+    for (const [a,b,c,d] of wallRects(DZ0+0.01-DZ1,-0.01,FL,3.19,hole)) for (const [c0,c1] of inner?[[c,Math.min(d,2.0)],[Math.max(c,2.0),d]]:[[c,d]])
+      if (c1-c0>1e-4) dg.add(T.box,mat((x0+x1)/2,c0,(a+b)/2,x1-x0,c1-c0,b-a),inner?lining((c0+c1)/2):dk,null);
+  dg.add(T.boxC,mat(XI-0.02-W/2,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
+  dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
+  dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
+  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
+    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
 const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
@@ -646,7 +721,7 @@ const matB=new THREE.MeshLambertMaterial({vertexColors:true});
 matB.onBeforeCompile=sh=>{ sh.uniforms.uNight=uNight;
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float surf; attribute vec2 floc; varying vec2 vFloc; varying float vSurf; varying vec3 vWP; varying vec3 vWN;')
     .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);');
-  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight; varying float vSurf; varying vec2 vFloc;\n#define PAT_BL(a,b,w) 1.\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL)
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight; varying float vSurf; varying vec2 vFloc;\n#define PAT_BL(a,b,w) 1.\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL+WH_GLSL)
     .replace('void main() {','void main() {\n  vec3 _wp=vWP, _cp=cameraPosition, _pp=vWP; vec3 vPN=vWN, vPP=vWP;')
     .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
@@ -719,6 +794,7 @@ matB.onBeforeCompile=sh=>{ sh.uniforms.uNight=uNight;
         // a room's floor tiles, rugs, quilts and books, from the face coordinates of their boxes
         else if (vSurf>26.5 && vSurf<32.5) roomPat(vSurf,vPP,n,vFloc,dist,diffuseColor.rgb,k,amp);
         else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        else if (vSurf>35.5 && vSurf<39.5) whPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
         else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
         diffuseColor.rgb*=mix(1.,k,amp); }`)
     .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
@@ -740,6 +816,9 @@ function build(){
   LOCO=buildLoco(state.view==='cut');
   built=new THREE.Mesh(LOCO.geo,matB); built.castShadow=true; built.receiveShadow=true; scene.add(built);
   glass=new THREE.Mesh(LOCO.glass,matGlass); glass.renderOrder=1; scene.add(glass);
+  // the cab's doors, shut, each on its hinge, the one at -x mirrored
+  for (const sx of [-1,1]){ const h=new THREE.Group(); h.position.set(sx*LOCO.hinge[0],0,LOCO.hinge[1]); h.scale.x=sx;
+    const d=new THREE.Mesh(LOCO.door,matB); d.castShadow=true; h.add(d); const g=new THREE.Mesh(LOCO.doorGlass,matGlass); g.renderOrder=1; h.add(g); built.add(h); }
   needle=new THREE.Mesh(SPEEDO_GEO,new THREE.MeshLambertMaterial({color:hex('#c8281e')})); needle.matrixAutoUpdate=false; built.add(needle);
   setSpeed(); aim();
   document.getElementById('stats').textContent=`Triangles ${Math.round(LOCO.geo.attributes.position.count/3)}`;

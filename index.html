@@ -582,6 +582,7 @@ const SCV=15, SWK=16, SCR=17, SFR=18, SSK=19, SBR=20, SCH=21, SSA=22, SLF=23, SG
 const SCT=27, SCM=28, SCQ=29, SRG=30, SQL=31, SBK=32;
 // the patterns of the locomotive's cab (CAB_GLSL): the speedometer's dial, a gauge's and chequer plate
 const SDL=33, SDS=34, SCP=35;
+const SRD=36, SNC=37, SPL=38, SCK=39;   // the wheelhouse's radar, paper chart, chart plotter and clock (WH_GLSL)
 // a surface inside a railway tunnel's bore: its pattern (brick, stone, wood or none) and its depth from the nearer
 // portal, up to 31 m, in one value from 100, which the building shader reads back (patchBuildings) to dim the sky's
 // and the sun's light on it with depth, leaving lamps' light as it is
@@ -7753,6 +7754,79 @@ void cabPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k,
 }
 #undef GFC
 `;
+/* The patterns of the ferry's wheelhouse, from the face coordinates of a box (fl, metres, u to the right and v down
+   the face as it is seen) and the normal; each fades to its mean tone where its detail grows finer than a pixel or two.
+     SRD  36  the radar's screen, 0.26 m square: within a bearing ring ticked every 10 degrees, a round display 0.21 m
+              across of three range rings, the heading line, the sweep with its fading trail, the echoes of a coast
+              to one side and of a few boats, and the ship at the middle
+     SNC  37  a paper chart: the sea white, tinted blue near the shore, with depth contours, the land buff within the
+              coastline, a grid of meridians and parallels every 0.1 m, a compass rose and a course pencilled across
+     SPL  38  the chart plotter's screen, 0.24 by 0.19 m: the same chart in a screen's colours, the ship at the middle
+              and its track behind it in red
+     SCK  39  a clock's face, 0.14 m square: hour marks, the hands at ten past ten and a boss, within a brass rim */
+const WH_GLSL=`
+#define GFW(sz) (1.0-smoothstep((sz)*0.3,(sz)*0.9,fw))
+float whLand(vec2 q){ return fb(q*5.0+vec2(4.3,1.7))+0.22*vn(q*21.0+3.1); }
+float whSeg(vec2 p, float t, float l0, float l1, float w, float aa){ vec2 d=vec2(sin(t),cos(t)); float al=dot(p,d), ac=abs(p.x*d.y-p.y*d.x);
+  return (1.0-smoothstep(w,w+aa,ac))*step(l0,al)*(1.0-smoothstep(l1,l1+aa,al)); }
+void whPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
+  float fw=max(max(abs(dFdx(fl.x))+abs(dFdy(fl.x)),abs(dFdx(fl.y))+abs(dFdy(fl.y))),1e-6);
+  amp=1.0-smoothstep(20.0,40.0,dist);
+  if (s<36.5){
+    vec2 p=fl-vec2(0.13); p.y=-p.y; float R=0.105, r=length(p)/R, aa=fw/R;
+    vec3 c=vec3(0.03,0.035,0.035);
+    if (r<1.0){ float a=atan(p.x,p.y); vec3 bg=vec3(0.015,0.07,0.04), gr=vec3(0.35,1.0,0.55);
+      float rings=0.0; for (int i=1;i<4;i++) rings=max(rings,1.0-smoothstep(0.007,0.007+aa,abs(r-float(i)*0.25)));
+      float head=(1.0-smoothstep(0.006,0.006+aa,abs(p.x/R)))*step(0.0,p.y);
+      float d=mod(2.2-a,6.28318), trail=exp(-d*1.3), line=1.0-smoothstep(0.0,0.03+aa/max(r,0.05),d);
+      vec2 q=p/R; float land=smoothstep(0.56,0.62,fb(q*2.0+vec2(5.1,2.3))+0.4*(q.x-0.15))*step(0.15,r);
+      vec2 g=floor(q*8.0); float blip=step(0.94,h21(g+7.3))*(1.0-smoothstep(0.1,0.22,length(fract(q*8.0)-0.5)))*step(0.25,r);
+      float ech=max(land*(0.5+0.5*vn(q*28.0)),blip);
+      c=bg+gr*(0.25*rings*GFW(0.002)+0.35*head+0.14*trail+0.55*line)+gr*ech*(0.3+0.7*trail);
+      c=mix(c,gr*0.7,1.0-smoothstep(0.035,0.035+aa,r)); }
+    else if (r<1.14){ float a=atan(p.x,p.y)/6.28318*36.0, tk=abs(fract(a+0.5)-0.5)*6.28318/36.0*r;
+      c=mix(vec3(0.07,0.08,0.08),vec3(0.55,0.7,0.6),(1.0-smoothstep(0.012,0.012+aa,tk))*step(1.04,r)*GFW(0.002)); }
+    col=mix(vec3(0.04,0.09,0.06),c,GFW(0.01)); }
+  else if (s<38.5){ bool scr=s>37.5;
+    vec2 q=scr?fl*1.4+vec2(0.83,0.41):fl; float h=whLand(q), L=0.62, fh=max(fwidth(h),1e-4);
+    float landM=smoothstep(L-fh,L+fh,h), coast=1.0-smoothstep(0.0,1.6*fh,abs(h-L));
+    float lv=(L-h)*14.0, flv=max(fwidth(lv),1e-4), cont=(1.0-smoothstep(0.0,1.2*flv,abs(fract(lv+0.5)-0.5)))*step(h,L-0.02)*step(lv,4.5);
+    float near=1.0-smoothstep(0.3,1.6,lv);
+    vec3 c;
+    if (!scr){ vec3 paper=vec3(0.95,0.94,0.89), ink=vec3(0.18,0.2,0.26);
+      c=mix(paper,vec3(0.72,0.84,0.92),near); c=mix(c,vec3(0.6,0.7,0.82),cont*0.7*GFW(0.002));
+      c=mix(c,vec3(0.93,0.83,0.57),landM); c=mix(c,ink,coast*0.9*GFW(0.002));
+      vec2 gq=abs(fract(fl/0.1+0.5)-0.5)*0.1; float grid=1.0-smoothstep(0.0006,0.0006+fw,min(gq.x,gq.y));
+      c=mix(c,vec3(0.55,0.4,0.5),grid*0.5*GFW(0.002));
+      vec2 rp=fl-vec2(0.12,0.3); float rr=length(rp);
+      float ring=max(1.0-smoothstep(0.0008,0.0008+fw,abs(rr-0.055)),1.0-smoothstep(0.0008,0.0008+fw,abs(rr-0.045)));
+      float a=atan(rp.x,-rp.y), star=step(rr,0.05)*step(rr*(0.25+0.75*abs(cos(2.0*a))),0.012+0.0*rr);
+      float spokes=0.0; for (int i=0;i<4;i++) spokes=max(spokes,whSeg(rp*vec2(1,-1),float(i)*1.5708,0.0,0.05,0.0006,fw));
+      c=mix(c,vec3(0.5,0.25,0.4),max(ring,spokes)*0.8*GFW(0.002));
+      vec2 a0=vec2(0.06,0.66), a1=vec2(0.44,0.12), ab=a1-a0; float t=clamp(dot(fl-a0,ab)/dot(ab,ab),0.0,1.0);
+      float pen=1.0-smoothstep(0.0007,0.0007+fw,length(fl-a0-ab*t));
+      c=mix(c,vec3(0.35,0.35,0.38),pen*0.85*GFW(0.002));
+      col=mix(vec3(0.9,0.89,0.82),c,GFW(0.01)); }
+    else { vec2 sz=vec2(0.24,0.19), m=min(fl,sz-fl); float frame=step(min(m.x,m.y),0.008);
+      c=mix(vec3(0.04,0.16,0.36),vec3(0.2,0.45,0.7),near); c=mix(c,vec3(0.3,0.55,0.8),cont*0.8*GFW(0.002));
+      c=mix(c,vec3(0.78,0.66,0.38),landM); c=mix(c,vec3(0.15,0.12,0.08),coast*GFW(0.002));
+      vec2 p=fl-sz*0.5; float trk=(1.0-smoothstep(0.0012,0.0012+fw,abs(p.x+0.25*p.y*p.y*8.0)))*step(0.0,p.y);
+      c=mix(c,vec3(0.95,0.2,0.15),trk);
+      float tri=step(abs(p.x)*2.2,0.012+p.y)*step(p.y,0.0)*step(-0.014,p.y); c=mix(c,vec3(1.0,0.95,0.3),tri);
+      c=mix(c,vec3(0.02),frame); col=mix(vec3(0.12,0.25,0.4),c,GFW(0.01)); } }
+  else {
+    vec2 p=fl-vec2(0.07); p.y=-p.y; float R=0.062, r=length(p)/R, aa=fw/R;
+    vec3 face=vec3(0.95,0.94,0.9), ink=vec3(0.06), c=face;
+    float a=atan(p.x,p.y)/6.28318*12.0, tk=abs(fract(a+0.5)-0.5)*6.28318/12.0*r;
+    float five=mod(floor(a+0.5),3.0)<0.5?1.0:0.0;
+    c=mix(c,ink,(1.0-smoothstep(0.02+0.015*five,0.02+0.015*five+aa,tk))*smoothstep(0.78-0.08*five,0.8-0.08*five,r)*(1.0-smoothstep(0.92,0.92+aa,r))*GFW(0.002));
+    vec2 pn=p/R; c=mix(c,ink,max(whSeg(pn,-1.0472,-0.1,0.5,0.035,aa),whSeg(pn,1.0472+0.0873,-0.12,0.78,0.022,aa))*GFW(0.002));
+    c=mix(c,ink,1.0-smoothstep(0.06,0.06+aa,r));
+    c=mix(c,vec3(0.78,0.62,0.28)*(0.8+0.3*pn.y),smoothstep(0.96,0.96+aa,r));
+    col=mix(face*0.92,c,GFW(0.01)); }
+}
+#undef GFW
+`;
 
 // the surface patterns are worked from the position in the world, or for a thing that moves (local), from the
 // position on the thing itself, so that the pattern stays fixed to it however it moves; the light, the fading with
@@ -7776,7 +7850,7 @@ function patchBuildings(mat,clip=false,local=false){
       // dimmed with its depth from the portal, to a tenth by 14 m in
       .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
     sh.uniforms.uOrig=origU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+GOODS_GLSL+ROOM_GLSL+CAB_GLSL+WH_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+';')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
         vec3 n=normalize(vPN);
@@ -7848,6 +7922,7 @@ function patchBuildings(mat,clip=false,local=false){
         // a room's floor tiles, rugs, quilts and books, from the face coordinates of their boxes
         else if (vSurf>26.5 && vSurf<32.5) roomPat(vSurf,vPP,n,vFloc,dist,diffuseColor.rgb,k,amp);
         else if (vSurf>32.5 && vSurf<35.5) cabPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
+        else if (vSurf>35.5 && vSurf<39.5) whPat(vSurf,n,vFloc,dist,diffuseColor.rgb,k,amp);
         diffuseColor.rgb*=mix(1.,k,amp); }`);
   };
   const prev=mat.onBeforeCompile;
@@ -8095,6 +8170,7 @@ function makeRoomMaterial(church,local=false){
         if (uLN>0) outgoingLight*=roomLight(n,_wp); else outgoingLight*=uRoom*f;
         if (vSurf>8.5 && vSurf<9.5) outgoingLight=mix(vec3(0.86,0.92,0.96),vec3(0.05,0.07,0.13),uNight);
         if (vSurf>12.5 && vSurf<13.5) outgoingLight=diffuseColor.rgb*(0.6+1.1*uNight);   // a lamp, glowing
+        if ((vSurf>35.5 && vSurf<36.5) || (vSurf>37.5 && vSurf<38.5)) outgoingLight=diffuseColor.rgb*(0.85+0.3*uNight);   // a screen, lit
         `+(church?`// the ray from here towards the sun, through the plane of the glass on the side the sun is on
         vec2 d=_wp.xz-uCh.xy; vec3 p=vec3(d.x*uCh.z-d.y*uCh.w, _wp.y-uChB.x, d.x*uCh.w+d.y*uCh.z);
         vec3 sd=vec3(uSunL.x*uCh.z-uSunL.z*uCh.w, uSunL.y, uSunL.x*uCh.w+uSunL.z*uCh.z);
@@ -13116,12 +13192,6 @@ function buildLoco(cut=false){
     const holes=[[DZ0,DZ1,FL,3.2],[SW0,SW1,2.0,2.7]];
     wall('z',...o,ZB,F,FL-0.02,y0+H,holes,v=>v>1.95&&v<2.5?cream:green,[1.95,2.5]);
     wall('z',...i,ZB,ZF,FL-0.02,y0+H,holes,lining,[2.0]);
-    // the door, shut, of two skins round its window, its outer face a darker green, with a handle inside
-    const dho=[[DZ0+0.18,DZ1-0.18,2.22,2.78]];
-    wall('z',sx>0?XM-0.005:-(W/2-0.01),sx>0?W/2-0.01:-(XM-0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,()=>green.clone().multiplyScalar(0.8));
-    wall('z',sx>0?XI+0.005:-(XM-0.005),sx>0?XM-0.005:-(XI+0.005),DZ0+0.01,DZ1-0.01,FL,3.19,dho,lining,[2.0]);
-    A(T.boxC,sx*(XI-0.02),1.95,DZ1-0.12,0.04,0.04,0.14,chromeC);
-    gl.add(T.boxC,mat(sx*(XM-0.01),2.5,(DZ0+DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
     gl.add(T.boxC,mat(sx*XM,2.35,(SW0+SW1)/2,0.008,0.7,SW1-SW0),hex('#a9bcc6'),null);
     // the side window's sliding frame: a bar down the middle, and the frame of the half that slides
     A(T.boxC,sx*(XI+0.005),2.35,(SW0+SW1)/2,0.02,0.7,0.035,black);
@@ -13268,7 +13338,18 @@ function buildLoco(cut=false){
   A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
   A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
   A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
-  return {geo:gb.geometry(),glass:gl.geometry(),L,speedo,eye:[-0.62,FL+1.23,F-1.47]};
+  // the doors, built apart to swing open: a leaf of two skins round its window, its outer face a darker green, with a
+  // handle inside, in the frame of its hinge at the forward edge of the doorway on the +x side (mirrored for the
+  // other), the leaf running back along -z and its outer face at x 0
+  const dg=new GB(), dgl=new GB(), dk=green.clone().multiplyScalar(0.8), hole=[[DZ0+0.18-DZ1,-0.18,2.22,2.78]];
+  for (const [x0,x1,inner] of [[XM-0.005-W/2,-0.01,false],[XI+0.005-W/2,XM-0.005-W/2,true]])
+    for (const [a,b,c,d] of wallRects(DZ0+0.01-DZ1,-0.01,FL,3.19,hole)) for (const [c0,c1] of inner?[[c,Math.min(d,2.0)],[Math.max(c,2.0),d]]:[[c,d]])
+      if (c1-c0>1e-4) dg.add(T.box,mat((x0+x1)/2,c0,(a+b)/2,x1-x0,c1-c0,b-a),inner?lining((c0+c1)/2):dk,null);
+  dg.add(T.boxC,mat(XI-0.02-W/2,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
+  dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
+  dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
+  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
+    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
 const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
@@ -13368,7 +13449,11 @@ for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THRE
   const doors=[]; if (!loco) for (const sx of [-1,1]) for (const e of [-1,1]){ const d=new THREE.Mesh(CAR_DOOR,matTrain); d.castShadow=true; d.receiveShadow=true; d.userData={sx,e}; m.add(d); doors.push(d); }
   let needle=null; if (loco){ const g=new THREE.Mesh(LOCO.glass,matCabGlass); g.renderOrder=2; m.add(g);
     needle=new THREE.Mesh(SPEEDO_GEO,matNeedle); needle.matrixAutoUpdate=false; needle.matrix.copy(LOCO.speedo); m.add(needle); }
-  train.cars.push({m,L:spec.L,doors,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
+  // the cab's doors, each hung on its hinge at the forward edge of the doorway, the one at -x mirrored
+  const cabDoors=loco?[-1,1].map(sx=>{ const h=new THREE.Group(); h.position.set(sx*LOCO.hinge[0],0,LOCO.hinge[1]); h.scale.x=sx;
+    const d=new THREE.Mesh(LOCO.door,matTrain); d.castShadow=true; d.receiveShadow=true; h.add(d);
+    const g=new THREE.Mesh(LOCO.doorGlass,matCabGlass); g.renderOrder=2; h.add(g); m.add(h); return {sx,h,a:0}; }):[];
+  train.cars.push({m,L:spec.L,doors,cabDoors,cabOpen:0,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
   m.traverse(o=>o.layers.enable(REFL_L)); }   // seen in the sea's reflection, doors and lamps with it
 // the car at the front of the train, and the coaches
 const leadCar=()=>train.cars[train.lead?train.cars.length-1:0], isCoach=i=>!train.cars[i].loco;
@@ -13385,7 +13470,16 @@ function updateCarDoors(dt){
   const want=train.wait>2.5 && train.psideSet?1:0; doorOpen+=clamp(want-doorOpen,-dt*0.9,dt*0.9); const k=smooth(doorOpen);
   // shut, a door's edges lie 5 cm into the pocket and 3 cm into the groove; open, it is inside the pocket
   for (const c of train.cars) for (const d of c.doors){ const {sx,e}=d.userData, o=sx===c.pside?k:0; d.position.set(sx*CDX,1.31,e*(CDZ-0.01)-e*o*(CDW+0.02)); }
+  // a cab's door on the platform's side swings open, out to 1.4 rad, while the train stands at the station and someone
+  // is within 4 m of it on the platform or is in that cab, and shuts again before the train leaves
+  train.cars.forEach((c,i)=>{ if (!c.loco) return;
+    let near=mode==='coach' && co.car===i;
+    if (!near && mode==='street' && c.pside){ c.m.updateMatrixWorld(); _cvv.set(c.pside*LOCO.hinge[0],LOCO.FL,(LOCO.DZ0+LOCO.DZ1)/2).applyMatrix4(c.m.matrix);
+      near=Math.hypot(player.x-_cvv.x,player.z-_cvv.z)<4 && Math.abs(player.y-_cvv.y)<2.5; }
+    const want=doorOpen>0.5 && want0(c) && near?1:0; c.cabOpen+=clamp(want-c.cabOpen,-dt*1.2,dt*1.2);
+    for (const D of c.cabDoors){ D.a=D.sx===c.pside?smooth(c.cabOpen)*1.4:0; D.h.rotation.y=-D.sx*D.a; } });
 }
+const want0=c=>train.wait>2.5 && train.psideSet && c.pside!==0;
 /* A walker in a railway tunnel is not met by a train that was not already on its way. On going in, the tunnel's two
    portals are found along the line; a train then running towards it within 900 m, or already in it, is let come,
    and any other train stops 40 m short of the portal on its side until the walker is out. Once the train let come
@@ -13728,7 +13822,18 @@ const FGZ=-9.4, FGW=0.6, FPL=2.7, FWH=FSW-1.6;
 // the saloon's walls and doors (the doorways span FDX0 to FDX1 either side of the centre line, FDH high), its band
 // of windows from FWB0 to FWB1, and the wheelhouse door, FWD either side of the centre line and FWDH high
 let FERRY_GLASS=null;
-const SWT=0.1, FDX0=1.05, FDX1=1.85, FDH=2.0, FWB0=2.45, FWB1=3.35, FWD=0.35, FWDH=1.82;
+const SWT=0.1, FDX0=1.05, FDX1=1.85, FDH=2.0, FWB0=2.45, FWB1=3.35, FWD=0.35, FWDH=2.0;
+// the wheelhouse's walls stand FWHT high, and its openings are given in the wall's own terms, [u0,u1,v0,v1] with v
+// from its floor: in each side two windows (u along +z from the wheelhouse's middle), in the front three (u along x)
+// and in the after end one over the chart table, beside the door
+const FWHT=2.35, FWIN_S=[[-0.85,0.15,1.0,1.95],[0.25,1.2,1.0,1.95]], FWIN_F=[[-0.98,-0.36,0.98,1.98],[-0.3,0.3,0.98,1.98],[0.36,0.98,0.98,1.98]], FWIN_A=[[0.5,0.92,1.25,1.8]];
+// a wall with rectangular openings, as the rectangles [u0,u1,v0,v1] that are left of it
+function wallRects(u0,u1,v0,v1,holes){
+  const us=[u0,u1]; for (const h of holes) us.push(h[0],h[1]); us.sort((a,b)=>a-b); const R=[];
+  for (let i=0;i<us.length-1;i++){ const a=Math.max(u0,us[i]), b=Math.min(u1,us[i+1]); if (b-a<1e-4) continue; const m=(a+b)/2;
+    const hs=holes.filter(h=>h[0]<m&&h[1]>m).sort((p,q)=>p[2]-q[2]); let c=v0;
+    for (const h of hs){ if (h[2]-c>1e-4) R.push([a,b,c,h[2]]); c=h[3]; } if (v1-c>1e-4) R.push([a,b,c,v1]); }
+  return R; }
 function buildFerry(){
 
   const gb=new GB(), GL=new GB(), white=hex('#f1ede4'), red=hex('#b8392f'), blue=hex('#2d5f9e'), anti=hex('#7a2f26'), dark=hex('#2a2a2e'), glass=hex('#30363c'), deck=hex('#9c8a72'), orange=hex('#e2702e');
@@ -13799,18 +13904,35 @@ function buildFerry(){
       gb.add(T.box, mat(x,FD0,FSTB,0.05,0.95,0.05), white, null); } }
   // wheelhouse forward on the upper deck
   const wz=sz1-1.6;
-  // the wheelhouse: walls with a door in the after end, and windows all round the forward part
-  { const wb=(x0,x1,y0,y1,z0,z1)=>gb.add(T.box, mat((x0+x1)/2,y0,(z0+z1)/2,x1-x0,y1-y0,z1-z0), white, null);
-    const h=FWH/2, t=SWT, y0=FD1, y1=FD1+1.9, b0=5.05-0.375, b1=5.05+0.375, z0=wz-1.4, z1=wz+1.4;
-    for (const sx of [-1,1]){ const xa=sx>0?h-t:-h, xb=xa+t;
-      wb(xa,xb,y0,b0,z0,z1); wb(xa,xb,b1,y1,z0,z1); wb(xa,xb,b0,b1,z0,wz-1.1); wb(xa,xb,b0,b1,wz+1.1,z1);
-      GL.add(T.boxC5, mat(sx*h,5.05,wz,2.2,0.75,0.04,sx*Math.PI/2), glass, null, 5); }
-    wb(-h,h,y0,b0,z1-t,z1); wb(-h,h,b1,y1,z1-t,z1); for (const sx of [-1,1]) wb(sx>0?0.95:-h,sx>0?h:-0.95,b0,b1,z1-t,z1);
-    GL.add(T.boxC5, mat(0,5.05,z1,1.9,0.75,0.04,0), glass, null, 5);
-    for (const sx of [-1,1]) wb(sx>0?FWD:-h,sx>0?h:-FWD,y0,y1,z0,z0+t); wb(-FWD,FWD,FD1+FWDH,y1,z0,z0+t); }
-  gb.add(T.box, mat(0,5.84,wz,FWH+0.4,0.12,3.3), hex('#d8d2c6'), null);
-  gb.add(T.cyl8, mat(0,5.96,wz-0.6,0.08,2.6,0.08), dark, null);
-  gb.add(T.cylC, mat(0,8.4,wz-0.6,0.22,0.22,0.22), hex('#fff1c8'), null, 6);
+  // the wheelhouse: walls round two windows in each side, three in the front and one in the after end, with the door
+  // in the after end; a roof with a mast and its lamp, a radar scanner and a searchlight; a bell on the front and a
+  // wiper on each front window
+  { const h=FWH/2, t=SWT, y0=FD1, z0=wz-1.4, z1=wz+1.4, H=FWHT;
+    for (const sx of [-1,1]){ const xa=sx>0?h-t:-h;
+      for (const [a,b,c,d] of wallRects(-1.4,1.4,0,H,FWIN_S)) gb.add(T.box, mat(xa+t/2,y0+c,wz+(a+b)/2,t,d-c,b-a), white, null);
+      for (const w of FWIN_S) GL.add(T.boxC5, mat(sx*h,y0+(w[2]+w[3])/2,wz+(w[0]+w[1])/2,w[1]-w[0],w[3]-w[2],0.04,sx*Math.PI/2), glass, null, 5); }
+    for (const [a,b,c,d] of wallRects(-h,h,0,H,FWIN_F)) gb.add(T.box, mat((a+b)/2,y0+c,z1-t/2,b-a,d-c,t), white, null);
+    for (const w of FWIN_F) GL.add(T.boxC5, mat((w[0]+w[1])/2,y0+(w[2]+w[3])/2,z1,w[1]-w[0],w[3]-w[2],0.04,0), glass, null, 5);
+    for (const [a,b,c,d] of wallRects(-h,h,0,H,[[-FWD,FWD,0,FWDH],...FWIN_A])) gb.add(T.box, mat((a+b)/2,y0+c,z0+t/2,b-a,d-c,t), white, null);
+    for (const w of FWIN_A) GL.add(T.boxC5, mat((w[0]+w[1])/2,y0+(w[2]+w[3])/2,z0,w[1]-w[0],w[3]-w[2],0.04,Math.PI), glass, null, 5);
+    const yr=y0+H, brass=hex('#c8a24a'), grey=hex('#8f969c');
+    gb.add(T.box, mat(0,yr,wz,FWH+0.4,0.12,3.3), hex('#d8d2c6'), null);
+    gb.add(T.cyl8, mat(0,yr+0.12,wz-0.9,0.08,2.6,0.08), dark, null);
+    gb.add(T.cylC, mat(0,yr+2.83,wz-0.9,0.22,0.22,0.22), hex('#fff1c8'), null, 6);
+    // the radar's scanner, a bar on a turning head, athwartships
+    gb.add(T.cyl8, mat(0,yr+0.12,wz+0.35,0.3,0.32,0.3), white, null); gb.add(T.box, mat(0,yr+0.44,wz+0.35,0.36,0.14,0.3), white, null);
+    gb.add(T.box, mat(0,yr+0.62,wz+0.35,1.3,0.12,0.16), hex('#f4f2ee'), null); gb.add(T.box, mat(0,yr+0.58,wz+0.35,0.1,0.06,0.08), grey, null);
+    // the searchlight on a yoke at the forward edge, to port
+    { const x=0.7, z=z1-0.25; gb.add(T.cyl8, mat(x,yr+0.12,z,0.12,0.16,0.12), dark, null); gb.add(T.box, mat(x,yr+0.28,z,0.34,0.04,0.08), dark, null);
+      for (const dx of [-0.15,0.15]) gb.add(T.box, mat(x+dx,yr+0.28,z,0.03,0.22,0.06), dark, null);
+      gb.add(T.cylC, mat(x,yr+0.44,z,0.26,0.3,0.26,0,Math.PI/2), grey, null); gb.add(T.cylC, mat(x,yr+0.44,z+0.15,0.22,0.01,0.22,0,Math.PI/2), hex('#fff1c8'), null, 6); }
+    // the bell on a bracket under the middle window, and the wipers, parked upright at the side of each window, clear of the view
+    gb.add(T.box, mat(0,y0+0.78,z1+0.08,0.06,0.04,0.16), brass, null);
+    gb.add(T.cylC, mat(0,y0+0.66,z1+0.16,0.05,0.14,0.05), brass, null); gb.add(T.sph, mat(0,y0+0.6,z1+0.16,0.2,0.2,0.2), brass, null);
+    gb.add(T.cyl8, mat(0,y0+0.48,z1+0.16,0.21,0.12,0.21), brass, null);
+    for (const w of FWIN_F){ const x=w[1]-0.045;
+      gb.add(T.cylC, mat(x,y0+w[2]+0.06,z1+0.03,0.04,0.04,0.04,0,Math.PI/2), dark, null);
+      gb.add(T.box, mat(x,y0+w[2]+0.06,z1+0.035,0.015,0.62,0.015), dark, null); gb.add(T.box, mat(x,y0+w[2]+0.12,z1+0.045,0.03,0.52,0.012), hex('#1c1c1e'), null); } }
   // funnel aft, red with a black top
   const fz=sz0+1.6;
   gb.add(T.cyl, mat(0,3.94,fz,1.5,2.0,2.0), red, null);
@@ -13867,27 +13989,118 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
   B(0,FD0,z0+0.95,1.8,1.05,0.5,wood,SW); B(0,FD0+1.05,z0+0.95,1.9,0.05,0.6,dark,SW);
   B(0,FD0+1.2,z0+0.12,1.6,0.04,0.22,wood,SW); for (let k=0;k<6;k++) gb.add(T.cyl8, mat(-0.6+k*0.24,FD0+1.24,z0+0.12,0.08,0.24,0.08), [hex('#3f7a4a'),hex('#9c3f34'),hex('#d6a640')][k%3], null);
   for (let z=z0+1.5; z<z1; z+=2.6) B(0,FD0+2.2,z,0.5,0.06,0.5,hex('#fff1c8'),13);
-  // the wheelhouse: a console under the forward windows, the wheel on its pedestal, a chart table and a stool
+  // the wheelhouse, fitted out as a bridge (developed in testbench/wheelhouse.html): its walls lined in varnished
+  // boards to the sills and cream above, round the windows' frames; across the front a console with a raked panel of
+  // the radar, the chart plotter, the engines' gauges, lamps, switches and the throttles, the compass on its top and an
+  // overhead console of the radios, the rudder's indicator and the clock above the windows; the wheel on its pedestal,
+  // the helmsman's chair, a chart table with the chart, its instruments and a lamp, a locker, a lifejacket, a
+  // barometer, the master's certificate, an extinguisher and a heater
   const wz0=FWZ-1.4+SWT, wz1=FWZ+1.4-SWT, wh=FWH/2-SWT;
   panel([-wh,FD1+0.01,wz0],[1,0,0],[0,0,1],2*wh,wz1-wz0,[0,1,0],wood,SW);
-  panel([-wh,FD1+1.88,wz0],[1,0,0],[0,0,1],2*wh,wz1-wz0,[0,-1,0],ceil,0);
-  { const e=0.012, b0=5.05-0.375-FD1, b1=5.05+0.375-FD1, H=1.86;
-    for (const sx of [-1,1]) panel([sx*(wh-e),FD1+0.01,wz0],[0,0,1],[0,1,0],wz1-wz0,H,[-sx,0,0],wall,0,(u,v)=>v>b0&&v<b1&&wz0+u>FWZ-1.1&&wz0+u<FWZ+1.1);
-    panel([-wh,FD1+0.01,wz1-e],[1,0,0],[0,1,0],2*wh,H,[0,0,-1],wall,0,(u,v)=>Math.abs(u-wh)<0.95&&v>b0&&v<b1);
-    panel([-wh,FD1+0.01,wz0+e],[1,0,0],[0,1,0],2*wh,H,[0,0,1],wall,0,(u,v)=>Math.abs(u-wh)<FWD&&v<FWDH);
-    B(0,FD1+1.8,FWZ,0.36,0.06,0.36,hex('#fff1c8'),13); }
-  B(0,FD1,wz1-0.3,2*wh,0.95,0.6,hex('#5c6670')); B(0,FD1+0.95,wz1-0.25,2*wh,0.05,0.7,dark);
-  for (let k=0;k<5;k++) gb.add(T.cylC, mat(-0.6+k*0.3,FD1+0.85,wz1-0.6,0.16,0.02,0.16,0,Math.PI/2), [hex('#e8e0c8'),hex('#7ad06a')][k%2], null);
-  B(0,FD1,wz1-1.05,0.16,0.9,0.16,dark); gb.add(T.cylC, mat(0,FD1+1.05,wz1-1.12,0.7,0.05,0.7,0,Math.PI/2), wood, null);
-  for (let k=0;k<8;k++){ const a=k/8*Math.PI*2; gb.add(T.boxC, mat(Math.cos(a)*0.3,FD1+1.05+Math.sin(a)*0.3,wz1-1.12,0.04,0.04,0.12), wood, null); }
-  B(-wh+0.35,FD1,wz0+0.9,0.6,0.85,0.8,wood,SW); B(-wh+0.35,FD1+0.85,wz0+0.9,0.66,0.03,0.86,hex('#e8e0c8'));
-  B(0.55,FD1,wz1-1.3,0.3,0.6,0.3,red);
+  { const Y=FD1, HT=FWHT-0.02, Zf=wz1, e=0.012, Zw=Zf-0.95, Zc=Zf-1.25;
+    panel([-wh,Y+HT,wz0],[1,0,0],[0,0,1],2*wh,wz1-wz0,[0,-1,0],ceil,0);
+    const A=(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry,rx,rz),c,null,s,loc);
+    const brass=hex('#c8a24a'), black=hex('#1c1e20'), consoleC=hex('#56616a'), panelC=hex('#3a4248'), varn=hex('#8a6440'), varnD=hex('#5e4129'),
+      navy=hex('#2c3a52'), chrome=hex('#b9bcbf'), orangeC=hex('#e2702e'), paper=hex('#f0ebdc'), lampY=hex('#fff1c8');
+    // the walls' linings, round the openings; a wall is named by its side: f the front, a the after end, p port (+x)
+    // and s starboard, with u along it (x across the ends, z from the middle along the sides) and w inwards
+    const onWall=(W,u,v,w)=>W==='f'?[u,Y+v,Zf-e-w]:W==='a'?[u,Y+v,wz0+e+w]:[(W==='p'?1:-1)*(wh-e-w),Y+v,FWZ+u];
+    const ryW=W=>W==='f'?Math.PI:W==='a'?0:W==='p'?-Math.PI/2:Math.PI/2;
+    const onW=(W,u,v,w,su,sv,sw,c,sf=0,loc)=>{ const [x,y,z]=onWall(W,u,v,w+sw/2); A(T.box,x,y,z,su,sv,sw,c,sf,ryW(W),0,0,loc); };
+    const lin=(W,u0,u1,holes)=>{ const P0=onWall(W,0,0,0), du=W==='f'||W==='a'?[1,0,0]:[0,0,1], N=W==='f'?[0,0,-1]:W==='a'?[0,0,1]:W==='p'?[-1,0,0]:[1,0,0];
+      for (const [a,b,c,d] of wallRects(u0,u1,0,HT,holes)) for (const [c0,c1,col,sf] of [[c,Math.min(d,0.95),varn,SW],[Math.max(c,0.95),d,wall,0]])
+        if (c1-c0>1e-3) panel([P0[0]+du[0]*a,Y+c0,P0[2]+du[2]*a],du,[0,1,0],b-a,c1-c0,N,col,sf); };
+    lin('f',-wh,wh,FWIN_F); lin('a',-wh,wh,[[-FWD,FWD,0,FWDH],...FWIN_A]); lin('p',-1.3,1.3,FWIN_S); lin('s',-1.3,1.3,FWIN_S);
+    // the windows' frames, with a deeper sill, and a capping rail along the top of the boards
+    const frame=(W,w)=>{ const [u0,u1,v0,v1]=w, cu=(u0+u1)/2;
+      onW(W,cu,v0-0.035,0,u1-u0+0.1,0.035,0.07,varnD); onW(W,cu,v1,0,u1-u0+0.08,0.04,0.025,varnD);
+      for (const u of [u0-0.02,u1+0.02]) onW(W,u,v0,0,0.04,v1-v0,0.025,varnD); };
+    for (const w of FWIN_F) frame('f',w); for (const w of FWIN_A) frame('a',w); for (const W of ['p','s']) for (const w of FWIN_S) frame(W,w);
+    // the console: its body, a strip under the windows and the raked panel between, rising 0.15 m over 0.46 m
+    const cz0=Zf-0.62, th=Math.atan2(0.15,0.46), PL=Math.hypot(0.46,0.15);
+    A(T.box,0,Y,(cz0+Zf)/2,2*wh,0.8,Zf-cz0,consoleC); A(T.box,0,Y+0.8,Zf-0.07,2*wh,0.15,0.14,consoleC); A(T.box,0,Y+0.95,Zf-0.075,2*wh,0.02,0.15,panelC);
+    A(T.box,0,Y+0.78,cz0-0.01,2*wh,0.03,0.05,black);
+    const onS=(s,x,lift=0)=>[x,Y+0.8+0.15*s+Math.cos(th)*lift,cz0+0.02+0.46*s-Math.sin(th)*lift];
+    { const c=onS(0.5,0,-0.015); A(T.boxC,0,c[1],c[2],2*wh,0.03,PL,panelC,0,0,-th); }
+    // a plate on the panel, its top face to the eye, u to the right and v down the panel (loc)
+    const plate=(s,x,w,d,col,sf=0,lift=0.006,h=0.01)=>{ const [px,py,pz]=onS(s,x,lift); A(T.box,px,py,pz,w,h,d,col,sf,Math.PI,th,0,{}); };
+    plate(0.52,0.42,0.3,0.3,black,0,0,0.02); plate(0.52,0.42,0.26,0.26,black,SRD,0.02);
+    { const [px,py,pz]=onS(0.52+0.15/PL,0.42,0.02); A(T.box,px,py,pz,0.3,0.1,0.02,black,0,0,-th-0.6); }
+    plate(0.5,-0.36,0.27,0.22,black,0,0,0.02); plate(0.5,-0.36,0.24,0.19,black,SPL,0.02);
+    for (const x of [-0.66,-0.82,0.72,0.88]) plate(0.5,x,0.13,0.13,panelC,SDS);
+    [hex('#f0a020'),hex('#4ec060'),hex('#e03a2a'),hex('#4ec060'),hex('#f2efe0')].forEach((c,k)=>{ const [px,py,pz]=onS(0.88,-0.14+k*0.07,0.0);
+      A(T.cylC,px,py,pz,0.026,0.02,0.026,c,13,0,-th); });
+    for (let k=0;k<6;k++){ const x=-0.17+k*0.068, [px,py,pz]=onS(0.2,x,0.0); A(T.box,px,py,pz,0.03,0.012,0.045,chrome,0,0,-th);
+      const [qx,qy,qz]=onS(0.2,x,0.012); A(T.box,qx,qy,qz,0.008,0.035,0.008,chrome,0,0,-th+(k%2?0.4:-0.4)); }
+    for (const [x,c] of [[0.76,hex('#2f9a4a')],[0.84,hex('#c8281e')],[0.92,hex('#2f9a4a')]]){ const [px,py,pz]=onS(0.16,x,0); A(T.cylC,px,py+0.01,pz,0.035,0.025,0.035,c,0,0,-th); }
+    // the throttles, port's knob red and starboard's green, on a quadrant to starboard
+    { const [px,py,pz]=onS(0.14,-0.74,0); A(T.box,px,py,pz,0.2,0.07,0.14,black,0,0,-th);
+      for (const [dx,c] of [[0.05,hex('#c8281e')],[-0.05,hex('#2f9a4a')]]){ const b=[px+dx,py+0.07,pz], t=[px+dx,py+0.25,pz+0.06];
+        segBox(gb,b,t,0.018,0.018,chrome); A(T.sph,t[0],t[1],t[2],0.05,0.05,0.05,c); } }
+    // the compass in its binnacle on the console's top, and the overhead console
+    A(T.cyl8,0,Y+0.97,Zf-0.08,0.18,0.06,0.18,brass); A(T.sph,0,Y+1.04,Zf-0.08,0.16,0.11,0.16,hex('#25343a'));
+    A(T.box,0,Y+2.0,Zf-0.16,2*wh,HT-2.0,0.32,consoleC); A(T.box,0,Y+1.99,Zf-0.16,2*wh,0.015,0.32,panelC);
+    onW('f',-0.45,2.05,0.32,0.3,0.12,0.03,black); onW('f',-0.52,2.09,0.35,0.11,0.035,0.01,hex('#a6d890'),13);
+    for (const u of [-0.36,-0.32]) onW('f',u,2.1,0.35,0.025,0.025,0.02,chrome);
+    onW('f',-0.68,1.96,0.32,0.05,0.17,0.045,black); onW('f',-0.68,2.13,0.32,0.03,0.03,0.04,chrome);
+    onW('f',0.0,2.06,0.32,0.17,0.17,0.02,black); onW('f',0.0,2.075,0.34,0.13,0.13,0.01,panelC,SDS,{});
+    onW('f',0.32,2.06,0.32,0.22,0.15,0.03,black); onW('f',0.32,2.085,0.35,0.16,0.1,0.01,hex('#e8b050'),13);
+    onW('f',0.66,2.055,0.32,0.17,0.17,0.02,brass); onW('f',0.66,2.07,0.34,0.14,0.14,0.01,paper,SCK,{});
+    // the searchlight's handle through the roof, the dome lamp, a red night lamp and a loudspeaker
+    A(T.cyl8,0.7,Y+HT-0.42,Zf-0.42,0.03,0.42,0.03,chrome); A(T.boxC,0.7,Y+HT-0.42,Zf-0.42,0.22,0.03,0.03,black);
+    A(T.cyl8,0,Y+HT-0.06,FWZ-0.2,0.3,0.06,0.3,lampY,13); A(T.cyl8,0,Y+HT-0.02,FWZ-0.2,0.34,0.02,0.34,chrome);
+    A(T.cyl8,-0.5,Y+HT-0.04,Zf-0.5,0.1,0.04,0.1,hex('#d8382a'),13);
+    A(T.box,-0.55,Y+HT-0.14,wz0+0.25,0.22,0.14,0.08,black);
+    // the wheel: a wooden rim with eight spokes and their handles, a brass boss, on a varnished pedestal
+    { const hy=Y+1.08, zr=Zw+0.17, R=0.27, a0=0.2, wd=hex('#7a5232');
+      A(T.box,0,Y,Zw-0.04,0.2,1.0,0.22,varnD,SW); A(T.box,0,Y,Zw-0.04,0.32,0.06,0.34,varnD); A(T.box,0,Y+0.96,Zw-0.04,0.22,0.04,0.24,brass);
+      A(T.cylC,0,hy,Zw+0.1,0.09,0.14,0.09,brass,0,0,Math.PI/2);
+      for (let k=0;k<20;k++){ const t0=k/20*Math.PI*2, t1=(k+1)/20*Math.PI*2; segBox(gb,[R*Math.cos(t0),hy+R*Math.sin(t0),zr],[R*Math.cos(t1),hy+R*Math.sin(t1),zr],0.04,0.04,wd); }
+      for (let k=0;k<8;k++){ const a=a0+k*Math.PI/4, c=Math.cos(a), sn=Math.sin(a);
+        segBox(gb,[0.05*c,hy+0.05*sn,zr],[R*c,hy+R*sn,zr],0.026,0.026,wd);
+        segBox(gb,[(R+0.02)*c,hy+(R+0.02)*sn,zr],[(R+0.09)*c,hy+(R+0.09)*sn,zr],0.03,0.03,wd);
+        A(T.sph,(R+0.1)*c,hy+(R+0.1)*sn,zr,0.038,0.038,0.038,wd); }
+      A(T.cylC,0,hy,zr,0.12,0.06,0.12,brass,0,0,Math.PI/2); A(T.cylC,0,hy,zr+0.035,0.06,0.02,0.06,varnD,0,0,Math.PI/2);
+      A(T.box,0,Y+0.012,Zw-0.4,0.8,0.008,0.6,black); }
+    // the helmsman's chair, to starboard of the wheel
+    { const x=-0.68; A(T.cyl8,x,Y,Zc,0.44,0.03,0.44,black); A(T.cyl8,x,Y,Zc,0.09,0.62,0.09,chrome); A(T.cyl8,x,Y+0.3,Zc,0.36,0.02,0.36,chrome);
+      A(T.box,x,Y+0.62,Zc,0.44,0.09,0.42,navy); A(T.box,x,Y+0.68,Zc-0.22,0.44,0.5,0.07,navy,0,-0.12);
+      for (const dx of [-0.24,0.24]){ A(T.box,x+dx,Y+0.86,Zc+0.02,0.05,0.04,0.34,black); A(T.box,x+dx,Y+0.68,Zc+0.12,0.03,0.18,0.03,black); } }
+    // the chart table, to port of the door, with its drawers, a fiddle rail, the chart and what is laid on it
+    { const x0=0.4, tx=(x0+wh)/2, tw=wh-x0, tz0=wz0, tz1=wz0+0.9, tc=(tz0+tz1)/2, ty=Y+0.9;
+      A(T.box,tx,Y,tc,tw,0.86,tz1-tz0,varn,SW); A(T.box,tx-0.01,Y+0.86,tc,tw+0.04,0.04,tz1-tz0+0.02,varnD);
+      for (let i=0;i<3;i++){ const v=0.1+i*0.25; A(T.box,x0-0.006,Y+v,tc,0.012,0.21,tz1-tz0-0.1,hex('#9a7048'),SW); A(T.box,x0-0.02,Y+v+0.09,tc,0.02,0.025,0.14,brass); }
+      A(T.box,tx,ty+0.0005,tc,tw-0.08,0.003,tz1-tz0-0.1,paper,SNC,0,0,0,{});
+      A(T.box,x0-0.01,ty,tc,0.02,0.025,tz1-tz0,varnD); A(T.box,tx,ty,tz1,tw,0.025,0.02,varnD);
+      for (const dz of [0,0.05]) A(T.box,tx-0.06,ty+0.004,tc+0.08+dz,0.3,0.006,0.035,hex('#d8e4ea'),0,0.5);
+      segBox(gb,[tx+0.1,ty+0.03,tc-0.18],[tx-0.02,ty+0.004,tc-0.28],0.008,0.008,chrome); segBox(gb,[tx+0.1,ty+0.03,tc-0.18],[tx+0.12,ty+0.004,tc-0.32],0.008,0.008,chrome);
+      A(T.box,tx-0.12,ty+0.004,tc-0.12,0.008,0.008,0.16,hex('#e0b020'),0,0.9);
+      A(T.box,tx+0.12,ty,tc+0.28,0.2,0.035,0.27,hex('#2f5a3f')); A(T.box,tx+0.12,ty+0.004,tc+0.282,0.19,0.027,0.26,paper);
+      for (const dx of [-0.035,0.035]) A(T.cylC,tx-0.15+dx,ty+0.035,tz1-0.16,0.06,0.14,0.06,black,0,0,Math.PI/2);
+      A(T.box,tx-0.15,ty+0.035,tz1-0.16,0.07,0.03,0.05,black);
+      { const b=[wh-0.05,ty,tz0+0.08], m=[wh-0.05,ty+0.42,tz0+0.1], t=[wh-0.24,ty+0.44,tz0+0.3];
+        A(T.cyl8,b[0],b[1],b[2],0.09,0.03,0.09,black); segBox(gb,b,m,0.015,0.015,black); segBox(gb,m,t,0.015,0.015,black);
+        A(T.cyl8,t[0],t[1]-0.09,t[2],0.13,0.1,0.13,hex('#2f4a38')); A(T.cyl8,t[0],t[1]-0.1,t[2],0.07,0.02,0.07,lampY,13); } }
+    // the locker with a cushion over it, the lifejacket above, the barometer and the certificate, the extinguisher
+    // and the heater
+    A(T.box,-0.71,Y,wz0+0.225,0.58,0.48,0.45,varn,SW); A(T.box,-0.71,Y+0.48,wz0+0.23,0.6,0.03,0.47,varnD); A(T.box,-0.71,Y+0.51,wz0+0.23,0.56,0.07,0.42,navy);
+    onW('s',-1.07,1.15,0,0.32,0.5,0.09,orangeC); onW('s',-1.07,1.6,0.02,0.2,0.12,0.1,orangeC);
+    for (const v of [1.28,1.45]) onW('s',-1.07,v,0.09,0.33,0.03,0.005,hex('#e4e8ea'));
+    { const [x,y,z]=onWall('a',-0.8,1.525,0.01); A(T.cylC,x,y,z,0.19,0.02,0.19,brass,0,0,Math.PI/2); }
+    onW('a',-0.8,1.45,0.02,0.15,0.15,0.01,panelC,SDS,{});
+    onW('a',-0.55,1.4,0,0.2,0.26,0.02,varnD); onW('a',-0.55,1.43,0.02,0.16,0.2,0.005,paper);
+    for (let k=0;k<4;k++) onW('a',-0.55,1.5+k*0.025,0.025,0.1-(k%2)*0.03,0.006,0.002,hex('#6a6458'));
+    { const [x,y,z]=onWall('s',-0.55,0.1,0.08); A(T.cyl8,x,y,z,0.14,0.46,0.14,red); A(T.cyl8,x,y+0.46,z,0.08,0.08,0.08,black); A(T.box,x+0.02,y+0.5,z,0.04,0.02,0.12,black);
+      onW('s',-0.55,0.25,0,0.1,0.04,0.02,black); }
+    onW('p',0.1,0.12,0,0.62,0.44,0.07,hex('#d8d4cc'));
+    for (let k=0;k<10;k++) onW('p',-0.17+k*0.06,0.14,0.07,0.025,0.4,0.02,hex('#c8c4bc'));
+  }
   // shading baked into the colours by position: darker low down and into the corners, in the shadow of the seats,
   // and towards the edges of the ceiling
   const g=gb.geometry(), P=g.attributes.position.array, Nn=g.attributes.normal.array, Cc=g.attributes.color.array;
   const seatRow=z=>{ for (let q=z0+2.6;q<z1-0.9;q+=1.1) if (z>q-0.32&&z<q+0.3) return true; return false; };
   for (let i=0;i<P.length;i+=3){ const x=P[i], y=P[i+1], z=P[i+2], ny=Nn[i+1], up=y>FD1-0.4;
-    const deck=up?FD1:FD0, top=up?FD1+1.88:FD0+2.28, half=up?wh:h, za=up?wz0:z0, zb=up?wz1:z1;
+    const deck=up?FD1:FD0, top=up?FD1+FWHT-0.02:FD0+2.28, half=up?wh:h, za=up?wz0:z0, zb=up?wz1:z1;
     const dS=Math.max(0,half-Math.abs(x)), dE=Math.max(0,Math.min(z-za,zb-z)), dF=y-deck, dC=top-y; let f=1;
     if (ny>0.5 && dF<0.1){ f*=0.72+0.28*smooth(Math.min(dS,dE)/0.9); if (!up && Math.abs(x)>0.45 && seatRow(z)) f*=0.62; }
     else if (ny<-0.5 && dC<0.1) f*=0.78+0.22*smooth(Math.min(dS,dE)/1.0);
@@ -13896,7 +14109,8 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
   g.attributes.color.needsUpdate=true;
   return g; })();
 // the furniture and walls inside, as rectangles in the deck plan [x0,x1,z0,z1], one list per deck
-const FERRY_SOLID={0:[[-0.9,0.9,FSZ0+SWT+0.65,FSZ0+SWT+1.25]],2:[[-FWH/2,FWH/2,FWZ+1.4-SWT-0.6,FWZ+1.4],[-0.15,0.15,FWZ+1.4-SWT-1.2,FWZ+1.4-SWT-0.95],[-FWH/2,-FWH/2+0.75,FWZ-1.4+SWT+0.5,FWZ-1.4+SWT+1.3]]};
+const FERRY_SOLID={0:[[-0.9,0.9,FSZ0+SWT+0.65,FSZ0+SWT+1.25]],2:[[-FWH/2,FWH/2,FWZ+1.3-0.62,FWZ+1.4],[-0.12,0.12,FWZ+1.3-0.95-0.15,FWZ+1.3-0.95+0.07],[-0.92,-0.44,FWZ+1.3-1.25-0.24,FWZ+1.3-1.25+0.22],
+  [0.4,FWH/2,FWZ-1.4,FWZ-1.3+0.9],[-FWH/2,-0.42,FWZ-1.4,FWZ-1.3+0.45]]};
 for (let z=FSZ0+SWT+2.6; z<FSZ1-SWT-0.9; z+=1.1) for (const sx of [-1,1]) FERRY_SOLID[0].push(sx>0?[0.45,FSW/2,z-0.3,z+0.24]:[-FSW/2,-0.45,z-0.3,z+0.24]);
 { const h=FSW/2, t=SWT, W=FERRY_SOLID[0];
   for (const sx of [-1,1]) W.push(sx>0?[h-t,h,FSZ0,FSZ1]:[-h,-h+t,FSZ0,FSZ1]);
@@ -13914,11 +14128,11 @@ const FERRY_LEAF_S=FERRY_LEAF(FDX1-FDX0,FDH), FERRY_LEAF_W=FERRY_LEAF(2*FWD,FWDH
 // end windows, and through the wheelhouse's windows, falling off with distance and with the angle to the window; and
 // the ceiling lamps, faint by day and warm at night. The lights are given in the ship's own frame and placed in the
 // world each time the cabins are drawn, so that they move and turn with her
-const FERRY_LIGHTS=(()=>{ const L=[], s0=[FD0-0.3,FD0+2.45], s1=[FD1-0.3,FD1+2.0], zb0=FSZ0+0.6, zb1=FSZ1-0.6, yb=(FWB0+FWB1)/2, a=(zb1-zb0)/3*(FWB1-FWB0);
+const FERRY_LIGHTS=(()=>{ const L=[], s0=[FD0-0.3,FD0+2.45], s1=[FD1-0.3,FD1+FWHT+0.1], zb0=FSZ0+0.6, zb1=FSZ1-0.6, yb=(FWB0+FWB1)/2, a=(zb1-zb0)/3*(FWB1-FWB0);
   for (const sx of [-1,1]) for (let k=0;k<3;k++) L.push({kind:0,p:[sx*FSW/2,yb,zb0+(k+0.5)*(zb1-zb0)/3],n:[-sx,0,0],a,s:s0});
   L.push({kind:0,p:[0,yb,FSZ0],n:[0,0,1],a:1.9*(FWB1-FWB0),s:s0},{kind:0,p:[0,yb,FSZ1],n:[0,0,-1],a:1.9*(FWB1-FWB0),s:s0});
-  for (const sx of [-1,1]) L.push({kind:0,p:[sx*FWH/2,5.05,FWZ],n:[-sx,0,0],a:2.2*0.75,s:s1});
-  L.push({kind:0,p:[0,5.05,FWZ+1.4],n:[0,0,-1],a:1.9*0.75,s:s1},{kind:2,p:[0,FD1+1.78,FWZ],n:null,a:2.4,s:s1});
+  for (const sx of [-1,1]) L.push({kind:0,p:[sx*FWH/2,FD1+1.475,FWZ+0.175],n:[-sx,0,0],a:1.95*0.95,s:s1});
+  L.push({kind:0,p:[0,FD1+1.48,FWZ+1.4],n:[0,0,-1],a:1.86*1.0,s:s1},{kind:2,p:[0,FD1+FWHT-0.12,FWZ-0.2],n:null,a:2.4,s:s1});
   for (let z=FSZ0+SWT+1.5; z<FSZ1-SWT && L.length<ROOM_L; z+=2.6) L.push({kind:2,p:[0,FD0+2.15,z],n:null,a:2.8,s:s0});
   return L; })();
 const _flp=new THREE.Vector3(), _fln=new THREE.Vector3();
@@ -16112,8 +16326,11 @@ function jumpToGoods(){
   yaw=Math.atan2(px-m.position.x,pz-m.position.z); fpPitch=-0.2;
 }
 // 0 aboard the ferry steps through its views: the deck, the view from astern, and a window seat in the saloon
+// 0 aboard steps through the deck, the view from astern, a window seat in the saloon and the wheelhouse, at the wheel
+let feHelm=false;
 function ferryView(){
-  if (sit){ sit=null; feChase=false; fe.lx=0; fe.lz=FZE-2; fe.ey=FD0; toast('View','Deck view'); return; }
+  if (sit){ sit=null; feChase=false; feHelm=true; fe.lv=2; fe.lx=0; fe.lz=FWZ+1.3-1.5; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD1; fe.yaw=0; fe.pitch=-0.12; toast('View','Wheelhouse view'); return; }
+  if (feHelm){ feHelm=false; feChase=false; fe.lv=0; fe.lx=0; fe.lz=FZE-2; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD0; fe.yaw=0; toast('View','Deck view'); return; }
   if (feChase){ toast('View','Passenger view'); feChase=false; const q=windowSeat(FERRY_SEATS); fe.lx=q.x*0.4; fe.lz=q.z+0.5; fe.ey=FD0;
     requestAnimationFrame(()=>requestAnimationFrame(()=>{ if (mode==='ferry' && !sit) sitWindow('ferry',q,[fe.lx,fe.lz,fe.ey]); })); return; }
   feChase=true; feLook.yaw=0; feLook.pitch=0.3; feSnap=true; toast('View','Astern view'); }
@@ -16128,7 +16345,7 @@ function enterFerry(F,lx,lz){
 // F puts the passenger aboard the nearest ferry wherever it is, on the foredeck
 const _feW=new THREE.Vector3();
 function boardFerry(){
-  feChase=false;
+  feChase=false; feHelm=false;
   let F=null, best=1e9;
   for (const G of ferries){ if (!G.R) continue; const d=Math.hypot(G.m.position.x-player.x,G.m.position.z-player.z); if (d<best){ best=d; F=G; } }
   if (!F) return;
@@ -16171,33 +16388,42 @@ function coachValid(lx,lz){
   if (a<=CWZ-0.25) return b<=0.14;                                 // the aisle between the seats
   return b<=0.2;                                                    // the doorway in the partition
 }
+// in a locomotive's cab: the floor clear of the desks, the seats and the fittings on the bulkhead, and the doorway on the
+// platform's side while its door stands open
+function cabValid(lx,lz){
+  const F=LOCO_L/2, b=Math.abs(lx), c=train.cars[co.car];
+  if (b<=1.05) return lz>=F-2.05 && lz<=F-1.0 && !(Math.abs(b-0.62)<0.3 && lz>F-1.75 && lz<F-1.08);
+  return c.cabOpen>0.9 && Math.sign(lx)===c.pside && lz>LOCO.DZ0+0.15 && lz<LOCO.DZ1-0.15 && b<=CW/2+1.0; }
+const walkValid=(lx,lz)=>train.cars[co.car].loco?cabValid(lx,lz):coachValid(lx,lz);
 function coachEnter(i,lx,lz){ co.car=i; co.lx=lx; co.lz=lz; co.yaw=yaw-train.cars[i].m.rotation.y-Math.PI; co.pitch=fpPitch; mode='coach'; }
 function coachStep(dt,turnIn){
   if (mode==='street'){
     if (doorOpen<0.85) return;
-    for (let i=1;i<train.cars.length-1;i++){ const m=train.cars[i].m; m.updateMatrix(); _cm.copy(m.matrix).invert();
+    for (let i=0;i<train.cars.length;i++){ const c=train.cars[i], m=c.m; m.updateMatrix(); _cm.copy(m.matrix).invert();
       _cvv.set(player.x,player.y+1,player.z).applyMatrix4(_cm); const lx=_cvv.x, lz=_cvv.z;
-      if (Math.abs(_cvv.y)>3 || Math.abs(lx)<CW/2-0.3 || Math.abs(lx)>CW/2+0.6 || Math.sign(lx)!==train.cars[i].pside) continue;
+      if (Math.abs(_cvv.y)>3 || Math.abs(lx)<CW/2-0.3 || Math.abs(lx)>CW/2+0.6 || Math.sign(lx)!==c.pside) continue;
       // only a step towards the coach boards it, and only inside the place where a step out of the door alights
       // (CW/2+0.75), so that someone who has just stepped out onto the platform is not taken straight back in
       _cvv.set(player.ox,player.y+1,player.oz).applyMatrix4(_cm); if (Math.abs(lx)>=Math.abs(_cvv.x)-1e-4) continue;
+      // a locomotive's cab is boarded through its door, once that stands open
+      if (c.loco){ if (c.cabOpen>0.9 && lz>LOCO.DZ0+0.15 && lz<LOCO.DZ1-0.15){ coachEnter(i,lx,lz); return; } continue; }
       if (Math.abs(Math.abs(lz)-CDZ)<CDW/2-0.15){ coachEnter(i,lx,lz); return; } }
     return; }
   if (mode!=='coach') return;
-  co.yaw+=turnIn*dt*1.8;
+  co.yaw+=turnIn*dt*1.8; const cab=train.cars[co.car].loco;
   let wx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x+pad.x, wz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y-pad.y; const wl=Math.hypot(wx,wz);
   if (wl>0.05){ if (wl>1){ wx/=wl; wz/=wl; } const sp=((keys.ShiftLeft||keys.ShiftRight)?2.6:1.5)*(1-0.55*crouchK)*dt, sy=Math.sin(co.yaw), cy=Math.cos(co.yaw);
     const nx=co.lx+(sy*wz-cy*wx)*sp, nz=co.lz+(cy*wz+sy*wx)*sp;
-    if (coachValid(nx,nz)){ co.lx=nx; co.lz=nz; }
+    if (walkValid(nx,nz)){ co.lx=nx; co.lz=nz; }
     // walking at a narrow opening (the doorway into the saloon or the gangway) eases the walker to its centre
-    else if (Math.abs(nz-co.lz)>1e-4 && coachValid(clamp(nx,-0.12,0.12),nz)){ co.lx+=clamp(clamp(nx,-0.12,0.12)-co.lx,-Math.abs(nz-co.lz),Math.abs(nz-co.lz)); if (coachValid(co.lx,nz)) co.lz=nz; }
-    else if (coachValid(nx,co.lz)) co.lx=nx; else if (coachValid(co.lx,nz)) co.lz=nz; }
+    else if (!cab && Math.abs(nz-co.lz)>1e-4 && coachValid(clamp(nx,-0.12,0.12),nz)){ co.lx+=clamp(clamp(nx,-0.12,0.12)-co.lx,-Math.abs(nz-co.lz),Math.abs(nz-co.lz)); if (coachValid(co.lx,nz)) co.lz=nz; }
+    else if (walkValid(nx,co.lz)) co.lx=nx; else if (walkValid(co.lx,nz)) co.lz=nz; }
   // doors closing on someone in the doorway put them back inside
-  if (!coachValid(co.lx,co.lz)) co.lx=clamp(co.lx,-(CW/2-0.22),CW/2-0.22);
-  // through the gangway into the next coach, never into the locomotive
+  if (!walkValid(co.lx,co.lz)){ co.lx=clamp(co.lx,-(cab?1.0:CW/2-0.22),cab?1.0:CW/2-0.22); if (cab) co.lz=clamp(co.lz,LOCO_L/2-2.0,LOCO_L/2-1.8); }
   // halfway across the gap between two coaches the walk passes to the next coach; never into the locomotive
   const HG=CL/2+train.GAP/2;
-  if (co.lz>(co.car>1?HG:CL/2-0.05)){ if (co.car>1){ co.car--; co.lz=-HG+0.01; } else co.lz=CL/2-0.05; }
+  if (cab){}
+  else if (co.lz>(co.car>1?HG:CL/2-0.05)){ if (co.car>1){ co.car--; co.lz=-HG+0.01; } else co.lz=CL/2-0.05; }
   else if (co.lz<-(co.car<train.cars.length-2?HG:CL/2-0.05)){ if (co.car<train.cars.length-2){ co.car++; co.lz=HG-0.01; } else co.lz=-CL/2+0.05; }
   const m=train.cars[co.car].m; m.updateMatrixWorld();
   if (Math.abs(co.lx)>CW/2+0.75){
@@ -16206,7 +16432,7 @@ function coachStep(dt,turnIn){
     player.x=_cvv.x; player.z=_cvv.z; player.y=_cvv.y; player.vy=0; player.holdT=0; eyeY=null;
     yaw=m.rotation.y+Math.PI+co.yaw; fpPitch=co.pitch; mode='street';
     tunnelK=0; sky.visible=true; scene.fog.near=90; scene.fog.far=1500; return; }
-  _cvv.set(co.lx,1.25+lerp(1.6,0.95,crouchK),co.lz).applyMatrix4(m.matrix);
+  _cvv.set(co.lx,(cab?LOCO.FL:1.25)+lerp(1.6,0.95,crouchK),co.lz).applyMatrix4(m.matrix);
   // the look is held in the coach's frame, so that it tilts with the coach on a grade
   camera.position.copy(_cvv); camera.quaternion.setFromEuler(_se.set(co.pitch,Math.PI+co.yaw,0,'YXZ')).premultiply(m.quaternion);
   player.x=_cvv.x; player.z=_cvv.z; player.y=_cvv.y-lerp(1.6,0.95,crouchK); eyeY=player.y; sky.position.copy(camera.position);
@@ -16255,7 +16481,7 @@ function sitFind(){
       let clear=true; for (let t=0.15;t<0.9 && clear;t+=0.15){ const qx=px+(s.x-px)*t, qz=pz+(s.z-pz)*t;
         for (const c2 of N) for (const o of c2.obbs) if (o.top===Infinity && (o.room || o.hw>1.6 || o.hd>1.6) && Math.abs(o.x-qx)<o.hw+o.hd && Math.abs(o.z-qz)<o.hw+o.hd){ const [u,v]=obbLocal(o,qx,qz); if (Math.abs(u)<o.hw && Math.abs(v)<o.hd){ clear=false; break; } } }
       if (clear) list.push(s); } }
-  else if (mode==='coach'){ fr='coach'; px=co.lx; pz=co.lz; py=1.3; L=co.yaw; list=COACH_SEATS; }
+  else if (mode==='coach'){ fr='coach'; px=co.lx; pz=co.lz; py=1.3; L=co.yaw; list=train.cars[co.car].loco?LOCO.seats:COACH_SEATS; }
   else if (mode==='ferry' && ridden){ fr='ferry'; px=fe.lx; pz=fe.lz; py=fe.ey; L=fe.yaw; list=FERRY_SEATS; }
   else return null;
   const lx=Math.sin(L), lz=Math.cos(L); let best=null, bs=1e9;
@@ -17216,7 +17442,7 @@ function sceneState(){
   const Fy=()=>{ const F=ridden; o.F=[sr1(F.R.I.x),sr1(F.R.I.z),sr1(F.s),F.at,F.next,sr2(F.v),sr1(Math.max(0,F.wait))]; o.E=A(fe.lx,fe.lz,fe.lv,fe.ey); };
   const seat=()=>{ if (!sit || sit.dir<0) return; const s=sit.s;
     if (sit.fr==='world') o.x=[...A(s.x,s.y,s.z),sr2(sit.L0)];
-    else { const i=(sit.fr==='coach'?COACH_SEATS:FERRY_SEATS).indexOf(s); if (i>=0) o.x=[i,sr2(sit.L0)]; } };
+    else { const i=(sit.fr==='coach'?(train.cars[co.car].loco?LOCO.seats:COACH_SEATS):FERRY_SEATS).indexOf(s); if (i>=0) o.x=[i,sr2(sit.L0)]; } };
   const ret=R=>{ if (R) o.r=[...P(R.x,R.y,R.z),sr2(R.yaw)]; };
   if (flying()){ o.m='fly'; o.l=[...A(yaw,fpPitch),sr1(flyY)]; }   // (a page that does not know flight opens it on foot, looking the same way)
   else if (mode==='above'){ o.m='above'; o.l=[sr2(yaw),sr2(pitch),Math.round(dist),sr2(aerUp)]; if (aboveY!==null) o.l.push(sr1(aboveY),sr1(aerLift)); if (ridden) Fy(); }
@@ -17389,9 +17615,9 @@ function sceneRestore(o){
       chase.spot=Array.isArray(o.S)?{x:N(o.S,0),y:N(o.S,1),z:N(o.S,2),tx:N(o.S,3)}:null; } }
   else if (m==='coach' && o.T && Array.isArray(o.C)){
     ride('train','pass'); prevMode='street'; coachFrom='street';
-    const i=clamp(Math.round(N(o.C,0,1)),1,train.cars.length-2); coachEnter(i,N(o.C,1),N(o.C,2)); co.yaw=N(l,0); co.pitch=N(l,1);
+    const i=clamp(Math.round(N(o.C,0,1)),0,train.cars.length-1); coachEnter(i,N(o.C,1),N(o.C,2)); co.yaw=N(l,0); co.pitch=N(l,1);
     camera.fov=FOV; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); tunnelK=0; sky.visible=true; scene.fog.near=90; scene.fog.far=1500;
-    coachStep(0,0); seatIn('coach',COACH_SEATS,[0,co.lz,1.3]); }
+    coachStep(0,0); seatIn('coach',train.cars[co.car].loco?LOCO.seats:COACH_SEATS,[0,co.lz,1.3]); }
   else if ((m==='ferry'||m==='stern') && F){ deck();
     if (m==='stern'){ feChase=true; feLook.yaw=N(l,0); feLook.pitch=clamp(N(l,1,0.3),0.02,1.3); feChaseD=clamp(N(l,2,70),25,400); feSnap=true; }
     else seatIn('ferry',FERRY_SEATS,[fe.lx,fe.lz,fe.ey]); }
