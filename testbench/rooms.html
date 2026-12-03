@@ -28,7 +28,7 @@
 <canvas id="c"></canvas>
 <div id="panel">
   <div class="row sel"><label for="kind">Room</label><select id="kind">
-    <option value="kitchen">Kitchen</option><option value="parlour">Parlour</option><option value="bedroom">Bedroom</option><option value="twin">Children's room</option><option value="study">Study</option></select></div>
+    <option value="kitchen">Kitchen</option><option value="parlour">Parlour</option><option value="bedroom">Bedroom</option><option value="twin">Children's room</option><option value="study">Study</option><option value="hall">Station ticket hall</option></select></div>
   <div class="row sel"><label for="size">Size</label><select id="size"><option value="s">3.4 by 4.2 m</option><option value="m">4.0 by 5.0 m</option><option value="l">4.6 by 6.0 m</option></select></div>
   <div class="row sel"><label for="view">View</label><select id="view"><option value="door">From the door</option><option value="corner">From a back corner</option><option value="cut">From above</option></select></div>
   <div class="row"><label for="seed">House</label><input id="seed" type="range" min="1" max="60" step="1" value="1"><output id="seedV">1</output></div>
@@ -386,7 +386,9 @@ function roomKindFor(R,fi,nf){
   const r=R(); return r<0.4?'bedroom':r<0.72?'twin':'study';
 }
 // the ground floor's tiles: their pattern and colour
-function roomFloor(R){ const r=R(); return r<0.5?{surf:SCT,col:pick(R,RMC.cotto)}:r<0.82?{surf:SCM,col:pick(R,RMC.cement)}:{surf:SCQ,col:pick(R,RMC.chequer)}; }
+function roomFloor(R,hall=false){ const r=R();
+  if (hall) return r<0.6?{surf:SCQ,col:pick(R,RMC.chequer)}:{surf:SCM,col:pick(R,RMC.cement)};
+  return r<0.5?{surf:SCT,col:pick(R,RMC.cotto)}:r<0.82?{surf:SCM,col:pick(R,RMC.cement)}:{surf:SCQ,col:pick(R,RMC.chequer)}; }
 function furnishRoom(X,kind){
   const {gb,H,R,F,Hc,iw,zb,zf,ao}=X, C=RMC, dark=X.dark, wood=X.wood;
   const adder=M=>(t,x,y,z,sx,sy,sz,c,s=0,ry=0,rx=0,rz=0,loc=null)=>gb.add(t,mm(M,mat(x,y,z,sx,sy,sz,ry,rx,rz)),c,ao,s,loc);
@@ -420,7 +422,7 @@ function furnishRoom(X,kind){
   function wallSpot(w,h,y,walls=['B','L','R'],u=null){
     for (let t=0;t<14;t++){ const wl=walls[Math.floor(R()*walls.length)], [a,b]=span(wl); if (b-a<w+0.3) continue;
       const uu=u!==null&&t<3?u:a+w/2+0.15+R()*(b-a-w-0.3), y0=y-h/2, y1=y+h/2;
-      if (X.wins.some(v=>v.wall===wl && v.u+v.w/2>uu-w/2-0.4 && v.u-v.w/2<uu+w/2+0.4 && v.y+v.h/2+0.2>y0)) continue;   // clear of the window and its curtains
+      const cm=X.kind==='hall'?0.12:0.4; if (X.wins.some(v=>v.wall===wl && v.u+v.w/2>uu-w/2-cm && v.u-v.w/2<uu+w/2+cm && v.y+v.h/2+0.2>y0 && (X.kind!=='hall' || v.y-v.h/2-0.1<y1))) continue;   // clear of the window and its curtains
       if (used.some(q=>q[0]===wl && q[2]>uu-w/2-0.1 && q[1]<uu+w/2+0.1 && q[4]>y0-0.1 && q[3]<y1+0.1)) continue;
       if (wl==='F' && X.door!==null && Math.abs(uu-X.door)<w/2+0.8) continue;
       const p=onWall(wl,uu,y,0.15); if (tall.some(q=>q[4]>y0-F-0.05 && Math.abs(p.x-q[0])<q[2]+w/2 && Math.abs(p.z-q[1])<q[3]+w/2)) continue;
@@ -643,6 +645,113 @@ function furnishRoom(X,kind){
     for (let k=0;k<n;k++){ const [sx,sz]=spots[k], lx=sx*(tw/2+0.3), lz=sz*(td/2+0.3), cr=Math.cos(ry), sr=Math.sin(ry), cx=x+lx*cr+lz*sr, cz=z-lx*sr+lz*cr, face=ry+Math.atan2(-sx,-sz);
       chair(at(cx,cz,face),c); X.seat(cx,F+0.49,cz,Math.sin(face),Math.cos(face),0.49,'chair'); places.push([sx,sz]); }
     return places; };
+
+  // ---------- a station's ticket hall ----------
+  // a slatted bench w long with cast-iron ends and arms, its back to -z; its seats every half metre
+  function bench(a,w,x,z,ry){ const iron=C.iron;
+    for (let k=0;k<4;k++) a(T.box,0,0.42,-0.16+k*0.11,w,0.03,0.09,wood,SW,0,0,0,{});
+    for (let k=0;k<3;k++) a(T.box,0,0.55+k*0.13,-0.25,w,0.09,0.025,wood,SW,0.0,-0.12,0,{});
+    for (const e of [-1,1]){ const ex=e*(w/2-0.06); a(T.box,ex,0,0.08,0.05,0.44,0.05,iron); a(T.box,ex,0,-0.22,0.05,0.9,0.05,iron,0,0,-0.12);
+      a(T.box,ex,0.42,-0.06,0.05,0.04,0.42,iron); a(T.box,ex,0.62,-0.02,0.05,0.04,0.4,iron); a(T.box,ex,0.44,0.14,0.04,0.2,0.04,iron); }
+    if (w>2.2) a(T.box,0,0,-0.05,0.05,0.42,0.05,iron);
+    for (let k=0;k<Math.floor(w/0.55);k++){ const lx=-w/2+0.3+k*0.55+(w-Math.floor(w/0.55)*0.55)/2, c=Math.cos(ry), sn=Math.sin(ry);
+      X.seat(x+lx*c,F+0.45,z-lx*sn,Math.sin(ry),Math.cos(ry),0.45,'bench'); } }
+  // a luggage trolley, its deck along x, the handle at -x, with trunks and cases on it
+  function trolley(a){ const iron=C.iron;
+    a(T.box,0.05,0.3,0,1.3,0.05,0.62,wood,SW,0,0,0,{}); for (const e of [-1,1]) a(T.box,0.05,0.26,e*0.28,1.3,0.06,0.04,iron);
+    for (const e of [-1,1]){ a(T.cylC,0.45,0.25,e*0.36,0.5,0.06,0.5,iron,0,0,Math.PI/2); a(T.cylC,0.45,0.25,e*0.4,0.1,0.04,0.1,C.steel,0,0,Math.PI/2); }
+    a(T.box,-0.5,0,0,0.05,0.3,0.4,iron); for (const e of [-1,1]) a(T.box,-0.62,0.3,e*0.26,0.04,0.75,0.04,iron,0,0,0.25); a(T.cylC,-0.8,1.03,0,0.04,0.6,0.04,iron,0,Math.PI/2);
+    let y=0.35; const cases=[[0.8,0.42,0.5,pick(R,[hex('#5a3a22'),hex('#3a4a3a'),hex('#6a2a22')])],[0.6,0.36,0.22,pick(R,[hex('#8a6a40'),hex('#2f3f5a'),hex('#7a5a3a')])],[0.5,0.3,0.18,pick(R,[hex('#c9b48a'),hex('#6a2a22'),hex('#3a3a3a')])]];
+    for (const [w,d,h,c] of cases){ if (R()<0.2) continue; const x=0.1+(R()-0.5)*0.15, ry=(R()-0.5)*0.2; a(T.box,x,y,0,w,h,d,c,SCV,ry,0,0,{});
+      for (const e of [-1,1]) a(T.box,x+e*w*0.3,y+h*0.2,0,0.03,h*0.65,d+0.01,hex('#3a2818'),0,ry); a(T.box,x,y+h,0,0.14,0.03,0.03,hex('#2a2018'),0,ry); y+=h; } }
+  // a platform scale for luggage: an iron deck, a column at the back and a dial facing +z
+  function scale(a){ const iron=hex('#3f4a44'); a(T.box,0,0,0.05,0.7,0.12,0.6,iron); a(T.box,0,0.12,0.05,0.62,0.01,0.52,hex('#5a5a52'),SCR,0,0,0,{});
+    a(T.box,0,0,-0.27,0.16,1.15,0.12,iron); a(T.cylC,0,1.3,-0.24,0.42,0.1,0.42,iron,0,0,Math.PI/2); a(T.cylC,0,1.3,-0.18,0.34,0.01,0.34,C.cream,0,0,Math.PI/2);
+    a(T.boxC,0.04,1.33,-0.172,0.12,0.008,0.004,hex('#b8342c'),0,0,0,0.7); for (let k=0;k<10;k++){ const g=k/10*6.28; a(T.boxC,Math.sin(g)*0.14,1.3+Math.cos(g)*0.14,-0.173,0.008,0.03,0.003,C.ink,0,0,0,-g); } }
+  // a wall clock of the railway, its face d across, from the wall at p
+  function bigClock(p,d){ const a=hang(p); a(T.cylC,0,0,0.04,d,0.08,d,dark,0,0,Math.PI/2); a(T.cylC,0,0,0.085,d-0.08,0.01,d-0.08,C.white,0,0,Math.PI/2);
+    for (let k=0;k<12;k++){ const g=k/12*6.28, r=(d-0.08)/2-0.04; a(T.boxC,Math.sin(g)*r,Math.cos(g)*r,0.092,k%3?0.012:0.022,k%3?0.04:0.07,0.004,C.ink,0,0,0,-g); }
+    const h=R()*6.28, m=R()*6.28; a(T.boxC,Math.sin(h)*d*0.1,Math.cos(h)*d*0.1,0.096,0.022,d*0.24,0.004,C.ink,0,0,0,-h); a(T.boxC,Math.sin(m)*d*0.16,Math.cos(m)*d*0.16,0.098,0.014,d*0.36,0.004,C.ink,0,0,0,-m);
+    a(T.cylC,0,0,0.1,0.04,0.01,0.04,hex('#b8342c'),0,0,Math.PI/2); }
+  // the timetables: departures on yellow and arrivals on white, side by side in frames
+  function timetables(p){ const a=hang(p); for (const [e,c] of [[-1,hex('#f2d050')],[1,C.paper]]){ a(T.boxC,e*0.36,0,0.015,0.66,0.92,0.03,dark); a(T.boxC,e*0.36,0,0.031,0.58,0.84,0.004,c,SLB);
+      a(T.boxC,e*0.36,0.36,0.034,0.5,0.06,0.004,C.ink); } }
+  // a map of the line along the coast: the sea, the land, and the line in red with its stations
+  function lineMap(p,w,h){ const a=hang(p); a(T.boxC,0,0,0.015,w,h,0.03,dark); const iw2=w-0.1, ih=h-0.1;
+    a(T.boxC,0,0,0.031,iw2,ih,0.004,hex('#a9c8d8')); for (let k=0;k<5;k++){ const x=-iw2/2+iw2*(k+0.5)/5, hh=ih*(0.45+R()*0.3); a(T.boxC,x,ih/2-hh/2,0.033,iw2/5+0.01,hh,0.004,hex('#e6d6ae')); }
+    let px=-iw2/2+0.05, py=ih*(0.1+R()*0.1); for (let k=0;k<8;k++){ const nx=px+(iw2-0.1)/8, ny=clamp(py+(R()-0.5)*0.12,-ih*0.05,ih*0.3), dx=nx-px, dy=ny-py;
+      a(T.boxC,(px+nx)/2,(py+ny)/2,0.036,Math.hypot(dx,dy),0.014,0.004,hex('#b8342c'),0,0,0,Math.atan2(dy,dx)); a(T.cylC,px,py,0.038,0.035,0.004,0.035,C.white,0,0,Math.PI/2); px=nx; py=ny; } }
+  function noticeBoard(p){ const a=hang(p); a(T.boxC,0,0,0.015,0.9,0.62,0.03,dark); a(T.boxC,0,0,0.031,0.82,0.54,0.004,hex('#b08a5a'));
+    for (let k=0;k<5;k++) a(T.boxC,-0.3+k*0.15+(R()-0.5)*0.04,(R()-0.5)*0.2,0.034+k*0.001,0.14+R()*0.06,0.18+R()*0.08,0.002,pick(R,[C.paper,hex('#f2d050'),hex('#cfe0e8'),hex('#f0c8c0')]),SLB,0,0,(R()-0.5)*0.2); }
+  function letterBox(p){ const a=hang(p); a(T.boxC,0,0,0.1,0.32,0.46,0.2,hex('#b8342c')); a(T.boxC,0,0.25,0.1,0.36,0.04,0.24,hex('#9c2a28')); a(T.boxC,0,0.12,0.201,0.18,0.025,0.004,C.soot);
+    a(T.boxC,0,-0.08,0.201,0.2,0.12,0.004,C.paper,SLB); }
+  function poster(p,w,h){ const a=hang(p); a(T.boxC,0,0,0.012,w,h,0.02,C.ink); const k=R(), iw2=w-0.06, ih=h-0.06;
+    a(T.boxC,0,ih*0.2,0.023,iw2,ih*0.6,0.003,pick(R,[hex('#f2b35a'),hex('#8ec3df'),hex('#f0d9a8')])); a(T.boxC,0,-ih*0.05,0.024,iw2,ih*0.2,0.003,hex('#2f6a9a'));
+    a(T.sphLo,iw2*(k-0.5)*0.5,ih*0.3,0.026,iw2*0.25,iw2*0.25,0.004,hex('#f4e8c8')); a(T.boxC,0,-ih*0.35,0.024,iw2,ih*0.3,0.003,pick(R,[hex('#b8342c'),hex('#2f5d46'),hex('#f4efe6')]),SLB); }
+  // the booking office: a partition across the hall at xp, the office between it and the end wall on the side s, with
+  // a marble counter, a glazed screen and two ticket windows with brass grilles, and behind them the clerk's desks and
+  // stools, the ticket rack, a safe and shelves of ledgers
+  function bookingOffice(s){ const xp=s*(iw-2.4), z0=zb+0.95, z1=zf, L=z1-z0, zc=(z0+z1)/2, hs=-s, brass=C.brass;
+    X.take((xp+s*iw)/2+s*0.02,(zb+zf)/2,1.2,(zf-zb)/2,0,true);
+    room(T.box,xp,F,zc,0.08,1.0,L,wood,SW,0,0,0,{}); room(T.box,xp+hs*0.05,F,zc,0.02,0.12,L,dark);
+    for (let z=z0+0.4; z<z1-0.2; z+=0.8) room(T.box,xp+hs*0.045,F+0.25,z,0.01,0.6,0.6,dark,SW);
+    room(T.box,xp+hs*0.12,F+1.0,zc,0.36,0.05,L,C.marble,SS,0,0,0,{});
+    room(T.box,xp,F+2.55,zc,0.12,0.12,L+0.04,dark,SW); room(T.box,xp,F+2.67,zc,0.18,0.06,L+0.06,dark,SW);
+    const tw=[zc-1.0,zc+1.0];
+    const posts=[z0+0.03]; for (let z=z0+0.85; z<z1-0.3; z+=0.85) posts.push(z); posts.push(z1-0.03);
+    for (const z of posts) room(T.box,xp,F+1.05,z,0.07,1.5,0.06,dark,SW);
+    for (let i=0;i<posts.length-1;i++){ const za=posts[i]+0.03, zz=posts[i+1]-0.03, zm=(za+zz)/2, t=tw.find(q=>q>za-0.05 && q<zz+0.05);
+      if (t===undefined){ room(T.boxC,xp,F+1.8,zm,0.012,1.48,zz-za,hex('#dce6e6')); continue; }
+      // a ticket window: the opening over the counter with its grille, glass above, a pass hole in the counter and a plate over it
+      room(T.boxC,xp,F+2.2,zm,0.012,0.7,zz-za,hex('#dce6e6')); room(T.box,xp,F+1.82,zm,0.07,0.05,zz-za,dark,SW);
+      for (let z=za+0.05; z<zz-0.02; z+=0.05) room(T.box,xp,F+1.05,z,0.008,0.77,0.008,brass);
+      room(T.box,xp,F+1.05,zm,0.012,0.04,zz-za,brass); room(T.box,xp+hs*0.06,F+1.0,zm,0.14,0.055,0.32,C.marble.clone().multiplyScalar(0.85));
+      room(T.boxC,xp+hs*0.05,F+2.37,zm,0.02,0.16,0.5,hex('#2f5d46')); room(T.boxC,xp+hs*0.061,F+2.37,zm,0.003,0.1,0.4,hex('#d8c070'),SLB);
+      // behind it the clerk's desk and stool
+      room(T.box,xp+s*0.35,F,zm,0.6,0.95,0.9,wood,SW,0,0,0,{}); room(T.box,xp+s*0.35,F+0.95,zm,0.64,0.03,0.94,dark,SW);
+      for (let k=0;k<4;k++) room(T.box,xp+s*(0.2+R()*0.3),F+0.98,zm+(R()-0.5)*0.6,0.08,0.002,0.14,pick(R,[hex('#d8e8c8'),hex('#f0d8a8'),hex('#e8c8c8')]),0,R()*3);
+      room(T.cylS,xp+s*0.95,F,zm,0.34,0.62,0.34,dark); room(T.cylS,xp+s*0.95,F+0.62,zm,0.36,0.05,0.36,hex('#7a2f2a'));
+      X.take(xp+s*0.35,zm,0.3,0.45); }
+    X.take(xp+hs*0.14,zc,0.22,L/2);
+    // the ticket rack against the end wall, its pigeonholes holding card tickets of four colours, a safe and ledgers
+    const ex=s*iw, ra=at(ex-s*0.2,zc-0.3,s>0?-Math.PI/2:Math.PI/2);
+    ra(T.box,0,0,0,1.3,0.85,0.4,wood,SW); ra(T.box,0,0.85,-0.08,1.3,1.1,0.24,dark,SW);
+    for (let i=0;i<10;i++) for (let j=0;j<8;j++){ const x=-0.55+i*0.122, y=0.95+j*0.12; ra(T.box,x,y,0.04,0.1,0.004,0.005,dark.clone().multiplyScalar(0.7));
+      if (R()<0.85) ra(T.box,x,y+0.005,0.03,0.06,0.03+R()*0.02,0.012,pick(R,[hex('#c8d8a8'),hex('#e8c888'),hex('#e8b8b8'),hex('#e8e4d8')])); }
+    X.take(ex-s*0.2,zc-0.3,0.2,0.65);
+    const sa=at(ex-s*0.35,zf-0.5,s>0?-Math.PI/2:Math.PI/2); sa(T.box,0,0,0,0.6,0.7,0.6,hex('#2f4a3a')); sa(T.cylC,0.1,0.45,0.305,0.12,0.03,0.12,C.brass,0,0,Math.PI/2);
+    sa(T.box,-0.15,0.4,0.31,0.03,0.12,0.03,C.brass); sa(T.box,0,0.7,0,0.5,0.25,0.4,dark,SBK,0,0,0,{}); X.take(ex-s*0.35,zf-0.5,0.3,0.3);
+    const sp=onWall(s>0?'R':'L',zc+1.4,F+1.8); shelf(at(sp.x,sp.z,sp.ry,F),1.0,1.8,true);
+    { const pk=onWall(s>0?'R':'L',zb+0.8,F+2.1); bigClock(pk,0.36); }
+    used.push([s>0?'R':'L',zb,zf,F,Hc]);
+    // the office's lamp
+    room(T.cyl8,xp+s*1.2,F+2.3,zc,0.012,Hc-F-2.3,0.012,hex('#2a2624')); room(T.cone,xp+s*1.2,F+2.15,zc,0.38,0.2,0.38,hex('#3f5f4a')); room(T.sphLo,xp+s*1.2,F+2.16,zc,0.1,0.1,0.1,hex('#fff1c8'),13);
+    X.lamp(xp+s*1.2,F+2.05,zc,2.2,0.8);
+    return xp; }
+  function hallLamp(x,z){ const y=Math.min(F+3.3,Hc-0.6); room(T.cyl8,x,y+0.2,z,0.015,Hc-y-0.2,0.015,hex('#2a2624')); room(T.cylS,x,y+0.17,z,0.12,0.06,0.12,C.brass);
+    room(T.sph,x,y,z,0.42,0.42,0.42,hex('#fff4dc'),13); X.lamp(x,y-0.1,z,4.0,1.3); }
+  if (kind==='hall'){
+    const s=X.office||(R()<0.5?-1:1), xp=bookingOffice(s), hx0=Math.min(-s*iw,xp+s*0.0), hx1=Math.max(-s*iw,xp), hcx=(hx0+hx1)/2;
+    // the benches along the walls, under the windows, and a pair back to back in the middle of the hall
+    for (const wl of ['B','B','F',s>0?'L':'R']){ const w=wl==='L'||wl==='R'?2.0:2.4, b=place(w,0.62,0.95,[wl],0.15,true); if (b) bench(at(b.x,b.z,b.ry),w,b.x,b.z,b.ry); }
+    for (const dx of [-1.8,1.8]){ const w=2.4, m=placeFree(w,1.3,0,0.4,hcx+dx*(hx1-hx0)/9,0.0); if (m){ for (const e of [-1,1]){ const z=m.z+e*0.33, ry=e>0?0:Math.PI; bench(at(m.x,z,ry),w,m.x,z,ry); } } }
+    // luggage: a trolley with trunks and cases, and the scale by the office
+    { const t=placeFree(1.7,0.8,0,0.15); if (t) trolley(at(t.x,t.z,R()<0.5?0:Math.PI)); }
+    { const sc=place(0.75,0.7,1.5,['B','F'],0.1,true,xp-s*0.8); if (sc) scale(at(sc.x,sc.z,sc.ry)); }
+    // palms in pots by the door, and a bin
+    for (let k=0;k<2;k++){ const pl=place(0.55,0.55,1.4,['F','B'],0.05,true); if (pl) plant(at(pl.x,pl.z,0),true); }
+    { const bn=place(0.35,0.35,0.6,['F','B','L','R'],0.05,true); if (bn){ const a=at(bn.x,bn.z,0); a(T.cylS,0,0,0,0.32,0.55,0.32,hex('#3f4a44')); a(T.cylS,0,0.55,0,0.34,0.03,0.34,hex('#2a302c')); } }
+    // on the walls: the timetables, the clock, the map of the line, posters, a notice board and the letter box
+    { const p=wallSpot(1.5,0.95,F+1.65,['B','F',s>0?'L':'R']); if (p) timetables(p); }
+    { const p=wallSpot(0.75,0.75,F+3.0,['B','F']); if (p) bigClock(p,0.66); }
+    { const p=wallSpot(1.7,1.05,F+1.7,[s>0?'L':'R','B']); if (p) lineMap(p,1.6,1.0); }
+    for (let k=0;k<3;k++){ const p=wallSpot(0.6,0.85,F+1.65,['B','F',s>0?'L':'R']); if (p) poster(p,0.55,0.8); }
+    { const p=wallSpot(1.0,0.7,F+1.55,['B','F',s>0?'L':'R']); if (p) noticeBoard(p); }
+    { const p=wallSpot(0.4,0.6,F+1.2,['F','B']); if (p) letterBox(p); }
+    // the lamps down the hall
+    const n=Math.max(2,Math.round((hx1-hx0)/3)); for (let k=0;k<n;k++) hallLamp(hx0+(hx1-hx0)*(k+0.5)/n,0);
+    return;
+  }
   if (kind==='kitchen'){
     const fireW=R()<0.55?'range':'hearth', side=R()<0.5?'L':'R';
     let fire=null; if (fireW==='range'){ fire=place(0.95,0.62,9,[side,side==='L'?'R':'L','B'],0.1); if (fire) range(at(fire.x,fire.z,fire.ry)); }
@@ -826,34 +935,43 @@ const SIZES={s:[3.4,4.2],m:[4.0,5.0],l:[4.6,6.0]};
 let built=null, lights=[];
 function build(){
   if (built){ scene.remove(built); built.geometry.dispose(); } for (const l of lights) scene.remove(l); lights=[];
-  const [W,Dd]=SIZES[state.size], iw=W/2, zb=-Dd/2, zf=Dd/2, F=0.1, Hc=2.75, ground=state.kind==='kitchen'||state.kind==='parlour';
+  const hall=state.kind==='hall', [W,Dd]=hall?[13.4,6.4]:SIZES[state.size], iw=W/2, zb=-Dd/2, zf=Dd/2, F=0.1, Hc=hall?4.9:2.75, ground=hall||state.kind==='kitchen'||state.kind==='parlour';
   const R=rng(state.seed*7919+STALL_SEEDS[state.kind]), gb=new GB(0), H=mat(0,0,0);
   const wallC=pick(R,ROOM_WALLS).clone(), dadoC=pick(R,ROOM_DADO), wood=pick(R,ROOM_WOOD), dark=wood.clone().multiplyScalar(0.6);
   // the windows: one in each side wall and now and then one in the back, at the game's height and size
   const wins=[]; const wy=F+1.35, wh=0.78;
-  if (R()<0.8) wins.push({wall:'L',u:zb+0.8+R()*(Dd-1.6),y:wy,w:0.5+R()*0.2,h:wh});
+  // a ticket hall has the station's tall windows, two in the front and four in the back, and the windows of the floor
+  // above, which look into it
+  if (hall){ for (const x of [-2.1,2.1]) wins.push({wall:'F',u:x,y:1.9,w:0.9,h:2.0}); for (const x of [-4.6,-1.6,1.6,4.6]) wins.push({wall:'B',u:x,y:1.9,w:0.9,h:2.0});
+    for (let k=0;k<2;k++){ const u=(R()-0.5)*12; if (!wins.some(v=>v.wall==='F' && Math.abs(v.u-u)<0.8)) wins.push({wall:'F',u,y:3.55,w:0.5,h:0.78}); } if (R()<0.5) wins.push({wall:R()<0.5?'L':'R',u:(R()-0.5)*4.4,y:3.55,w:0.5,h:0.78}); }
+  else { if (R()<0.8) wins.push({wall:'L',u:zb+0.8+R()*(Dd-1.6),y:wy,w:0.5+R()*0.2,h:wh});
   if (R()<0.8) wins.push({wall:'R',u:zb+0.8+R()*(Dd-1.6),y:wy,w:0.5+R()*0.2,h:wh});
-  if (R()<0.45 || !wins.length) wins.push({wall:'B',u:(R()-0.5)*(W-1.6),y:wy,w:0.6,h:wh});
-  const door=ground?(R()-0.5)*(W-1.8):null;
+  if (R()<0.45 || !wins.length) wins.push({wall:'B',u:(R()-0.5)*(W-1.6),y:wy,w:0.6,h:wh}); }
+  const door=hall?0:ground?(R()-0.5)*(W-1.8):null;
   // the shell: the floor, three walls with their window openings and reveals, a dado on the ground floor, the ceiling
   // and its beams (left out from above)
-  const fl=ground?roomFloor(R):{surf:SW,col:wood.clone().multiplyScalar(1.15)};
+  const fl=ground?roomFloor(R,hall):{surf:SW,col:wood.clone().multiplyScalar(1.15)};
   gb.add(T.box,mat(0,F-0.1,0,W,0.1,Dd),fl.col,0,fl.surf,{});
-  const T_=0.3, wall=(wl)=>{ const u0=wl==='B'?-iw:zb, u1=wl==='B'?iw:zf, ws=wins.filter(v=>v.wall===wl).sort((a,b)=>a.u-b.u);
-    const seg=(a,b,y0,y1)=>{ if (b-a<1e-3||y1-y0<1e-3) return; const c=(a+b)/2, l=b-a;
-      if (wl==='B') gb.add(T.box,mat(c,y0,zb-T_/2,l,y1-y0,T_),wallC,0); else gb.add(T.box,mat((wl==='L'?-1:1)*(iw+T_/2),y0,c,T_,y1-y0,l),wallC,0); };
-    let a=u0; for (const v of ws){ seg(a,v.u-v.w/2,F,Hc); seg(v.u-v.w/2,v.u+v.w/2,F,v.y-v.h/2); seg(v.u-v.w/2,v.u+v.w/2,v.y+v.h/2,Hc); a=v.u+v.w/2;
-      const fr=(dx,dy,sx,sy)=>{ const t=wl==='B'?mat(v.u+dx,v.y+dy,zb-T_+0.05,sx,sy,0.05):mat((wl==='L'?-1:1)*(iw+T_-0.05),v.y+dy,v.u+dx,0.05,sy,sx); gb.add(T.boxC,t,dark,null); };
-      for (const dx of [-v.w/2+0.02,0,v.w/2-0.02]) fr(dx,0,0.04,v.h); fr(0,v.h/2-0.02,v.w,0.04); fr(0,0.08,v.w,0.04);
-      gb.add(T.boxC,wl==='B'?mat(v.u,v.y-v.h/2-0.025,zb-T_/2+0.02,v.w+0.16,0.05,T_+0.04):mat((wl==='L'?-1:1)*(iw+T_/2-0.02),v.y-v.h/2-0.025,v.u,T_+0.04,0.05,v.w+0.16),wallC.clone().multiplyScalar(0.92),null); }
+  // each wall as boxes round its openings: the windows, with casement frames and a sill, and the doorway in the front
+  const T_=0.3, wall=(wl)=>{ const across=wl==='B'||wl==='F', u0=across?-iw:zb, u1=across?iw:zf, out=wl==='B'||wl==='L'?-1:1;
+    const ops=wins.filter(v=>v.wall===wl).map(v=>({u:v.u,w:v.w,y0:v.y-v.h/2,y1:v.y+v.h/2,v}));
+    if (wl==='F' && door!==null) ops.push({u:door,w:1.0,y0:F,y1:F+2.1});
+    ops.sort((a,b)=>a.u-b.u);
+    const at=(u,y0,y1,l,k)=>across?mat(u,y0,(out>0?zf:zb)+out*k,l,y1-y0,T_):mat(out*(iw+k),y0,u,T_,y1-y0,l);
+    const seg=(a,b,y0,y1)=>{ if (b-a<1e-3||y1-y0<1e-3) return; gb.add(T.box,at((a+b)/2,y0,y1,b-a,T_/2),wallC,0); };
+    const pc=(u,y,k,sx,sy,sz)=>across?mat(u,y,(out>0?zf:zb)+out*k,sx,sy,sz):mat(out*(iw+k),y,u,sz,sy,sx);
+    let a=u0; for (const o of ops){ seg(a,o.u-o.w/2,F,Hc); seg(o.u-o.w/2,o.u+o.w/2,F,o.y0); seg(o.u-o.w/2,o.u+o.w/2,o.y1,Hc); a=o.u+o.w/2;
+      const v=o.v; if (!v) continue;
+      for (const dx of [-v.w/2+0.02,0,v.w/2-0.02]) gb.add(T.boxC,pc(v.u+dx,v.y,T_-0.05,0.04,v.h,0.05),dark,null);
+      for (const dy of [v.h/2-0.02,0.08]) gb.add(T.boxC,pc(v.u,v.y+dy,T_-0.05,v.w,0.04,0.05),dark,null);
+      gb.add(T.boxC,pc(v.u,v.y-v.h/2-0.025,T_/2-0.02,v.w+0.16,0.05,T_+0.04),wallC.clone().multiplyScalar(0.92),null); }
     seg(a,u1,F,Hc);
-    if (ground){ const ins=0.01; if (wl==='B') gb.add(T.box,mat(0,F,zb+ins/2,W,0.95,ins),dadoC,0); else gb.add(T.box,mat((wl==='L'?-1:1)*(iw-ins/2),F,0,ins,0.95,Dd),dadoC,0); } };
+    if (ground){ const ins=0.01; for (const [p,q] of (()=>{ const r=[]; let c=u0; for (const o of ops.filter(o=>o.y0<F+0.95)){ r.push([c,o.u-o.w/2]); c=o.u+o.w/2; } r.push([c,u1]); return r; })()) if (q-p>1e-3)
+      gb.add(T.box,across?mat((p+q)/2,F,(out>0?zf:zb)-out*ins/2,q-p,0.95,ins):mat(out*(iw-ins/2),F,(p+q)/2,ins,0.95,q-p),dadoC,0); } };
   for (const wl of ['B','L','R']) wall(wl);
   if (state.view!=='cut'){ gb.add(T.box,mat(0,Hc,0,W+0.6,0.12,Dd+0.6),wood.clone().multiplyScalar(1.15),null,SW);
     for (let z=zb+0.6; z<zf-0.3; z+=0.85) gb.add(T.box,mat(0,Hc-0.16,z,W,0.16,0.14),dark,null,SW);
-    // the front wall, with the doorway on the ground floor, seen from inside
-    const fz=zf+T_/2, dw=1.0; if (door!==null){ gb.add(T.box,mat((-iw+door-dw/2)/2,F,fz,door-dw/2+iw,Hc-F,T_),wallC,0); gb.add(T.box,mat((iw+door+dw/2)/2,F,fz,iw-door-dw/2,Hc-F,T_),wallC,0); gb.add(T.box,mat(door,F+2.1,fz,dw,Hc-F-2.1,T_),wallC,0); }
-    else gb.add(T.box,mat(0,F,fz,W,Hc-F,T_),wallC,0); }
+    wall('F'); }
   // the room as furnishRoom sees it
   const free=[], seats=[];
   const X={gb,H,ao:0,R,F,Hc,iw,zb,zf,wins,door,wallC,dark,wood,
@@ -867,12 +985,12 @@ function build(){
   document.getElementById('stats').textContent=`Triangles ${Math.round(gb.p.length/9)}, places to sit ${seats.length}, lamps ${lights.length}`;
   window.__room={X,free,seats};
 }
-const STALL_SEEDS={kitchen:11,parlour:23,bedroom:37,twin:41,study:53};
+const STALL_SEEDS={kitchen:11,parlour:23,bedroom:37,twin:41,study:53,hall:67};
 const ROOM_WALLS=['#f2ece2','#efe6d6','#f4efe6','#ece3d3','#f1e7d8'].map(hex), ROOM_DADO=['#b9a27e','#8fa79a','#9fb0bf','#c39a7a','#a8a08a'].map(hex);
 const ROOM_WOOD=['#7a5a3e','#6e4e34','#86664a'].map(hex);
 function setLit(){ for (const l of lights) l.intensity=state.lit*3.0*(l.userData.k||1); hemi.intensity=1.0+0.9*(1-state.lit); sun.intensity=2.2*(1-0.6*state.lit);
   document.getElementById('litV').textContent=state.lit.toFixed(2); }
-function aim(){ const [W,Dd]=SIZES[state.size], V={door:[[0.3,1.6,Dd/2-0.15],[0,1.0,-Dd/2+0.5]],corner:[[W/2-0.35,1.7,-Dd/2+0.4],[-0.5,0.8,Dd/2-0.8]],cut:[[0.6,Dd*1.15+1.5,Dd*0.9],[0,0.4,0]]}[state.view];
+function aim(){ const [W,Dd]=state.kind==='hall'?[13.4,6.4]:SIZES[state.size], V={door:[[0.3,1.6,Dd/2-0.15],[0,1.0,-Dd/2+0.5]],corner:[[W/2-0.35,1.7,-Dd/2+0.4],[-0.5,0.8,Dd/2-0.8]],cut:[[0.6,Math.max(W,Dd)*1.0+1.5,Dd*0.9+W*0.3],[0,0.4,0]]}[state.view];
   camera.position.set(...V[0]); controls.target.set(...V[1]); controls.update(); }
 for (const [id,key] of [['kind','kind'],['size','size'],['view','view']]){ const el=document.getElementById(id); el.value=state[key]; el.onchange=()=>{ state[key]=el.value; build(); }; }
 const seedEl=document.getElementById('seed'); seedEl.value=state.seed; document.getElementById('seedV').textContent=state.seed;
