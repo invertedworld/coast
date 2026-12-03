@@ -5675,7 +5675,12 @@ function buildHarbour(gb,ch,R,H){
     if (!open){ const [px,pz]=localToWorld({x,z,rot},outer*1.7,0); ch.obbs.push({x:px,z:pz,hw:0.3,hd:len/2,rot,top:Infinity}); }
   };
   const S=H.sd;
-  const arms=[-1,1].map(sd=>{ const xa=H.x+sd*H.W/2; return {sd,xa,z0:coastZ(S,xa)+S*4,z1:H.zo}; });
+  // each arm runs from 4 m inland of the shore, or, where a goods line runs along the shore there, from where both
+  // corners of its end stand 2.6 m or more from the line's middle, so that the train passes clear of it
+  const arms=[-1,1].map(sd=>{ const xa=H.x+sd*H.W/2; let z0=coastZ(S,xa)+S*4;
+    const Bs=branchesAt(xa).filter(B=>B.sd===S && brIn(B,xa,3));
+    for (let k=0;k<40 && Bs.some(B=>Math.min(brPerp(B,xa-2.05,z0),brPerp(B,xa+2.05,z0))<2.6);k++) z0-=S*0.25;
+    return {sd,xa,z0,z1:H.zo}; });
   for (const A of arms){
     const n=Math.ceil(Math.abs(A.z0-A.z1)/2), len=Math.abs(A.z0-A.z1)/n;
     for (let k=0;k<n;k++) seg(A.xa,A.z0-S*(k+0.5)*len,len+0.02,0,A.sd);
@@ -13367,10 +13372,13 @@ const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.tran
 // the angle of the speedometer's needle for a speed in metres a second, over 0 to 150 km/h
 const speedoAngle=v=>-(-2.35619+4.71239*clamp(Math.abs(v)*3.6/150,0,1));
 // the lamps on the cab front: two low and one high, white or red
-const LOCO_LAMP_GEO=new THREE.CylinderGeometry(0.15,0.15,0.08,16).rotateX(Math.PI/2);
+// (the lamp's lens, white or red, faces forward only, in a dark housing, so that from the cab behind it, over a
+// shunter's bonnet, it is the housing that is seen)
+const LOCO_LAMP_GEO=new THREE.CircleGeometry(0.15,16).translate(0,0,0.041);
+const LOCO_LAMP_BODY=new THREE.CylinderGeometry(0.17,0.17,0.08,16).rotateX(Math.PI/2), lampBody=new THREE.MeshLambertMaterial({color:hex('#26262a')});
 const lampWhite=new THREE.MeshBasicMaterial({color:hex('#fff6dc')}), lampRed=new THREE.MeshBasicMaterial({color:hex('#ff2a18')});
 function locoLamps(m,L=LOCO_L,top=3.25){ const out=[];
-  for (const [x,y] of [[-0.95,1.3],[0.95,1.3],[0,top]]){ const l=new THREE.Mesh(LOCO_LAMP_GEO,lampWhite); l.position.set(x,y,L/2+0.04); m.add(l); out.push(l); }
+  for (const [x,y] of [[-0.95,1.3],[0.95,1.3],[0,top]]){ const l=new THREE.Mesh(LOCO_LAMP_GEO,lampWhite); l.position.set(x,y,L/2+0.04); l.add(new THREE.Mesh(LOCO_LAMP_BODY,lampBody)); m.add(l); out.push(l); }
   return out; }
 // The shunter that works the goods lines: 8 m long on three axles, a tall cab at its inner end and a long, narrow
 // bonnet over the engine towards its outer end, with walkways and handrails along it, in blue with yellow and
@@ -15233,7 +15241,8 @@ function furnishRoom(X,kind){
     const wr=place(1.1,0.62,2.1,['B','L','R','F'],0.05); if (wr) wardrobe(at(wr.x,wr.z,wr.ry),1.1);
     const dw=place(0.95,0.5,1.5,['B','L','R','F'],0.05,true); if (dw) drawers(at(dw.x,dw.z,dw.ry),0.95);
     if (!twin && R()<0.55){ const ws=place(0.78,0.5,1.1,['B','L','R','F'],0.05,true); if (ws) washstand(at(ws.x,ws.z,ws.ry)); }
-    { const c=placeFree(0.5,0.5,R()*6,0.05); if (c){ chair(at(c.x,c.z,c.ry),dark); if (R()<0.6) clothesOn(at(c.x,c.z,c.ry)); X.seat(c.x,F+0.49,c.z,Math.sin(c.ry),Math.cos(c.ry),0.49,'chair'); } }
+    // (the chair stands against a wall facing into the room, or else turned towards the room's middle)
+    { let c=place(0.5,0.5,0.9,['B','L','R','F'],0.05); if (!c){ c=placeFree(0.5,0.5,0,0.12); if (c) c.ry=Math.atan2(-c.x,(zb+zf)/2-c.z); } if (c){ chair(at(c.x,c.z,c.ry),dark); if (R()<0.6) clothesOn(at(c.x,c.z,c.ry)); X.seat(c.x,F+0.49,c.z,Math.sin(c.ry),Math.cos(c.ry),0.49,'chair'); } }
     if (R()<0.5){ const p=wallSpot(0.5,0.4,F+1.55); if (p) picture(p,0.5,0.4); }
     hangingLamp(0,(zb+zf)/2,Math.floor(R()*2));
     for (const v of winsAll){ if (R()<0.9) curtains(v); sillPlants(v); }
@@ -15246,7 +15255,11 @@ function furnishRoom(X,kind){
     if (R()<0.7){ const w=1.0+R()*0.3, sb=place(w,0.45,0.85,['B','L','R','F'],0.05); if (sb) sideboard(at(sb.x,sb.z,sb.ry),w); }
     if (R()<0.6){ const pl=place(0.45,0.45,1.2,['B','L','R'],0.05); if (pl) plant(at(pl.x,pl.z,0),true); }
     if (R()<0.6){ const p=wallSpot(0.36,0.36,F+1.95); if (p) clockOn(p); }
-    { const a=placeFree(0.85,0.85,R()*6,0.1); if (a){ sofa(at(a.x,a.z,a.ry),0.85,fabric); X.seat(a.x+Math.sin(a.ry)*0.1,F+0.5,a.z+Math.cos(a.ry)*0.1,Math.sin(a.ry),Math.cos(a.ry),0.5,'chair');
+    // (the armchair stands with its back to a wall, facing into the room, or where no wall has room for it, in the open
+    // turned towards the room's middle)
+    { let a=place(0.85,0.85,0.9,['B','L','R','F'],0.1);
+      if (!a){ a=placeFree(0.85,0.85,0,0.2); if (a) a.ry=Math.atan2(-a.x,(zb+zf)/2-a.z); }
+      if (a){ sofa(at(a.x,a.z,a.ry),0.85,fabric); X.seat(a.x+Math.sin(a.ry)*0.1,F+0.5,a.z+Math.cos(a.ry)*0.1,Math.sin(a.ry),Math.cos(a.ry),0.5,'chair');
         const lx=a.x+Math.cos(a.ry)*0.65, lz=a.z-Math.sin(a.ry)*0.65; if (X.fits(lx,lz,0.18,0.18)){ X.take(lx,lz,0.18,0.18); standardLamp(lx,lz); }
         const rx=a.x+Math.sin(a.ry)*0.5, rz=a.z+Math.cos(a.ry)*0.5; rug(rx,rz,1.6,1.1,pick(R,C.rug),a.ry); X.take(rx,rz,0.6,0.6,0,true); } }
     if (R()<0.6){ const g=placeFree(0.45,0.45,0,0.05); if (g) globe(at(g.x,g.z,R()*6)); }
@@ -16557,11 +16570,13 @@ function coachValid(lx,lz){
   return b<=0.2;                                                    // the doorway in the partition
 }
 // in a locomotive's cab: the floor clear of the desks, the seats and the fittings on the bulkhead, and the doorway on the
-// platform's side while its door stands open
+// platform's side while its door stands open. The seats stand beside the doors, so that the way between a door and the
+// middle of the cab is the strip behind the seat's back (CAB_PASS), from 1.8 m to 1.7 m behind the cab's front
+const CAB_PASS=LOCO_L/2-1.75;
 function cabValid(lx,lz){
   const F=LOCO_L/2, b=Math.abs(lx), c=train.cars[co.car];
-  if (b<=1.05) return lz>=F-2.05 && lz<=F-1.0 && !(Math.abs(b-0.62)<0.3 && lz>F-1.75 && lz<F-1.08);
-  return c.cabOpen>0.9 && Math.sign(lx)===c.pside && lz>LOCO.DZ0+0.15 && lz<LOCO.DZ1-0.15 && b<=CW/2+1.0; }
+  if (b<=1.05) return lz>=F-2.05 && lz<=F-1.0 && !(Math.abs(b-0.62)<0.28 && lz>F-1.7 && lz<F-1.08);
+  return c.cabOpen>0.9 && Math.sign(lx)===c.pside && lz>LOCO.DZ0+0.1 && lz<LOCO.DZ1-0.15 && b<=CW/2+1.0; }
 const walkValid=(lx,lz)=>train.cars[co.car].loco?cabValid(lx,lz):coachValid(lx,lz);
 function coachEnter(i,lx,lz){ co.car=i; co.lx=lx; co.lz=lz; co.yaw=yaw-train.cars[i].m.rotation.y-Math.PI; co.pitch=fpPitch; mode='coach'; }
 function coachStep(dt,turnIn){
@@ -16584,6 +16599,9 @@ function coachStep(dt,turnIn){
     const nx=co.lx+(sy*wz-cy*wx)*sp, nz=co.lz+(cy*wz+sy*wx)*sp;
     if (walkValid(nx,nz)){ co.lx=nx; co.lz=nz; }
     // walking at a narrow opening (the doorway into the saloon or the gangway) eases the walker to its centre
+    // and in a cab, walking across it between a door and its middle eases the walker into the strip behind the seat
+    else if (cab && Math.abs(nx-co.lx)>1e-4 && Math.abs(co.lx)<1.3 && co.lz>LOCO.DZ0 && co.lz<LOCO.DZ1-0.05 && Math.abs(co.lz-CAB_PASS)>1e-3){
+      const st=Math.abs(nx-co.lx), z2=co.lz+clamp(CAB_PASS-co.lz,-st,st); if (walkValid(co.lx,z2)) co.lz=z2; if (walkValid(nx,co.lz)) co.lx=nx; }
     else if (!cab && Math.abs(nz-co.lz)>1e-4 && coachValid(clamp(nx,-0.12,0.12),nz)){ co.lx+=clamp(clamp(nx,-0.12,0.12)-co.lx,-Math.abs(nz-co.lz),Math.abs(nz-co.lz)); if (coachValid(co.lx,nz)) co.lz=nz; }
     else if (walkValid(nx,co.lz)) co.lx=nx; else if (walkValid(co.lx,nz)) co.lz=nz; }
   // doors closing on someone in the doorway put them back inside
