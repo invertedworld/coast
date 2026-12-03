@@ -28,7 +28,7 @@
 <div id="panel">
   <div class="row sel"><label for="view">View</label><select id="view">
     <option value="driver">Driver's seat</option><option value="desk">Driver's desk</option><option value="second">Second man's seat</option>
-    <option value="back">From the windscreen</option><option value="cut">From above</option><option value="outside">Outside</option></select></div>
+    <option value="back">From the windscreen</option><option value="aft">To the machine room</option><option value="corridor">Machine room</option><option value="end">Coupled end</option><option value="cut">From above</option><option value="outside">Outside</option></select></div>
   <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="150" step="1" value="60"><output id="speedV">60 km/h</output></div>
   <div class="row"><label for="night">Night</label><input id="night" type="range" min="0" max="1" step="0.05" value="0"><output id="nightV">0.00</output></div>
   <div class="stats" id="stats"></div>
@@ -457,7 +457,7 @@ const CAB_GLSL=`
 void cabPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k, inout float amp){
   float fw=max(max(abs(dFdx(fl.x))+abs(dFdy(fl.x)),abs(dFdx(fl.y))+abs(dFdy(fl.y))),1e-6);
   amp=1.0-smoothstep(20.0,40.0,dist);
-  if (s<34.5){ if (abs(n.y)>0.98 && false) return;
+  if (s<34.5){
     float R=s<33.5?0.1:0.065; vec2 p=fl-vec2(R); p.y=-p.y; float r=length(p)/R;
     if (r>1.0) return;
     float a=atan(p.x,p.y), t=(a+2.35619)/4.71239, aa=fw/R;
@@ -488,18 +488,6 @@ void cabPat(float s, vec3 n, vec2 fl, float dist, inout vec3 col, inout float k,
 }
 #undef GFC
 `;
-
-/* The locomotive: a square-fronted diesel for a branch-line service, 13 m long, in the coaches' green with a cream
-   band, a red buffer beam, a flat cab front with two windscreens, radiator fans on the roof and louvred grilles along
-   the machine room. Its other end is flat, with buffers and gangway bellows, and is coupled to the coaches; the
-   train has one at each end. The lamps on the cab front are separate meshes so that they can show white at the
-   front of the train and red at the rear.
-   The cab, the last 2.4 m at the front, is hollow: walls of two skins, green outside and lined within, round the
-   windscreens, a side window and a door each side, and a bulkhead to the machine room. The driver sits on the right
-   (at -x) at a desk under the windscreen, with the gauges on a raked panel and the controls before him; the second
-   man sits on the left at a smaller desk with the radio. The glass is built apart (LOCO.glass), to be drawn
-   transparent, and the speedometer's needle is a mesh of its own, turned by the train's speed about LOCO.speedo.
-   cut leaves out the roof and the cab's ceiling, so that the cab can be seen from above. */
 const LOCO_L=13;
 function buildLoco(cut=false){
   const gb=new GB(), gl=new GB(), L=LOCO_L, W=2.8, H=2.7, y0=0.95, green=hex('#2f5d46'), cream=hex('#efe3c8'), dark=hex('#2a2a2e'),
@@ -520,9 +508,14 @@ function buildLoco(cut=false){
       for (const h of hs){ box(a,b,c,h[2]); c=h[3]; } box(a,b,c,v1); } };
   const lining=v=>v<2.0?lower:upper;
   // the machine room's body and the cab's underframe; the cream band along the machine room; the curved roof
-  A(T.box,0,y0,(-L/2+ZB)/2,W,H,ZB+L/2,green);
+  // (the machine room is hollow along its middle: a corridor CX either side of it, from the floor to its ceiling at CC,
+  // runs from the bulkhead's door to the doorway in the coupled end, between the machinery either side)
+  const CX=0.36, CC=3.2, ZM=(-L/2+ZB)/2, LM=ZB+L/2;
+  A(T.box,0,y0,ZM,W,FL-0.02-y0,LM,green);
+  for (const sx of [-1,1]) A(T.box,sx*(CX+W/2)/2,FL-0.02,ZM,W/2-CX,y0+H-FL+0.02,LM,green);
+  A(T.box,0,CC,ZM,2*CX,y0+H-CC,LM,green);
   A(T.box,0,y0,(ZB+F)/2,W,FL-0.02-y0,F-ZB,green);
-  A(T.box,0,1.95,(-L/2+ZB)/2-0.005,W+0.02,0.55,ZB+L/2+0.01,cream);
+  for (const sx of [-1,1]){ A(T.box,sx*(W/2+0.005),1.95,ZM-0.005,0.01,0.55,LM+0.01,cream); A(T.box,sx*(CX+W/2+0.01)/2,1.95,-L/2-0.005,W/2+0.01-CX,0.55,0.01,cream); }
   // (the roof meets the tops of the walls, and its underside stays above the cab's ceiling)
   if (!cut) gb.add(T.cylC, mat(0,y0+H,0,W,L-0.1,0.6,0,Math.PI/2), roofC, null);
   // the front: two windscreens either side of a pillar, the outer skin green with the cream band below them and on the
@@ -574,7 +567,45 @@ function buildLoco(cut=false){
   // the coupled end: buffers, coupling and gangway bellows, as on the coaches
   for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,-(F+0.2),0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,-(F+0.39),0.46,0.04,0.46,0,Math.PI/2), dark, null); }
   A(T.boxC,0,0.75,-(F+0.15),0.3,0.22,0.3,dark);
-  A(T.box,0,1.05,-(F+0.2),1.5,2.3,0.4,hex('#1e1f22'));
+  // (the bellows hollow, with a floor plate, meeting the coach's halfway across the gap)
+  { const bel=hex('#1e1f22'), zc=-(F+0.2);
+    for (const sx of [-1,1]) A(T.box,sx*0.64,1.25,zc,0.22,1.9,0.4,bel);
+    A(T.box,0,3.15,zc,1.52,0.2,0.4,bel); A(T.box,0,1.05,zc,1.5,0.2,0.4,hex('#4a4640')); }
+  // ---- the machine room's corridor
+  // the floor of chequer plate, the ceiling with three lamps, and a frame round the doorway in the coupled end
+  A(T.box,0,FL-0.02,ZM,2*CX,0.02,LM,hex('#8d9093'),SCP,0,0,0,{});
+  A(T.box,0,CC-0.012,ZM,2*CX,0.013,LM,upper);
+  for (const z of [-L/2+1.6,-L/2+5.0,ZB-1.6]){ A(T.boxC,0,CC-0.03,z,0.16,0.035,0.42,hex('#fff1c8'),6); A(T.boxC,0,CC-0.016,z,0.22,0.01,0.5,chromeC); }
+  for (const sx of [-1,1]) A(T.box,sx*(CX-0.03),FL,-L/2+0.04,0.06,CC-FL,0.08,dark);
+  A(T.box,0,CC-0.1,-L/2+0.04,2*CX,0.09,0.08,dark);
+  // either side, the machinery's faces, panelled, in three stretches: the radiator's louvres at the coupled end; the
+  // engine's casing (at -x) or the electrical cabinets (at +x) along the middle; and the generator's and the
+  // compressor's housings next to the bulkhead. A face is a skin 1 cm proud of the body, with its doors, handles and
+  // gauges standing out from it; a pipe and a hand rail run the length of each side
+  { const casC=hex('#5d6b63'), cabC=hex('#7d8780'), radC=hex('#4c5255'), lvC=hex('#2c3033'), genC=hex('#6b746f'), labC=hex('#e8e4d4');
+    const face=(sx,z0,z1,c)=>A(T.box,sx*(CX-0.005),FL,(z0+z1)/2,0.012,CC-0.012-FL,z1-z0,c);
+    const z0=-L/2+0.08, zr=-L/2+2.2, zg=ZB-2.0;
+    for (const sx of [-1,1]){ const xf=sx*(CX-0.011);
+      face(sx,z0,zr,radC);
+      for (let y=FL+0.25;y<CC-0.2;y+=0.09) A(T.boxC,xf-sx*0.006,y,(z0+zr)/2,0.012,0.025,zr-z0-0.3,lvC);
+      face(sx,zr,zg,sx<0?casC:cabC); face(sx,zg,ZB,genC);
+      // doors along the middle: on the engine's casing, wide access doors with two handles; on the cabinets, tall
+      // narrow doors with a label, a handle and, on two of them, a row of lamps
+      const n=sx<0?4:6, dw=(zg-zr)/n;
+      for (let k=0;k<n;k++){ const zc=zr+(k+0.5)*dw;
+        A(T.boxC,xf-sx*0.004,(FL+0.15+CC-0.15)/2,zc,0.008,CC-0.3-FL,dw-0.04,sx<0?hex('#566358'):hex('#76807a'));
+        if (sx<0){ for (const y of [1.9,2.7]) A(T.boxC,xf-sx*0.025,y,zc+dw/2-0.12,0.03,0.03,0.12,chromeC); }
+        else { A(T.boxC,xf-sx*0.025,2.1,zc+dw/2-0.1,0.03,0.14,0.03,chromeC); A(T.boxC,xf-sx*0.009,2.75,zc,0.004,0.06,0.16,labC);
+          if (k===1||k===4) for (let j=0;j<4;j++) A(T.cylC,xf-sx*0.012,2.5,zc-0.12+j*0.08,0.035,0.016,0.035,[hex('#3a9a4a'),hex('#d9b23a'),hex('#c8281e'),hex('#f0efe8')][j],0,0,sx*Math.PI/2); } }
+      // on the generator's housing, a panel of two gauges; on the compressor's, a gauge
+      for (const [zc,yc] of sx<0?[[zg+0.55,2.3],[zg+1.05,2.3]]:[[zg+0.8,2.3]]){
+        const M=mat(xf-sx*0.016,yc-0.085,zc,1,1,1,-sx*Math.PI/2); gb.add(T.box,mm(M,mat(0,-0.02,-0.01,0.21,0.21,0.012)),hex('#3c4144'),null);
+        gb.add(T.box,mm(M,mat(0,0,0,0.17,0.17,0.008)),panelC,null,SDS,{});
+        const a=-2.35619+4.71239*(0.35+0.2*Math.abs(zc%1)); gb.add(T.box,mm(M,mat(0,0.085,0.006,0.004,0.07,0.003,0,0,-a)),black,null); }
+      // a pipe low along the side, and a hand rail at waist height on brackets
+      A(T.cylC,xf-sx*0.05,FL+0.22,ZM,0.06,LM-0.2,0.06,sx<0?hex('#8a3a2a'):hex('#3a5a8a'),0,0,Math.PI/2);
+      A(T.cylC,xf-sx*0.07,FL+0.95,ZM,0.035,LM-0.6,0.035,chromeC,0,0,Math.PI/2);
+      for (let z=-L/2+0.6;z<ZB-0.2;z+=1.8) A(T.boxC,xf-sx*0.035,FL+0.95,z,0.07,0.025,0.025,chromeC); } }
 
   // ---- inside the cab
   // the floor of chequer plate, a rubber mat before the driver's seat, and the ceiling with its lamp and a vent
@@ -677,11 +708,12 @@ function buildLoco(cut=false){
   A(T.box,0.82,2.6,zb+0.06,0.32,0.24,0.12,hex('#f0efe8')); A(T.boxC,0.82,2.72,zb+0.121,0.13,0.035,0.004,hex('#3a9a4a')); A(T.boxC,0.82,2.72,zb+0.121,0.035,0.13,0.004,hex('#3a9a4a'));
   A(T.cyl,1.18,FL,zb+0.16,0.15,0.5,0.15,hex('#c8281e')); A(T.cylC,1.18,FL+0.54,zb+0.16,0.06,0.08,0.06,black);
   A(T.boxC,1.18,FL+0.56,zb+0.24,0.03,0.02,0.12,black);
-  // the door to the machine room: panelled, with a dark window and a handle; a grab rail over it
-  A(T.box,0,FL,zb-0.02,0.62,3.18-FL,0.05,hex('#77847d'));
-  A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
-  A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
+  // a grab rail over the door to the machine room; the door itself is built apart, to swing open (LOCO.bdoor)
   A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
+  // the door to the machine room: panelled, with a dark window and a handle on each face, in the frame of its hinge at
+  // the doorway's -x edge, the leaf running along +x; it swings back into the machine room
+  const bg=new GB(); bg.add(T.box,mat(0.31,FL,0,0.62,3.18-FL,0.05),hex('#77847d'),null);
+  for (const f of [-1,1]){ bg.add(T.boxC,mat(0.31,2.5,f*0.027,0.3,0.36,0.004),hex('#1e2226'),null); bg.add(T.boxC,mat(0.53,1.95,f*0.05,0.12,0.025,0.025),chromeC,null); }
   // the doors, built apart to swing open: a leaf of two skins round its window, its outer face a darker green, with a
   // handle inside, in the frame of its hinge at the forward edge of the doorway on the +x side (mirrored for the
   // other), the leaf running back along -z and its outer face at x 0
@@ -692,12 +724,11 @@ function buildLoco(cut=false){
   dg.add(T.boxC,mat(XI-0.02-W/2,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
-  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
-    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1}))};
+  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],bdoor:bg.geometry(),bhinge:[-0.31,zb-0.02],ZB,CX,DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
+    seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1,near:1.2,pref:sx<0?0.2:0}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
 const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
-// the angle of the speedometer's needle for a speed in metres a second, over 0 to 150 km/h
 const speedoAngle=v=>-(-2.35619+4.71239*clamp(Math.abs(v)*3.6/150,0,1));
 
 
@@ -819,6 +850,9 @@ function build(){
   // the cab's doors, shut, each on its hinge, the one at -x mirrored
   for (const sx of [-1,1]){ const h=new THREE.Group(); h.position.set(sx*LOCO.hinge[0],0,LOCO.hinge[1]); h.scale.x=sx;
     const d=new THREE.Mesh(LOCO.door,matB); d.castShadow=true; h.add(d); const g=new THREE.Mesh(LOCO.doorGlass,matGlass); g.renderOrder=1; h.add(g); built.add(h); }
+  // the door in the bulkhead, open in the views of the machine room
+  { const h=new THREE.Group(); h.position.set(LOCO.bhinge[0],0,LOCO.bhinge[1]); const d=new THREE.Mesh(LOCO.bdoor,matB); d.castShadow=true; h.add(d); built.add(h);
+    h.rotation.y=['aft','corridor','end'].includes(state.view)?1.5:0; built.userData.bdoor=h; }
   needle=new THREE.Mesh(SPEEDO_GEO,new THREE.MeshLambertMaterial({color:hex('#c8281e')})); needle.matrixAutoUpdate=false; built.add(needle);
   setSpeed(); aim();
   document.getElementById('stats').textContent=`Triangles ${Math.round(LOCO.geo.attributes.position.count/3)}`;
@@ -826,21 +860,29 @@ function build(){
 function setSpeed(){ needle.matrix.copy(LOCO.speedo).multiply(new THREE.Matrix4().makeRotationZ(speedoAngle(state.speed/3.6))); document.getElementById('speedV').textContent=state.speed+' km/h'; }
 function setNight(){ const n=state.night; uNight.value=n; hemi.intensity=1.6*(1-0.85*n); sun.intensity=2.4*(1-0.95*n); scene.background.copy(skyDay).lerp(skyNight,n);
   document.getElementById('nightV').textContent=n.toFixed(2); }
-function aim(){ const e=LOCO.eye, F=LOCO.L/2, V={
+// the machine room's lamps: one light at the corridor's lamp nearest the eye, as in the game
+const mrLamp=new THREE.PointLight(hex('#fff1d8'),0,6,1.5); scene.add(mrLamp);
+function aim(){ if (built && built.userData.bdoor) built.userData.bdoor.rotation.y=['aft','corridor','end'].includes(state.view)?1.5:0;
+  const e=LOCO.eye, F=LOCO.L/2, V={
     driver:[e,[e[0],e[1]-0.25,e[2]+2]],
     desk:[[e[0]+0.05,e[1]+0.05,e[2]+0.25],[e[0],e[1]-0.5,e[2]+1.1]],
     second:[[0.62,e[1]-0.02,e[2]+0.05],[-0.55,2.0,F-0.2]],
     back:[[0.3,2.75,F-0.25],[-0.2,1.6,F-2.4]],
     cut:[[3.2,7.5,F+2.5],[0,1.6,F-1.2]],
+    aft:[[0.05,e[1]+0.1,F-1.6],[0,e[1]-0.3,-F]],
+    corridor:[[0,LOCO.FL+1.6,-F+0.6],[0,LOCO.FL+1.35,LOCO.ZB+1.5]],
+    end:[[2.2,2.6,-F-4.5],[0,2.0,-F]],
     outside:[[-5.5,2.4,F+8.5],[0,2.0,F-2.0]]}[state.view];
   camera.position.set(...V[0]); controls.target.set(...V[1]); controls.update(); }
+function lampAt(){ const z=camera.position.z, zl=[-LOCO.L/2+1.6,-LOCO.L/2+5.0,LOCO.ZB-1.6].reduce((a,q)=>Math.abs(q-z)<Math.abs(a-z)?q:a);
+  const inside=Math.abs(camera.position.x)<0.4 && z<LOCO.ZB+0.8 && z>-LOCO.L/2; mrLamp.position.set(0,3.0,zl); mrLamp.intensity=inside?3.5:0; }
 const viewEl=document.getElementById('view'); viewEl.value=state.view; viewEl.onchange=()=>{ const was=state.view; state.view=viewEl.value; if ((was==='cut')!==(state.view==='cut')) build(); else aim(); };
 const spEl=document.getElementById('speed'); spEl.value=state.speed; spEl.oninput=()=>{ state.speed=+spEl.value; setSpeed(); };
 const nEl=document.getElementById('night'); nEl.value=state.night; nEl.oninput=()=>{ state.night=+nEl.value; setNight(); };
 if (Q.get('panel')==='0') document.getElementById('panel').classList.add('hide');
 function resize(){ const w=innerWidth, h=innerHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
 addEventListener('resize',resize); resize(); build(); setNight();
-renderer.setAnimationLoop(()=>{ controls.update(); renderer.render(scene,camera); });
+renderer.setAnimationLoop(()=>{ controls.update(); lampAt(); renderer.render(scene,camera); });
 window.__cab={state,build,camera,controls};
 </script>
 </body>

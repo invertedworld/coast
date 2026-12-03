@@ -13192,9 +13192,14 @@ function buildLoco(cut=false){
       for (const h of hs){ box(a,b,c,h[2]); c=h[3]; } box(a,b,c,v1); } };
   const lining=v=>v<2.0?lower:upper;
   // the machine room's body and the cab's underframe; the cream band along the machine room; the curved roof
-  A(T.box,0,y0,(-L/2+ZB)/2,W,H,ZB+L/2,green);
+  // (the machine room is hollow along its middle: a corridor CX either side of it, from the floor to its ceiling at CC,
+  // runs from the bulkhead's door to the doorway in the coupled end, between the machinery either side)
+  const CX=0.36, CC=3.2, ZM=(-L/2+ZB)/2, LM=ZB+L/2;
+  A(T.box,0,y0,ZM,W,FL-0.02-y0,LM,green);
+  for (const sx of [-1,1]) A(T.box,sx*(CX+W/2)/2,FL-0.02,ZM,W/2-CX,y0+H-FL+0.02,LM,green);
+  A(T.box,0,CC,ZM,2*CX,y0+H-CC,LM,green);
   A(T.box,0,y0,(ZB+F)/2,W,FL-0.02-y0,F-ZB,green);
-  A(T.box,0,1.95,(-L/2+ZB)/2-0.005,W+0.02,0.55,ZB+L/2+0.01,cream);
+  for (const sx of [-1,1]){ A(T.box,sx*(W/2+0.005),1.95,ZM-0.005,0.01,0.55,LM+0.01,cream); A(T.box,sx*(CX+W/2+0.01)/2,1.95,-L/2-0.005,W/2+0.01-CX,0.55,0.01,cream); }
   // (the roof meets the tops of the walls, and its underside stays above the cab's ceiling)
   if (!cut) gb.add(T.cylC, mat(0,y0+H,0,W,L-0.1,0.6,0,Math.PI/2), roofC, null);
   // the front: two windscreens either side of a pillar, the outer skin green with the cream band below them and on the
@@ -13246,7 +13251,45 @@ function buildLoco(cut=false){
   // the coupled end: buffers, coupling and gangway bellows, as on the coaches
   for (const sx of [-0.9,0.9]){ gb.add(T.cylC, mat(sx,0.75,-(F+0.2),0.34,0.4,0.34,0,Math.PI/2), dark, null); gb.add(T.cylC, mat(sx,0.75,-(F+0.39),0.46,0.04,0.46,0,Math.PI/2), dark, null); }
   A(T.boxC,0,0.75,-(F+0.15),0.3,0.22,0.3,dark);
-  A(T.box,0,1.05,-(F+0.2),1.5,2.3,0.4,hex('#1e1f22'));
+  // (the bellows hollow, with a floor plate, meeting the coach's halfway across the gap)
+  { const bel=hex('#1e1f22'), zc=-(F+0.2);
+    for (const sx of [-1,1]) A(T.box,sx*0.64,1.25,zc,0.22,1.9,0.4,bel);
+    A(T.box,0,3.15,zc,1.52,0.2,0.4,bel); A(T.box,0,1.05,zc,1.5,0.2,0.4,hex('#4a4640')); }
+  // ---- the machine room's corridor
+  // the floor of chequer plate, the ceiling with three lamps, and a frame round the doorway in the coupled end
+  A(T.box,0,FL-0.02,ZM,2*CX,0.02,LM,hex('#8d9093'),SCP,0,0,0,{});
+  A(T.box,0,CC-0.012,ZM,2*CX,0.013,LM,upper);
+  for (const z of [-L/2+1.6,-L/2+5.0,ZB-1.6]){ A(T.boxC,0,CC-0.03,z,0.16,0.035,0.42,hex('#fff1c8'),6); A(T.boxC,0,CC-0.016,z,0.22,0.01,0.5,chromeC); }
+  for (const sx of [-1,1]) A(T.box,sx*(CX-0.03),FL,-L/2+0.04,0.06,CC-FL,0.08,dark);
+  A(T.box,0,CC-0.1,-L/2+0.04,2*CX,0.09,0.08,dark);
+  // either side, the machinery's faces, panelled, in three stretches: the radiator's louvres at the coupled end; the
+  // engine's casing (at -x) or the electrical cabinets (at +x) along the middle; and the generator's and the
+  // compressor's housings next to the bulkhead. A face is a skin 1 cm proud of the body, with its doors, handles and
+  // gauges standing out from it; a pipe and a hand rail run the length of each side
+  { const casC=hex('#5d6b63'), cabC=hex('#7d8780'), radC=hex('#4c5255'), lvC=hex('#2c3033'), genC=hex('#6b746f'), labC=hex('#e8e4d4');
+    const face=(sx,z0,z1,c)=>A(T.box,sx*(CX-0.005),FL,(z0+z1)/2,0.012,CC-0.012-FL,z1-z0,c);
+    const z0=-L/2+0.08, zr=-L/2+2.2, zg=ZB-2.0;
+    for (const sx of [-1,1]){ const xf=sx*(CX-0.011);
+      face(sx,z0,zr,radC);
+      for (let y=FL+0.25;y<CC-0.2;y+=0.09) A(T.boxC,xf-sx*0.006,y,(z0+zr)/2,0.012,0.025,zr-z0-0.3,lvC);
+      face(sx,zr,zg,sx<0?casC:cabC); face(sx,zg,ZB,genC);
+      // doors along the middle: on the engine's casing, wide access doors with two handles; on the cabinets, tall
+      // narrow doors with a label, a handle and, on two of them, a row of lamps
+      const n=sx<0?4:6, dw=(zg-zr)/n;
+      for (let k=0;k<n;k++){ const zc=zr+(k+0.5)*dw;
+        A(T.boxC,xf-sx*0.004,(FL+0.15+CC-0.15)/2,zc,0.008,CC-0.3-FL,dw-0.04,sx<0?hex('#566358'):hex('#76807a'));
+        if (sx<0){ for (const y of [1.9,2.7]) A(T.boxC,xf-sx*0.025,y,zc+dw/2-0.12,0.03,0.03,0.12,chromeC); }
+        else { A(T.boxC,xf-sx*0.025,2.1,zc+dw/2-0.1,0.03,0.14,0.03,chromeC); A(T.boxC,xf-sx*0.009,2.75,zc,0.004,0.06,0.16,labC);
+          if (k===1||k===4) for (let j=0;j<4;j++) A(T.cylC,xf-sx*0.012,2.5,zc-0.12+j*0.08,0.035,0.016,0.035,[hex('#3a9a4a'),hex('#d9b23a'),hex('#c8281e'),hex('#f0efe8')][j],0,0,sx*Math.PI/2); } }
+      // on the generator's housing, a panel of two gauges; on the compressor's, a gauge
+      for (const [zc,yc] of sx<0?[[zg+0.55,2.3],[zg+1.05,2.3]]:[[zg+0.8,2.3]]){
+        const M=mat(xf-sx*0.016,yc-0.085,zc,1,1,1,-sx*Math.PI/2); gb.add(T.box,mm(M,mat(0,-0.02,-0.01,0.21,0.21,0.012)),hex('#3c4144'),null);
+        gb.add(T.box,mm(M,mat(0,0,0,0.17,0.17,0.008)),panelC,null,SDS,{});
+        const a=-2.35619+4.71239*(0.35+0.2*Math.abs(zc%1)); gb.add(T.box,mm(M,mat(0,0.085,0.006,0.004,0.07,0.003,0,0,-a)),black,null); }
+      // a pipe low along the side, and a hand rail at waist height on brackets
+      A(T.cylC,xf-sx*0.05,FL+0.22,ZM,0.06,LM-0.2,0.06,sx<0?hex('#8a3a2a'):hex('#3a5a8a'),0,0,Math.PI/2);
+      A(T.cylC,xf-sx*0.07,FL+0.95,ZM,0.035,LM-0.6,0.035,chromeC,0,0,Math.PI/2);
+      for (let z=-L/2+0.6;z<ZB-0.2;z+=1.8) A(T.boxC,xf-sx*0.035,FL+0.95,z,0.07,0.025,0.025,chromeC); } }
 
   // ---- inside the cab
   // the floor of chequer plate, a rubber mat before the driver's seat, and the ceiling with its lamp and a vent
@@ -13349,11 +13392,12 @@ function buildLoco(cut=false){
   A(T.box,0.82,2.6,zb+0.06,0.32,0.24,0.12,hex('#f0efe8')); A(T.boxC,0.82,2.72,zb+0.121,0.13,0.035,0.004,hex('#3a9a4a')); A(T.boxC,0.82,2.72,zb+0.121,0.035,0.13,0.004,hex('#3a9a4a'));
   A(T.cyl,1.18,FL,zb+0.16,0.15,0.5,0.15,hex('#c8281e')); A(T.cylC,1.18,FL+0.54,zb+0.16,0.06,0.08,0.06,black);
   A(T.boxC,1.18,FL+0.56,zb+0.24,0.03,0.02,0.12,black);
-  // the door to the machine room: panelled, with a dark window and a handle; a grab rail over it
-  A(T.box,0,FL,zb-0.02,0.62,3.18-FL,0.05,hex('#77847d'));
-  A(T.boxC,0,2.5,zb+0.006,0.3,0.36,0.004,hex('#1e2226'));
-  A(T.boxC,0.22,1.95,zb+0.03,0.12,0.025,0.025,chromeC);
+  // a grab rail over the door to the machine room; the door itself is built apart, to swing open (LOCO.bdoor)
   A(T.cylC,0,3.3,zb+0.08,0.03,0.7,0.03,chromeC,0,0,Math.PI/2);
+  // the door to the machine room: panelled, with a dark window and a handle on each face, in the frame of its hinge at
+  // the doorway's -x edge, the leaf running along +x; it swings back into the machine room
+  const bg=new GB(); bg.add(T.box,mat(0.31,FL,0,0.62,3.18-FL,0.05),hex('#77847d'),null);
+  for (const f of [-1,1]){ bg.add(T.boxC,mat(0.31,2.5,f*0.027,0.3,0.36,0.004),hex('#1e2226'),null); bg.add(T.boxC,mat(0.53,1.95,f*0.05,0.12,0.025,0.025),chromeC,null); }
   // the doors, built apart to swing open: a leaf of two skins round its window, its outer face a darker green, with a
   // handle inside, in the frame of its hinge at the forward edge of the doorway on the +x side (mirrored for the
   // other), the leaf running back along -z and its outer face at x 0
@@ -13364,7 +13408,7 @@ function buildLoco(cut=false){
   dg.add(T.boxC,mat(XI-0.02-W/2,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
-  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
+  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],bdoor:bg.geometry(),bhinge:[-0.31,zb-0.02],ZB,CX,DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
     seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1,near:1.2,pref:sx<0?0.2:0}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
@@ -13509,6 +13553,8 @@ function headShadow(){
 // the coach lamps join the scene only after dusk, since every light adds to the cost of every lit pixel
 // the lamps stay in the scene, dark by day: adding or removing a light would recompile every lit material
 const coachLamps=[1,2,4].map(i=>({l:new THREE.PointLight(hex('#ffbf73'),0,26,1.5),i})); let coachLampsOn=false; for (const c of coachLamps) world.add(c.l);
+// the machine room's lamps, by day and night, as one light at the corridor's lamp nearest someone walking it
+const mrLamp=new THREE.PointLight(hex('#fff1d8'),0,6,1.5); world.add(mrLamp);
 // the light of a camp fire, kept in the scene for the same reason and dark while there is no camp (see Camping)
 const campLight=new THREE.PointLight(hex('#ff7a30'),0,9,1.8); world.add(campLight);   // its reach is CAMP_LIGHT_R
 const _hv=new THREE.Vector3();
@@ -13529,6 +13575,9 @@ function updateTrainLights(){
   const want=coachLampsOn?lampK>0.04:lampK>0.06;
   if (want!==coachLampsOn){ coachLampsOn=want; for (const c of coachLamps) c.l.intensity=0; }
   if (coachLampsOn) for (const c of coachLamps){ const m=train.cars[c.i].m; c.l.position.set(m.position.x,m.position.y+2.4,m.position.z); c.l.intensity=60*lampK; }
+  if (mode==='coach' && train.cars[co.car].loco && co.lz<LOCO.ZB+0.8){ const m=train.cars[co.car].m, zl=[-LOCO_L/2+1.6,-LOCO_L/2+5.0,LOCO.ZB-1.6].reduce((a,z)=>Math.abs(z-co.lz)<Math.abs(a-co.lz)?z:a);
+    m.updateMatrixWorld(); mrLamp.position.copy(_hv.set(0,3.0,zl).applyMatrix4(m.matrix)); mrLamp.intensity=3.5; }
+  else mrLamp.intensity=0;
 }
 for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THREE.Mesh(spec.geo,matTrain); m.castShadow=true; m.receiveShadow=true; m.rotation.order='YXZ'; world.add(m);
   const doors=[]; if (!loco) for (const sx of [-1,1]) for (const e of [-1,1]){ const d=new THREE.Mesh(CAR_DOOR,matTrain); d.castShadow=true; d.receiveShadow=true; d.userData={sx,e}; m.add(d); doors.push(d); }
@@ -13538,7 +13587,9 @@ for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THRE
   const cabDoors=loco?[-1,1].map(sx=>{ const h=new THREE.Group(); h.position.set(sx*LOCO.hinge[0],0,LOCO.hinge[1]); h.scale.x=sx;
     const d=new THREE.Mesh(LOCO.door,matTrain); d.castShadow=true; d.receiveShadow=true; h.add(d);
     const g=new THREE.Mesh(LOCO.doorGlass,matCabGlass); g.renderOrder=2; h.add(g); m.add(h); return {sx,h,a:0}; }):[];
-  train.cars.push({m,L:spec.L,doors,cabDoors,cabOpen:0,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
+  // the door in the bulkhead between the cab and the machine room, hung at the doorway's -x edge
+  let bdoor=null; if (loco){ bdoor=new THREE.Group(); bdoor.position.set(LOCO.bhinge[0],0,LOCO.bhinge[1]); const d=new THREE.Mesh(LOCO.bdoor,matTrain); d.castShadow=true; d.receiveShadow=true; bdoor.add(d); m.add(bdoor); }
+  train.cars.push({m,L:spec.L,doors,cabDoors,cabOpen:0,bdoor,bOpen:0,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
   m.traverse(o=>o.layers.enable(REFL_L)); }   // seen in the sea's reflection, doors and lamps with it
 // the car at the front of the train, and the coaches
 const leadCar=()=>train.cars[train.lead?train.cars.length-1:0], isCoach=i=>!train.cars[i].loco;
@@ -13555,14 +13606,11 @@ function updateCarDoors(dt){
   const want=train.wait>2.5 && train.psideSet?1:0; doorOpen+=clamp(want-doorOpen,-dt*0.9,dt*0.9); const k=smooth(doorOpen);
   // shut, a door's edges lie 5 cm into the pocket and 3 cm into the groove; open, it is inside the pocket
   for (const c of train.cars) for (const d of c.doors){ const {sx,e}=d.userData, o=sx===c.pside?k:0; d.position.set(sx*CDX,1.31,e*(CDZ-0.01)-e*o*(CDW+0.02)); }
-  // a cab's door on the platform's side swings open, out to 1.4 rad, while the train stands at the station and someone
-  // is within 4 m of it on the platform or is in that cab, and shuts again before the train leaves
+  // the cab's doors to the outside stay shut: the cab is reached through the machine room. The bulkhead's door swings
+  // open, back into the machine room, before someone walking to it on either side, within 1.4 m of it, and shuts again
+  // once they have gone on
   train.cars.forEach((c,i)=>{ if (!c.loco) return;
-    let near=mode==='coach' && co.car===i;
-    if (!near && mode==='street' && c.pside){ c.m.updateMatrixWorld(); _cvv.set(c.pside*LOCO.hinge[0],LOCO.FL,(LOCO.DZ0+LOCO.DZ1)/2).applyMatrix4(c.m.matrix);
-      near=Math.hypot(player.x-_cvv.x,player.z-_cvv.z)<4 && Math.abs(player.y-_cvv.y)<2.5; }
-    const want=doorOpen>0.5 && want0(c) && near?1:0; c.cabOpen+=clamp(want-c.cabOpen,-dt*1.2,dt*1.2);
-    for (const D of c.cabDoors){ D.a=D.sx===c.pside?smooth(c.cabOpen)*1.4:0; D.h.rotation.y=-D.sx*D.a; } });
+    const want=mode==='coach' && co.car===i && Math.abs(co.lz-LOCO.ZB)<1.4 && Math.abs(co.lx)<0.7?1:0; c.bOpen+=clamp(want-c.bOpen,-dt*1.5,dt*2.0); c.bdoor.rotation.y=smooth(c.bOpen)*1.5; });
 }
 const want0=c=>train.wait>2.5 && train.psideSet && c.pside!==0;
 /* A walker in a railway tunnel is not met by a train that was not already on its way. On going in, the tunnel's two
@@ -16569,14 +16617,18 @@ function coachValid(lx,lz){
   if (a<=CWZ-0.25) return b<=0.14;                                 // the aisle between the seats
   return b<=0.2;                                                    // the doorway in the partition
 }
-// in a locomotive's cab: the floor clear of the desks, the seats and the fittings on the bulkhead, and the doorway on the
-// platform's side while its door stands open. The seats stand beside the doors, so that the way between a door and the
-// middle of the cab is the strip behind the seat's back (CAB_PASS), from 1.8 m to 1.7 m behind the cab's front
+// in a locomotive's cab: the floor clear of the desks, the seats and the fittings on the bulkhead; the doors to the
+// outside stay shut. Walking across the cab beside the seats eases the walker into the strip behind the seat's back
+// (CAB_PASS), from 1.8 m to 1.7 m behind the cab's front
 const CAB_PASS=LOCO_L/2-1.75;
+// Behind the bulkhead, a corridor 0.44 m wide runs the length of the machine room, through the bulkhead's door while
+// that stands open, and out of the coupled end across the gangway to the coach
 function cabValid(lx,lz){
-  const F=LOCO_L/2, b=Math.abs(lx), c=train.cars[co.car];
+  const F=LOCO_L/2, b=Math.abs(lx), c=train.cars[co.car], ZB=LOCO.ZB;
+  if (lz<ZB+0.3){ if (lz>ZB-0.3) return b<=0.2 && c.bOpen>0.9; return b<=LOCO.CX-0.14 && lz>-(F+train.GAP/2+0.05); }
+  if (b<=0.2 && lz<F-2.05) return true;
   if (b<=1.05) return lz>=F-2.05 && lz<=F-1.0 && !(Math.abs(b-0.62)<0.28 && lz>F-1.7 && lz<F-1.08);
-  return c.cabOpen>0.9 && Math.sign(lx)===c.pside && lz>LOCO.DZ0+0.1 && lz<LOCO.DZ1-0.15 && b<=CW/2+1.0; }
+  return false; }
 const walkValid=(lx,lz)=>train.cars[co.car].loco?cabValid(lx,lz):coachValid(lx,lz);
 function coachEnter(i,lx,lz){ co.car=i; co.lx=lx; co.lz=lz; co.yaw=yaw-train.cars[i].m.rotation.y-Math.PI; co.pitch=fpPitch; mode='coach'; }
 function coachStep(dt,turnIn){
@@ -16588,8 +16640,8 @@ function coachStep(dt,turnIn){
       // only a step towards the coach boards it, and only inside the place where a step out of the door alights
       // (CW/2+0.75), so that someone who has just stepped out onto the platform is not taken straight back in
       _cvv.set(player.ox,player.y+1,player.oz).applyMatrix4(_cm); if (Math.abs(lx)>=Math.abs(_cvv.x)-1e-4) continue;
-      // a locomotive's cab is boarded through its door, once that stands open
-      if (c.loco){ if (c.cabOpen>0.9 && lz>LOCO.DZ0+0.15 && lz<LOCO.DZ1-0.15){ coachEnter(i,lx,lz); return; } continue; }
+      // (a locomotive's cab is not boarded from outside: its doors stay shut)
+      if (c.loco) continue;
       if (Math.abs(Math.abs(lz)-CDZ)<CDW/2-0.15){ coachEnter(i,lx,lz); return; } }
     return; }
   if (mode!=='coach') return;
@@ -16598,19 +16650,22 @@ function coachStep(dt,turnIn){
   if (wl>0.05){ if (wl>1){ wx/=wl; wz/=wl; } const sp=((keys.ShiftLeft||keys.ShiftRight)?2.6:1.5)*(1-0.55*crouchK)*dt, sy=Math.sin(co.yaw), cy=Math.cos(co.yaw);
     const nx=co.lx+(sy*wz-cy*wx)*sp, nz=co.lz+(cy*wz+sy*wx)*sp;
     if (walkValid(nx,nz)){ co.lx=nx; co.lz=nz; }
-    // walking at a narrow opening (the doorway into the saloon or the gangway) eases the walker to its centre
+    // walking at a narrow opening (the doorway into the saloon, a gangway, the bulkhead's door and the machine room's
+    // corridor) eases the walker to its centre
+    else if (Math.abs(nz-co.lz)>1e-4 && (!cab || co.lz<LOCO.ZB+0.6) && walkValid(clamp(nx,-0.12,0.12),nz)){ co.lx+=clamp(clamp(nx,-0.12,0.12)-co.lx,-Math.abs(nz-co.lz),Math.abs(nz-co.lz)); if (walkValid(co.lx,nz)) co.lz=nz; }
     // and in a cab, walking across it between a door and its middle eases the walker into the strip behind the seat
     else if (cab && Math.abs(nx-co.lx)>1e-4 && Math.abs(co.lx)<1.3 && co.lz>LOCO.DZ0 && co.lz<LOCO.DZ1-0.05 && Math.abs(co.lz-CAB_PASS)>1e-3){
       const st=Math.abs(nx-co.lx), z2=co.lz+clamp(CAB_PASS-co.lz,-st,st); if (walkValid(co.lx,z2)) co.lz=z2; if (walkValid(nx,co.lz)) co.lx=nx; }
-    else if (!cab && Math.abs(nz-co.lz)>1e-4 && coachValid(clamp(nx,-0.12,0.12),nz)){ co.lx+=clamp(clamp(nx,-0.12,0.12)-co.lx,-Math.abs(nz-co.lz),Math.abs(nz-co.lz)); if (coachValid(co.lx,nz)) co.lz=nz; }
     else if (walkValid(nx,co.lz)) co.lx=nx; else if (walkValid(co.lx,nz)) co.lz=nz; }
   // doors closing on someone in the doorway put them back inside
-  if (!walkValid(co.lx,co.lz)){ co.lx=clamp(co.lx,-(cab?1.0:CW/2-0.22),cab?1.0:CW/2-0.22); if (cab) co.lz=clamp(co.lz,LOCO_L/2-2.0,LOCO_L/2-1.8); }
-  // halfway across the gap between two coaches the walk passes to the next coach; never into the locomotive
-  const HG=CL/2+train.GAP/2;
-  if (cab){}
-  else if (co.lz>(co.car>1?HG:CL/2-0.05)){ if (co.car>1){ co.car--; co.lz=-HG+0.01; } else co.lz=CL/2-0.05; }
-  else if (co.lz<-(co.car<train.cars.length-2?HG:CL/2-0.05)){ if (co.car<train.cars.length-2){ co.car++; co.lz=HG-0.01; } else co.lz=-CL/2+0.05; }
+  if (!walkValid(co.lx,co.lz)){ if (cab && co.lz<LOCO.ZB+0.3) co.lx=clamp(co.lx,-0.2,0.2);
+    else { co.lx=clamp(co.lx,-(cab?1.0:CW/2-0.22),cab?1.0:CW/2-0.22); if (cab) co.lz=clamp(co.lz,LOCO_L/2-2.0,LOCO_L/2-1.8); } }
+  // halfway across the gap between two cars the walk passes to the next. A locomotive's coupled end (its -z) meets the
+  // first coach's +z end, or, the last locomotive being turned, the last coach's -z end, where the walk turns with it
+  const HG=CL/2+train.GAP/2, HL=LOCO_L/2+train.GAP/2, NC=train.cars.length, flipTo=()=>{ co.lx=-co.lx; co.yaw+=Math.PI; };
+  if (cab){ if (co.lz<-HL){ const o=co.lz+HL; if (co.car===0){ co.car=1; co.lz=HG+o; } else { co.car=NC-2; co.lz=-HG-o; flipTo(); } } }
+  else if (co.lz>HG){ const o=co.lz-HG; if (co.car>1){ co.car--; co.lz=-HG+o; } else { co.car=0; co.lz=-HL+o; } }
+  else if (co.lz<-HG){ const o=co.lz+HG; if (co.car<NC-2){ co.car++; co.lz=HG+o; } else { co.car=NC-1; co.lz=-HL-o; flipTo(); } }
   const m=train.cars[co.car].m; m.updateMatrixWorld();
   if (Math.abs(co.lx)>CW/2+0.75){
     // out of an open door onto the platform
@@ -16690,8 +16745,10 @@ const inCabView=()=>mode==='train' && !rideGoods && !cabFront;
 function cabStand(){
   const i=train.cars.indexOf(leadCar()); if (i<0 || !train.cars[i].loco) return; const m=train.cars[i].m;
   coachFrom=prevMode; leaveTrain('street'); yaw=m.rotation.y+Math.PI; fpPitch=-0.05; coachEnter(i,0,LOCO.seats[0].z);
+  // (from the driver's seat, rising as from any seat)
+  sitKey({s:LOCO.seats[0],fr:'coach',home:null},true); if (sit){ sit.k=1; sitStand(); }
   camera.fov=FOV; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); }
-function sitKey(f0){
+function sitKey(f0,quiet=false){
   if (!f0 && inCabView()){ cabStand(); return; }
   if (sit && sit.dir>0 && !f0){ sitStand(); return; }
   const f=f0&&f0.s?f0:sitFind(); if (!f) return;
@@ -16701,7 +16758,7 @@ function sitKey(f0){
   sit={s,fr,home:f.home,mode,seed:SEED,k:0,dir:1,L0:Math.atan2(s.fx,s.fz),
     fp:camera.position.clone().applyMatrix4(inv), fq:_sq.clone().invert().multiply(camera.quaternion), sp:new THREE.Vector3(), sq:new THREE.Quaternion()};
   sitLookSet(fr,sit.L0,s.kind==='lounger'?0.14:s.kind==='bed'?0.3:s.kind==='tent'?0.06:s.kind==='ground'?-0.3:-0.04); crouch=false;
-  _stP.set(s.x,s.y,s.z).applyMatrix4(_sm); sndPlay('sit_down','player',[_stP.x,_stP.y,_stP.z]);
+  _stP.set(s.x,s.y,s.z).applyMatrix4(_sm); if (!quiet) sndPlay('sit_down','player',[_stP.x,_stP.y,_stP.z]);
 }
 function sitStand(){
   if (!sit || sit.dir<0) return;
