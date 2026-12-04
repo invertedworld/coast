@@ -15954,12 +15954,14 @@ const _bv=new THREE.Vector3();
    is paused and goes on from where it stopped. While one is spoken the rest of the island's sound is lowered by 6 dB.
    What has been heard, and when, is kept in localStorage (coast.narr.played): a narration marked once is not heard
    again, and one that may repeat is not heard again until its 'again' minutes have passed. */
-const NARR_URL=(()=>{ try{ const u=new URLSearchParams(location.search).get('narr'); if (u) return new URL(u,location.href).href; }catch(_){} return 'https://invertedworld.github.io/coast-narration/narrations.json'; })();
+// the library served by GitHub Pages, and failing that the copy that deploy-itch.sh puts beside the page (narration/)
+const NARR_URLS=(()=>{ try{ const u=new URLSearchParams(location.search).get('narr'); if (u) return [new URL(u,location.href).href]; }catch(_){}
+  return ['https://invertedworld.github.io/coast-narration/narrations.json',new URL('narration/narrations.json',location.href).href]; })();
 const NARR_WINDOW=60;
 const NARR_TRIGGERS={arrive:0, piazza:4, church:4, 'church-inside':3, 'gallery-inside':3, 'house-inside':4, quarter:8, countryside:10, wild:10,
   shore:6, beach:6, harbour:6, isle:8, tunnel:3, cave:3, campfire:6, 'train-coach':8, 'train-cab':8, ferry:8, 'ferry-wheelhouse':5,
   dinghy:10, swimming:6, underwater:2, night:20, dawn:10};
-const NARR={on:true, list:null, base:NARR_URL, gap:180, loadT:-1, buf:new Map(), heard:{}, hold:{}, cur:null, out:null, clock:0, lastEnd:-1e9,
+const NARR={on:true, list:null, base:NARR_URLS[0], gap:180, loadT:-1, buf:new Map(), heard:{}, hold:{}, cur:null, out:null, clock:0, lastEnd:-1e9,
   arrive:null, playMin:0, saveT:0, scanT:0, capText:'', capTimer:0,
   duck(){ return this.cur&&this.cur.src?0.5:1; },
   setOn(v){ this.on=!!v; try{ localStorage.setItem('coast.narr.on',this.on?'1':'0'); }catch(_){} if (!this.on) narrStop(); toast('Narration',this.on?'On':'Off'); },
@@ -15968,11 +15970,12 @@ try{ NARR.on=localStorage.getItem('coast.narr.on')!=='0'; NARR.heard=JSON.parse(
 function narrSave(){ try{ localStorage.setItem('coast.narr.played',JSON.stringify(NARR.heard)); localStorage.setItem('coast.narr.minutes',NARR.playMin.toFixed(1)); }catch(_){} }
 async function narrLoad(){
   NARR.loadT=NARR.clock;
-  try{ const r=await fetch(NARR_URL,{cache:'no-cache'}); if (!r.ok) throw new Error(r.status); const j=await r.json();
+  for (const url of NARR_URLS){ try{ const r=await fetch(url,{cache:'no-cache'}); if (!r.ok) throw new Error(r.status); const j=await r.json(); NARR.base=url;
     NARR.gap=+j.gap>=0?+j.gap:180; NARR.list=(j.narrations||[]).filter(n=>n&&n.id&&n.file&&n.trigger in NARR_TRIGGERS);
     // the clips for arrival are fetched at once, so that the first words are not late
-    for (const n of NARR.list) if (n.trigger==='arrive' && narrOk(n)) narrClip(n).catch(()=>{}); }
-  catch(err){ console.warn('Narration index unavailable:',err.message||err); }
+    for (const n of NARR.list) if (n.trigger==='arrive' && narrOk(n)) narrClip(n).catch(()=>{});
+    return; }
+    catch(err){ console.warn('Narration index unavailable at',url+':',err.message||err); } }
 }
 async function narrClip(n){ let b=NARR.buf.get(n.id); if (b) return b;
   const r=await fetch(new URL(n.file+(n.rendered?'?v='+encodeURIComponent(n.rendered):''),NARR.base)); if (!r.ok) throw new Error(r.status);
