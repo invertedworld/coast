@@ -14688,6 +14688,32 @@ function roofSlide(dt){
   player.x=x1; player.z=z1; player.y-=S.k*v*dt*0.98;
 }
 let colRoof=null;   // the roof the player last stood on, from collide, for sliding
+/* ---------- slipping round a corner ----------
+   The colliders push the walker out by the nearest face, so that one walking square on into the end of a wall, a post
+   or a pillar, a little to one side of a gap beside it (the head of a stair between two balustrades, a doorway, an
+   alley), stops dead there. Where a step on foot has been all but refused (less than a quarter of it made good), the
+   ground a little ahead is looked at with the walker moved up to 0.6 m to either side, nearer first; if one is clear,
+   and the way to it too, the walker is moved towards it at 0.7 of their pace, and so goes round the corner into the
+   gap. Walking into a wall longer than that, there is no such place, and the walker stops as before. */
+let slipStep=null;   // the step on foot asked for this frame, from where it was asked: {ox, oz, dx, dz}
+// whether a walker of radius r with their feet at y would stand clear of every collider at (x,z)
+function standClear(x,z,y,r){
+  const hit=o=>{ if (o.top<=y+STEP || (o.bot!==undefined && y+1.75<o.bot)) return false;
+    if (Math.abs(o.x-x)>o.hw+o.hd+r || Math.abs(o.z-z)>o.hw+o.hd+r) return false;
+    const [lu,lv]=obbLocal(o,x,z); return Math.hypot(lu-clamp(lu,-o.hw,o.hw),lv-clamp(lv,-o.hd,o.hd))<r-0.02; };
+  for (const ch of nearbyChunks()){
+    for (const o of ch.obbs){ if (o.roof) continue; if (o.room){ for (const q of o.room.walls) if (hit(q)) return false; } else if (hit(o)) return false; }
+    for (const c of ch.circles) if (c.top>y+STEP && Math.hypot(x-c.x,z-c.z)<c.r+r-0.02) return false; }
+  return true; }
+function cornerSlip(dt){
+  const S=slipStep; if (!S || mode!=='street' || !player.grounded || colRoof || mantle || ledgeHold) return;
+  const L=Math.hypot(S.dx,S.dz); if (L<1e-4) return;
+  const ux=S.dx/L, uz=S.dz/L, made=(player.x-S.ox)*ux+(player.z-S.oz)*uz; if (made>0.25*L) return;
+  const nx=-uz, nz=ux, x=player.x, z=player.z, y=player.y, r=player.r;
+  for (let s=0.1; s<=0.6+1e-6; s+=0.1) for (const sg of [1,-1]){ const sx=x+nx*s*sg, sz=z+nz*s*sg;
+    if (!standClear(sx+ux*0.3,sz+uz*0.3,y,r) || !standClear(sx,sz,y,r)) continue;
+    const k=Math.min(s,0.7*L), px=x+nx*k*sg, pz=z+nz*k*sg; if (standableAt(px,pz)<-1.0) continue;
+    player.x=px; player.z=pz; return; } }
 function collide(){
   // a camp's tent, fire and log are colliders as a block's are
   const near=CAMP.ch?[...nearbyChunks(),CAMP.ch]:nearbyChunks(), r=player.r, py=player.y;
@@ -18713,6 +18739,7 @@ function frame0(now){
     const fly=mode==='above', sp=Math.min((fly?Math.max(6,dist*0.45):4.6)*(shK?(fly?2.5:ctK?10:1.96):1)*(fly||(shK&&ctK)?1:1-0.55*crouchK),fly||player.grounded||mode!=='street'?1e9:AIR_SP);
     const fx=-Math.sin(yaw), fz=-Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
     const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, ox=player.x, oz=player.z;
+    slipStep={ox,oz,dx:vx*dt,dz:vz*dt};
     if (fly){ player.x+=vx*dt; player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; eyeY=player.y; }
     else if (coveAtXZ(ox,oz)){
       // in a cove the whole step is tried first; where it is refused (the foot of a cliff, the edge of the path, a
@@ -18742,6 +18769,7 @@ function frame0(now){
   playerRadius(dt); doorsStep(dt);
   const wasG=player.grounded; if (wasG) player.ty=player.y;   // the height last stood at
   const ground=collide();
+  cornerSlip(dt); slipStep=null;
   // just ashore from a ferry, the player is held at quay height until the ground under them has been built
   let held=false;
   if (player.holdT>0){ player.holdT-=dt; held=ground<player.y-0.3; if (held){ player.vy=0; player.grounded=true; } else player.holdT=0; }
