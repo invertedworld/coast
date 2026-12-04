@@ -578,6 +578,11 @@ function buildLoco(cut=false){
   for (const z of [-L/2+1.6,-L/2+5.0,ZB-1.6]){ A(T.boxC,0,CC-0.03,z,0.16,0.035,0.42,hex('#fff1c8'),6); A(T.boxC,0,CC-0.016,z,0.22,0.01,0.5,chromeC); }
   for (const sx of [-1,1]) A(T.box,sx*(CX-0.03),FL,-L/2+0.04,0.06,CC-FL,0.08,dark);
   A(T.box,0,CC-0.1,-L/2+0.04,2*CX,0.09,0.08,dark);
+  // the door in that doorway, to the gangway: built apart to swing open (LOCO.edoor), as the bulkhead's is, panelled,
+  // with a dark window and a handle on each face, in the frame of its hinge at the doorway's -x edge, just inside the
+  // frame, the leaf running along +x; it swings into the machine room
+  const eg=new GB(); eg.add(T.box,mat(0.3,FL,0,0.6,CC-0.11-FL,0.05),hex('#77847d'),null);
+  for (const f of [-1,1]){ eg.add(T.boxC,mat(0.3,2.5,f*0.027,0.28,0.36,0.004),hex('#1e2226'),null); eg.add(T.boxC,mat(0.51,1.95,f*0.05,0.12,0.025,0.025),chromeC,null); }
   // either side, the machinery's faces, panelled, in three stretches: the radiator's louvres at the coupled end; the
   // engine's casing (at -x) or the electrical cabinets (at +x) along the middle; and the generator's and the
   // compressor's housings next to the bulkhead. A face is a skin 1 cm proud of the body, with its doors, handles and
@@ -724,11 +729,12 @@ function buildLoco(cut=false){
   dg.add(T.boxC,mat(XI-0.02-W/2,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dg.add(T.boxC,mat(0.03,1.95,-0.12,0.04,0.04,0.14),chromeC,null);
   dgl.add(T.boxC,mat(XM-0.01-W/2,2.5,(DZ0-DZ1)/2,0.008,0.56,DZ1-DZ0-0.36),hex('#a9bcc6'),null);
-  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],bdoor:bg.geometry(),bhinge:[-0.31,zb-0.02],ZB,CX,DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
+  return {geo:gb.geometry(),glass:gl.geometry(),door:dg.geometry(),doorGlass:dgl.geometry(),hinge:[W/2,DZ1],bdoor:bg.geometry(),bhinge:[-0.31,zb-0.02],edoor:eg.geometry(),ehinge:[-0.3,-L/2+0.11],ZE:-L/2+0.11,ZB,CX,DZ0,DZ1,FL,L,speedo,eye:[-0.62,FL+1.23,F-1.47],
     seats:[-1,1].map(sx=>({x:sx*0.62,y:FL+0.52,z:F-(sx<0?1.42:1.38),fx:0,fz:1,h:0.52,kind:'coach',back:0.1,near:1.2,pref:sx<0?0.2:0}))};
 }
 // the speedometer's needle: red, pivoted at its foot, turned about the dial's middle (LOCO.speedo) by the train's speed
 const SPEEDO_GEO=(()=>{ const g=new THREE.BoxGeometry(0.005,0.085,0.003); g.translate(0,0.03,0); return g; })();
+// the angle of the speedometer's needle for a speed in metres a second, over 0 to 150 km/h
 const speedoAngle=v=>-(-2.35619+4.71239*clamp(Math.abs(v)*3.6/150,0,1));
 
 
@@ -853,6 +859,7 @@ function build(){
   // the door in the bulkhead, open in the views of the machine room
   { const h=new THREE.Group(); h.position.set(LOCO.bhinge[0],0,LOCO.bhinge[1]); const d=new THREE.Mesh(LOCO.bdoor,matB); d.castShadow=true; h.add(d); built.add(h);
     h.rotation.y=['aft','corridor','end'].includes(state.view)?1.5:0; built.userData.bdoor=h; }
+  { const h=new THREE.Group(); h.position.set(LOCO.ehinge[0],0,LOCO.ehinge[1]); const d=new THREE.Mesh(LOCO.edoor,matB); d.castShadow=true; h.add(d); built.add(h); }
   needle=new THREE.Mesh(SPEEDO_GEO,new THREE.MeshLambertMaterial({color:hex('#c8281e')})); needle.matrixAutoUpdate=false; built.add(needle);
   setSpeed(); aim();
   document.getElementById('stats').textContent=`Triangles ${Math.round(LOCO.geo.attributes.position.count/3)}`;

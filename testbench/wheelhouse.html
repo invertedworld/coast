@@ -731,6 +731,15 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
     for (const v of [1.28,1.45]) onW('s',-1.07,v,0.09,0.33,0.03,0.005,hex('#e4e8ea'));
     { const [x,y,z]=onWall('a',-0.8,1.525,0.01); A(T.cylC,x,y,z,0.19,0.02,0.19,brass,0,0,Math.PI/2); }
     onW('a',-0.8,1.45,0.02,0.15,0.15,0.01,panelC,SDS,{});
+    // the needles of the dials, each over its face (whose pattern draws only the scale): from the face's middle c, its
+    // right u and its up v, a black needle 0.42 of the face across, at t of the scale's sweep of 270 degrees from the
+    // bottom left, on a black boss
+    const needle=(c,u,v,n,D,t)=>{ const a=-2.35619+4.71239*t, d=[0,1,2].map(k=>u[k]*Math.sin(a)+v[k]*Math.cos(a)), q=[0,1,2].map(k=>c[k]+n[k]*0.003);
+      segBox(gb,q,[0,1,2].map(k=>q[k]+d[k]*D*0.42),0.004,0.003,black); A(T.sph,q[0],q[1],q[2],0.014,0.014,0.014,black); };
+    { const vS=[0,Math.sin(th),Math.cos(th)], nS=[0,Math.cos(th),-Math.sin(th)];
+      [[-0.66,0.55],[-0.82,0.38],[0.72,0.62],[0.88,0.3]].forEach(([x,t])=>needle(onS(0.5,x,0.016),[-1,0,0],vS,nS,0.13,t)); }
+    needle([0,Y+2.14,Zf-e-0.35],[-1,0,0],[0,1,0],[0,0,-1],0.13,0.5);
+    needle([-0.8,Y+1.525,wz0+e+0.03],[1,0,0],[0,1,0],[0,0,1],0.15,0.6);
     onW('a',-0.55,1.4,0,0.2,0.26,0.02,varnD); onW('a',-0.55,1.43,0.02,0.16,0.2,0.005,paper);
     for (let k=0;k<4;k++) onW('a',-0.55,1.5+k*0.025,0.025,0.1-(k%2)*0.03,0.006,0.002,hex('#6a6458'));
     { const [x,y,z]=onWall('s',-0.55,0.1,0.08); A(T.cyl8,x,y,z,0.14,0.46,0.14,red); A(T.cyl8,x,y+0.46,z,0.08,0.08,0.08,black); A(T.box,x+0.02,y+0.5,z,0.04,0.02,0.12,black);
