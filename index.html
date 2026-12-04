@@ -57,6 +57,10 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--sea);color:var(-
 .toast{position:fixed;z-index:4;top:33.3%;left:50%;transform:translate(-50%,calc(-50% - 6px));padding:9px 16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);
   font-size:.92rem;font-variant-numeric:lining-nums tabular-nums;pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
 .toast.on{opacity:1;transform:translate(-50%,-50%)}
+.narr{position:fixed;z-index:4;left:50%;bottom:11%;transform:translateX(-50%);width:min(820px,88vw);text-align:center;pointer-events:none;
+  font-family:var(--font-display);font-size:clamp(1.05rem,2.1vw,1.45rem);line-height:1.4;color:var(--plaster);text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 18px rgba(0,0,0,.55)}
+.narr span{display:inline-block;padding:6px 16px;border-radius:6px;background:rgba(13,24,36,.38);opacity:0;transition:opacity .45s}
+.narr span.on{opacity:1}
 .toast b{font-weight:500;color:var(--verdigris);margin-right:8px;letter-spacing:.12em;text-transform:uppercase;font-size:.72rem}
 .help .controls{columns:280px;column-gap:28px}
 .help .controls[hidden]{display:none}
@@ -182,6 +186,7 @@ function goThereShow(src,fov,aspect){
 <div class="loading" id="loading">World building…</div>
 <div class="stats" id="stats" hidden aria-label="Statistics"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="narr" id="narr" aria-live="polite"><span></span></div>
 <div class="seeding" id="seeding" hidden><span></span><b><i></i></b></div>
 
 <div class="joy" id="joy" hidden><i></i></div>
@@ -231,6 +236,8 @@ function goThereShow(src,fov,aspect){
     </div></div>
     <div class="sec"><h3>Sound</h3><div class="btns">
       <button type="button" class="hb" data-act="sound" data-t><span>Sound</span><span class="k"><kbd>M</kbd></span></button>
+      <button type="button" class="hb" data-act="narr" data-t><span>Narration</span></button>
+      <button type="button" class="hb" data-act="narrAgain"><span>Hear narrations again</span></button>
     </div></div>
   </div>
   <div class="pane" role="tabpanel" data-pane="gfx" hidden>
@@ -15937,6 +15944,125 @@ const slots={fountain:[{},{},{}], spout:[{},{}], cafe:[{},{}], hull:[{}]};
 const SNDS={prevX:null,prevZ:null,grounded:true,vy:0,hour:null,scan:0,trainWait:0,trainV:0,stopPlayed:false,brakePlayed:false,hornT:false,doorWant:0,joints:[],timers:{owl:20,gulls:5,creak:4,rig:3,fender:5}};
 const _bv=new THREE.Vector3();
 
+/* Narration: spoken passages, their words shown at the foot of the screen, heard at certain places and in certain
+   situations. The library, an index (narrations.json) and its recordings, is kept apart from the game in the
+   coast-narration repository and served by GitHub Pages; ?narr=<url> reads another index instead. Each narration names
+   one of the triggers below (kept in step with that repository's triggers.json), whose situation must last its hold
+   seconds; a narration is then chosen for it within the next minute (NARR_WINDOW), or not at all, so that none is begun
+   long after the player came there. One is heard at a time, the index's gap apart (the narration on arrival excepted),
+   and none while the sound is off, the world paused or the gallery open; a narration under way is held while the world
+   is paused and goes on from where it stopped. While one is spoken the rest of the island's sound is lowered by 6 dB.
+   What has been heard, and when, is kept in localStorage (coast.narr.played): a narration marked once is not heard
+   again, and one that may repeat is not heard again until its 'again' minutes have passed. */
+const NARR_URL=(()=>{ try{ const u=new URLSearchParams(location.search).get('narr'); if (u) return new URL(u,location.href).href; }catch(_){} return 'https://invertedworld.github.io/coast-narration/narrations.json'; })();
+const NARR_WINDOW=60;
+const NARR_TRIGGERS={arrive:0, piazza:4, church:4, 'church-inside':3, 'gallery-inside':3, 'house-inside':4, quarter:8, countryside:10, wild:10,
+  shore:6, beach:6, harbour:6, isle:8, tunnel:3, cave:3, campfire:6, 'train-coach':8, 'train-cab':8, ferry:8, 'ferry-wheelhouse':5,
+  dinghy:10, swimming:6, underwater:2, night:20, dawn:10};
+const NARR={on:true, list:null, base:NARR_URL, gap:180, loadT:-1, buf:new Map(), heard:{}, hold:{}, cur:null, out:null, clock:0, lastEnd:-1e9,
+  arrive:null, playMin:0, saveT:0, scanT:0, capText:'', capTimer:0,
+  duck(){ return this.cur&&this.cur.src?0.5:1; },
+  setOn(v){ this.on=!!v; try{ localStorage.setItem('coast.narr.on',this.on?'1':'0'); }catch(_){} if (!this.on) narrStop(); toast('Narration',this.on?'On':'Off'); },
+  forget(){ this.heard={}; narrSave(); toast('Narration','The record of narrations heard has been cleared'); }};
+try{ NARR.on=localStorage.getItem('coast.narr.on')!=='0'; NARR.heard=JSON.parse(localStorage.getItem('coast.narr.played')||'{}')||{}; NARR.playMin=+localStorage.getItem('coast.narr.minutes')||0; }catch(_){}
+function narrSave(){ try{ localStorage.setItem('coast.narr.played',JSON.stringify(NARR.heard)); localStorage.setItem('coast.narr.minutes',NARR.playMin.toFixed(1)); }catch(_){} }
+async function narrLoad(){
+  NARR.loadT=NARR.clock;
+  try{ const r=await fetch(NARR_URL,{cache:'no-cache'}); if (!r.ok) throw new Error(r.status); const j=await r.json();
+    NARR.gap=+j.gap>=0?+j.gap:180; NARR.list=(j.narrations||[]).filter(n=>n&&n.id&&n.file&&n.trigger in NARR_TRIGGERS);
+    // the clips for arrival are fetched at once, so that the first words are not late
+    for (const n of NARR.list) if (n.trigger==='arrive' && narrOk(n)) narrClip(n).catch(()=>{}); }
+  catch(err){ console.warn('Narration index unavailable:',err.message||err); }
+}
+async function narrClip(n){ let b=NARR.buf.get(n.id); if (b) return b;
+  const r=await fetch(new URL(n.file+(n.rendered?'?v='+encodeURIComponent(n.rendered):''),NARR.base)); if (!r.ok) throw new Error(r.status);
+  b=await audioCtx.decodeAudioData(await r.arrayBuffer()); NARR.buf.set(n.id,b); return b; }
+// which of the triggers hold now
+function narrSituation(){
+  const P=player, foot=mode==='street', room=foot?indoors:null, rk=room&&room.kind, outside=foot&&!room, ride=mode==='coach'||mode==='train';
+  const k=foot?chunkKind(Math.floor(P.x/C),Math.floor(P.z/C)):null;
+  let harbour=false; if (outside){ const sd=shoreSide(P.x,P.z), H=harbourAt(sd,P.x); harbour=!!H && Math.abs(P.z-coastZ(sd,P.x))<H.L+12; }
+  const wh=mode==='ferry'&&fe.lv===2&&Math.abs(fe.lx)<FWH/2&&Math.abs(fe.lz-FWZ)<1.4;
+  return {
+    arrive:!!NARR.arrive && foot && NARR.clock-NARR.arrive.t<60 && Math.hypot(P.x-NARR.arrive.x,P.z-NARR.arrive.z)<40,
+    piazza:outside&&k==='piazza', church:outside&&k==='church',
+    'church-inside':rk==='church', 'gallery-inside':rk==='gallery', 'house-inside':!!room&&rk!=='church'&&rk!=='gallery',
+    quarter:outside&&k==='quarter', countryside:outside&&(k==='olives'||k==='orchard'||k==='farm'||k==='rocky'),
+    wild:outside&&(k==='wild'||k==='mount'), shore:outside&&(k==='coast'||k==='shore'), isle:outside&&k==='isle',
+    beach:outside&&!!shore.beach&&shore.beach.d<15, harbour,
+    tunnel:(foot&&inTunnel(P.x,P.z,P.y))||(ride&&railState(camera.position.x)==='tunnel'), cave:foot&&coveInCave(P.x,P.z,P.y),
+    campfire:!!CAMP.c&&Math.hypot(P.x-CAMP.x,P.z-CAMP.z)<6,
+    'train-coach':mode==='coach', 'train-cab':mode==='train'&&!cabFront, ferry:mode==='ferry'&&!wh, 'ferry-wheelhouse':wh, dinghy:mode==='dinghy',
+    swimming:mode==='swim'&&UW.wet<0.3, underwater:mode==='swim'&&UW.wet>0.7,
+    night:nightU.value>0.85&&!room&&mode!=='coach', dawn:hour>=5.5&&hour<7&&!room&&mode!=='coach'};
+}
+function narrOk(n){ const w=n.when||{}, h=NARR.heard[n.id];
+  if (h && (n.once!==false || Date.now()-h.last<(n.again??60)*60000)) return false;
+  if (w.night!==undefined && (nightU.value>0.5)!==!!w.night) return false;
+  if (Array.isArray(w.hours)){ const [a,b]=w.hours; if (a<=b?!(hour>=a&&hour<b):!(hour>=a||hour<b)) return false; }
+  if (w.minPlayMinutes && NARR.playMin<w.minPlayMinutes) return false;
+  if (Array.isArray(w.after) && !w.after.every(id=>NARR.heard[id])) return false;
+  return true; }
+// of the narrations for the triggers given, the one of highest priority; among equals, one not yet heard, then the one
+// heard longest ago, then any
+function narrChoose(trigs,any){
+  const c=NARR.list.filter(n=>trigs.includes(n.trigger) && (any||narrOk(n)));
+  if (!c.length) return null;
+  const top=Math.max(...c.map(n=>n.priority||0)), t=c.filter(n=>(n.priority||0)===top), last=n=>(NARR.heard[n.id]||{last:0}).last;
+  const lo=Math.min(...t.map(last)), u=t.filter(n=>last(n)===lo);
+  return u[Math.floor(Math.random()*u.length)]; }
+async function narrPlay(n){
+  const c=NARR.cur={n,src:null,off:0,t0:0,b:null};
+  try{ c.b=await narrClip(n); }catch(err){ console.warn('Narration clip unavailable:',n.file); if (NARR.cur===c) NARR.cur=null; return; }
+  if (NARR.cur!==c) return;
+  const h=NARR.heard[n.id]||(NARR.heard[n.id]={n:0,last:0}); h.n++; h.last=Date.now(); narrSave();
+  narrResume(); }
+function narrResume(){ const c=NARR.cur; if (!c||!c.b||c.src) return;
+  const g=NARR.out.gain; g.cancelScheduledValues(audioCtx.currentTime); g.setValueAtTime(1,audioCtx.currentTime);
+  const s=audioCtx.createBufferSource(); s.buffer=c.b; s.connect(NARR.out); s.start(0,c.off); c.src=s; c.t0=audioCtx.currentTime-c.off;
+  s.onended=()=>{ if (NARR.cur===c && c.src===s){ NARR.cur=null; NARR.lastEnd=NARR.clock; } }; }
+function narrHoldOn(){ const c=NARR.cur; if (!c||!c.src) return; c.off=audioCtx.currentTime-c.t0; const s=c.src; c.src=null; s.onended=null; s.stop(); }
+// a narration stopped part way (narration turned off) fades out over a third of a second
+function narrStop(){ const c=NARR.cur; NARR.cur=null; if (!c) return; NARR.lastEnd=NARR.clock;
+  if (c.src){ const ct=audioCtx.currentTime, g=NARR.out.gain; g.cancelScheduledValues(ct); g.setValueAtTime(g.value,ct); g.linearRampToValueAtTime(0,ct+0.3); c.src.onended=null; c.src.stop(ct+0.35); } }
+function narrCaption(text){
+  if (text===NARR.capText) return; NARR.capText=text; const sp=narrEl.firstElementChild;
+  clearTimeout(NARR.capTimer); sp.classList.remove('on');
+  // the words before fade away first, then the new ones fade in
+  if (text) NARR.capTimer=setTimeout(()=>{ sp.textContent=text; sp.classList.add('on'); },sp.textContent?380:0); }
+const narrEl=document.getElementById('narr');
+function narrStep(dt){
+  if (!paused){ NARR.clock+=dt; NARR.playMin+=dt/60; if ((NARR.saveT+=dt)>15){ NARR.saveT=0; narrSave(); } }
+  if (!audioCtx || !SND.ready){ narrCaption(''); return; }
+  // arrival is counted from when the sound begins, at the first key or click, so that its words are not missed
+  if (!NARR.arrive && !seeding && mode==='street') NARR.arrive={x:player.x,z:player.z,t:NARR.clock};
+  if (!NARR.out){ NARR.out=audioCtx.createGain(); NARR.out.connect(SND.master); }
+  if (NARR.on && !NARR.list && (NARR.loadT<0 || NARR.clock-NARR.loadT>120)) narrLoad();
+  // held while the world is paused, the sound is off or the gallery covers the island
+  const held=paused||muted||SND.hushed||audioCtx.state!=='running';
+  const c=NARR.cur;
+  if (c && c.b){ if (held) narrHoldOn(); else narrResume(); }
+  // the words: the phrase now being spoken, from a tenth of a second before it until half a second after it ends or
+  // until the next begins; hidden while the camera is raised
+  { let text='';
+    if (c && c.b && !PHOTO.api.state.on){ const p=c.src?audioCtx.currentTime-c.t0:c.off, Q=c.n.cues&&c.n.cues.length?c.n.cues:[{t:0,e:c.b.duration,text:c.n.text}];
+      for (let i=0;i<Q.length;i++){ const nx=Q[i+1]; if (p>=Q[i].t-0.1 && p<Math.min(Q[i].e+0.5,nx?nx.t-0.1:1e9)){ text=Q[i].text; break; } } }
+    narrCaption(text); }
+  // the triggers, looked at twice a second
+  if ((NARR.scanT-=dt)>0) return; NARR.scanT=0.5;
+  if (paused || seeding) return;
+  const S=narrSituation(), ripe=[];
+  for (const t in NARR_TRIGGERS){ NARR.hold[t]=S[t]?(NARR.hold[t]||0)+0.5:0; const h=NARR.hold[t]-NARR_TRIGGERS[t]; if (S[t] && h>=0 && h<NARR_WINDOW) ripe.push(t); }
+  if (!NARR.on || !NARR.list || NARR.cur || held || !ripe.length) return;
+  const gapOk=NARR.clock-NARR.lastEnd>=NARR.gap, trigs=gapOk?ripe:ripe.filter(t=>t==='arrive');
+  const n=trigs.length?narrChoose(trigs):null;
+  if (n){ for (const t in NARR.hold) if (t===n.trigger) NARR.hold[t]=1e9; narrPlay(n); }
+}
+// for tests and for hearing a narration at once: __narr.fire('piazza') plays one for that trigger, heard or not
+window.__narr={get state(){ return {on:NARR.on, loaded:!!NARR.list, count:NARR.list?NARR.list.length:0, playing:NARR.cur?NARR.cur.n.id:null, caption:NARR.capText, heard:NARR.heard, gap:NARR.gap, sinceEnd:NARR.clock-NARR.lastEnd}; },
+  situation:()=>{ const S=narrSituation(); return Object.keys(S).filter(k=>S[k]); }, triggers:NARR_TRIGGERS, load:narrLoad,
+  fire(t){ if (!NARR.list) return null; narrStop(); const n=narrChoose([t],true); if (n) narrPlay(n); return n?n.id:null; }, stop:narrStop};
+
 function sndUpdate(dt){
   // the island falls silent while the gallery or the Art Studio covers it, and is heard again when they close
   { const G=PHOTO.api.studio, h=!!(G && (G.isOpen || G.artOpen));
@@ -15944,7 +16070,7 @@ function sndUpdate(dt){
   if (!SND.ready) return;
   const ctx=audioCtx, inCoach=mode==='coach', inCab=mode==='train', inside=inCoach||inCab;
   // while the world is paused everything falls silent but the footsteps and the camera's shutter
-  for (const g of ['world','train','ferry','player']) sndParam(SND.bus[g].in.gain,paused?0:1,0.12);
+  for (const g of ['world','train','ferry','player']) sndParam(SND.bus[g].in.gain,paused?0:NARR.duck(),0.12);
   // indoors the world outside is muffled, less so with the door open; a church, like a tunnel, has its reverb.
   // In the ferry's saloon or wheelhouse the sea and the town ashore are muffled too
   const room=mode==='street'?indoors:null, cabin=mode==='ferry'&&((fe.lv===0&&Math.abs(fe.lx)<FSW/2&&fe.lz>FSZ0&&fe.lz<FSZ1)||(fe.lv===2&&Math.abs(fe.lx)<FWH/2&&Math.abs(fe.lz-FWZ)<1.4));
@@ -19001,6 +19127,7 @@ function frame0(now){
   sitStep(dt);
   campStep();
   sndUpdate(dt);
+  narrStep(dt);
   // a swoop from one view into another (from the bird's-eye view down to the helm of a dinghy): the camera eases from
   // where it was, with its lens, to where the new view puts it this frame
   if (swoop.t>=0){ swoop.t+=dt; const k=smooth(Math.min(1,swoop.t/swoop.dur)), kk=k*k*(3-2*k);
@@ -20051,13 +20178,13 @@ window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get
     wreck:go(()=>press('Digit9')), next:go(()=>press('Digit0')),
     fly:go(()=>{ if (flying()) flyLand(); else flyStart(); }), jump:go(()=>press('KeyJ')), sit:go(()=>sitKey()), camp:go(()=>campKey()), torch:set(()=>press('KeyY')),
     island:open(()=>openIsland()), share:open(()=>openShare()),
-    night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
+    night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')), narr:set(()=>NARR.setOn(!NARR.on)), narrAgain:set(()=>NARR.forget()),
     full:set(toggleFullScreen), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
     nearer:set(()=>setDrawLvl(-1)), further:set(()=>setDrawLvl(1)), auto:set(()=>setDrawLvl(0)),
     camera:open(()=>PHOTO.api.toggle()), snap:open(()=>setTimeout(()=>PHOTO.api.quick(),250)), copy:open(()=>setTimeout(()=>PHOTO.api.copy(),250)),
     gallery:open(()=>PHOTO.api.openGallery()), tele:go(()=>{ if (TELE.on) teleLower(); else teleRaise(); })};
   const ON={fly:()=>flying(), camp:()=>!!CAMP.c, torch:()=>torchOn, night:()=>nightU.value>0.5, moon:()=>skyU.uCres.value>0.5, pause:()=>paused,
-    clouds:()=>cloudsOn, sound:()=>!muted, full:()=>!!document.fullscreenElement, perf:()=>!statsEl.hidden, tilt:()=>tiltShift, ao:()=>aoOn,
+    clouds:()=>cloudsOn, sound:()=>!muted, narr:()=>NARR.on, full:()=>!!document.fullscreenElement, perf:()=>!statsEl.hidden, tilt:()=>tiltShift, ao:()=>aoOn,
     auto:()=>drawLvl<0, tele:()=>TELE.on};
   const btns=[...H.querySelectorAll('[data-act]')], refl=[...H.querySelectorAll('[data-refl]')];
   const tod=document.getElementById('todIn'), todO=document.getElementById('todOut'), ppl=document.getElementById('pplIn'), pplO=document.getElementById('pplOut');
@@ -20137,6 +20264,7 @@ if (TOUCH){
   const fSl=slider('Field of view',fovIn?+fovIn.min:50,fovIn?+fovIn.max:125,1,()=>fovIn?+fovIn.value:FOV,v=>{ if (fovIn){ fovIn.value=v; fovIn.dispatchEvent(new Event('input')); } },v=>Math.round(v)+'°');
   const sndG=sec('Sound and people');
   item(sndG,'Sound',()=>setMuted(!muted),{toggle:()=>!muted});
+  item(sndG,'Narration',()=>NARR.setOn(!NARR.on),{toggle:()=>NARR.on});
   item(sndG,'Fewer people',()=>{ setPeopleLevel(PEOPLE.level-1); },{stay:true});
   item(sndG,'More people',()=>{ setPeopleLevel(PEOPLE.level+1); },{stay:true});
   const worldG=sec('World');
