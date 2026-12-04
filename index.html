@@ -17294,7 +17294,7 @@ function leaveCoach(to){ if (sit) sit=null; mode='train'; rideGoods=false; cam.y
 function toggleTrain(){ if (ridden) leaveFerry(prevModeF);
   if (mode==='coach' && coachFrom!==null){ leaveCoach(); return; }
   if (riding() && !rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
-  if (riding() && rideGoods) leaveTrain(prevMode); ride('train','pass'); toast('View','Cab view'); }
+  if (riding() && rideGoods) leaveTrain(prevMode); ride('train','pass'); cabFront=true; toast('View','Forward view'); }
 function trainSeat(){
   const i=Math.min(1,train.cars.length-1), m=train.cars[i].m, q=windowSeat(COACH_SEATS);
   yaw=m.rotation.y+Math.PI; fpPitch=-0.05;
@@ -17303,18 +17303,17 @@ function trainSeat(){
   // sitting down needs the eye placed in the coach, which the next frame does
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ if (mode==='coach' && !sit) sitWindow('coach',q,[0,q.z,1.3]); })); }
 function toggleGoods(){ if (ridden) leaveFerry(prevModeF); if (mode==='coach' && coachFrom!==null) leaveCoach(); if (riding() && rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
-  const pm=riding()?prevMode:mode==='above'?'above':'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; toast('View','Cab view'); }
-// 0 with a train steps through its views: the cab, the view from the track just ahead of the locomotive, in the
-// passenger train a window seat in the first coach, following from behind and the trackside view, and back to the
-// cab of the same train. Away from a train it follows the nearer one
+  const pm=riding()?prevMode:mode==='above'?'above':'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; cabFront=true; toast('View','Forward view'); }
+// 0 with a train steps through its views: the view from the track just ahead of the locomotive, which a ride starts in,
+// the cab, in the passenger train a window seat in the first coach, following from behind and the trackside view, and
+// back to the forward view of the same train. Away from a train it follows the nearer one
 function toggleChase(){ if (ridden) leaveFerry(prevModeF);
   if (mode==='coach' && coachFrom!==null){ const pm=coachFrom; if (sit) sit=null; coachFrom=null; mode='street'; chase.side=false; ride('chase','pass'); prevMode=pm; toast('View','Chase view'); return; }
-  if (mode==='train' && !rideGoods && !cabFront){ cabFront=true; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Forward view'); return; }
+  if (mode==='train' && cabFront){ cabFront=false; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Cab view'); return; }
   if (mode==='train' && !rideGoods){ cabFront=false; coachFrom=prevMode; leaveTrain('street'); trainSeat(); toast('View','Passenger view'); return; }
-  if (mode==='train' && !cabFront){ cabFront=true; cam.y=null; tYaw=0; tPitch=-0.04; toast('View','Forward view'); return; }
   if (mode==='train'){ chase.side=false; ride('chase'); toast('View','Chase view'); return; }
   if (mode==='chase' && !chase.side){ chase.side=true; chase.spot=null; chase.fresh=true; toast('View','Trackside view'); return; }
-  if (mode==='chase'){ chase.side=false; cabFront=false; mode='train'; cam.y=null; tYaw=0; tPitch=-0.04; camera.fov=65; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); toast('View','Cab view'); return; }
+  if (mode==='chase'){ chase.side=false; cabFront=true; mode='train'; cam.y=null; tYaw=0; tPitch=-0.04; camera.fov=65; camera.near=0.1; camera.updateProjectionMatrix(); glowScale(); toast('View','Forward view'); return; }
   chase.side=false; ride('chase'); toast('View','Chase view'); }
 // whether the line from one point to another passes clear of the ground and the buildings
 function sightClear(ax,ay,az,bx,by,bz){
