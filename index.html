@@ -7010,6 +7010,17 @@ const scene=new THREE.Scene();
    beyond it. */
 const OS=2560, OP=20480, ORIGIN=new THREE.Vector3(), QORIGIN=new THREE.Vector3(), origU={value:new THREE.Vector3()};
 const world=new THREE.Group(); scene.add(world);
+// The blocks' and the tiles' meshes never move once placed, and with the draw distance raised there are thousands of
+// them, so they hang in a group of their own (blockGrp) whose matrices are worked out only for a mesh newly added
+// (blkAdd), or for all of them when the world's own matrix has changed (the floating origin moving); left to three.js,
+// each was composed and multiplied afresh in every pass of every frame. None of them has children
+const blockGrp=new THREE.Group(), blkNew=[]; blockGrp.matrixAutoUpdate=false; world.add(blockGrp);
+blockGrp.updateMatrixWorld=function(){
+  const w=this.parent.matrixWorld.elements, e=this.matrixWorld.elements; let same=true; for (let i=0;i<16;i++) if (e[i]!==w[i]){ same=false; break; }
+  if (!same){ this.matrixWorld.copy(this.parent.matrixWorld); for (const c of this.children) c.matrixWorld.multiplyMatrices(this.matrixWorld,c.matrix); }
+  else for (const c of blkNew) if (c.parent===this) c.matrixWorld.multiplyMatrices(this.matrixWorld,c.matrix);
+  blkNew.length=0; };
+function blkAdd(...ms){ for (const m of ms){ if (m.parent===blockGrp) continue; m.matrixAutoUpdate=false; m.updateMatrix(); blockGrp.add(m); blkNew.push(m); } }
 let originMoved=0;
 // the camera hangs in the shifted world, while lookAt takes its target in the frame of the scene
 function camLookAt(v){ camera.lookAt(v.x-ORIGIN.x,v.y-ORIGIN.y,v.z-ORIGIN.z); }
@@ -9345,11 +9356,11 @@ function addChunkToScene(ch){
   if (!ch.groundGeo.boundingBox) ch.groundGeo.computeBoundingBox();
   if (ch.groundGeo.boundingBox.min.y<0.2){ ch.mesh.layers.enable(1); ch.ground.layers.enable(1); }
   ch.mesh.layers.enable(REFL_L); ch.ground.layers.enable(REFL_L);   // seen in the sea's reflection
-  world.add(ch.mesh,ch.ground);
-  if (ch.surfGeo){ ch.surf=at(new THREE.Mesh(ch.surfGeo,surfMat)); ch.surf.renderOrder=2; world.add(ch.surf); }
+  blkAdd(ch.mesh,ch.ground);
+  if (ch.surfGeo){ ch.surf=at(new THREE.Mesh(ch.surfGeo,surfMat)); ch.surf.renderOrder=2; blkAdd(ch.surf); }
   if (ch.fw && ch.fw.i.length){ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(relPos(ch.fw.p,x0,z0),3)); g.setAttribute('wa',new THREE.Float32BufferAttribute(ch.fw.a,4)); g.setIndex(ch.fw.i); g.computeBoundingSphere();
-    ch.fountGeo=g; ch.fount=at(new THREE.Mesh(g,fountMat)); ch.fount.renderOrder=3; world.add(ch.fount); ch.fw=null; }
-  if (ch.glowGeo){ ch.glowPts=at(new THREE.Points(ch.glowGeo,glowMat)); ch.glowPts.renderOrder=3; world.add(ch.glowPts); }
+    ch.fountGeo=g; ch.fount=at(new THREE.Mesh(g,fountMat)); ch.fount.renderOrder=3; blkAdd(ch.fount); ch.fw=null; }
+  if (ch.glowGeo){ ch.glowPts=at(new THREE.Points(ch.glowGeo,glowMat)); ch.glowPts.renderOrder=3; blkAdd(ch.glowPts); }
 }
 function setChunkFade(ch){
   const lv=Math.round(ch.fade*FADE_STEPS);
@@ -9364,8 +9375,8 @@ function updateFades(dt){
   for (let i=dying.length-1;i>=0;i--){ const ch=dying[i]; ch.fade-=k;
     if (ch.fade<=0){ disposeChunk(ch); dying.splice(i,1); } else setChunkFade(ch); }
 }
-function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } if (ch.doors){ doorsDirty=true; for (const D of ch.doors) doorsMoving.delete(D); } if (ch.rooms) for (const D of ch.rooms) disposeRoom(D); untile(ch); world.remove(ch.mesh,ch.ground); ch.geo.dispose(); ch.groundGeo.dispose(); if (ch.surf){ world.remove(ch.surf); ch.surfGeo.dispose(); } if (ch.glowPts){ world.remove(ch.glowPts); ch.glowGeo.dispose(); } for (const b of ch.boats) world.remove(b.m);
-  if (ch.fount){ world.remove(ch.fount); ch.fountGeo.dispose(); } if (ch.clockFaces) for (const f of ch.clockFaces) clockFaces.delete(f); }
+function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } if (ch.doors){ doorsDirty=true; for (const D of ch.doors) doorsMoving.delete(D); } if (ch.rooms) for (const D of ch.rooms) disposeRoom(D); untile(ch); blockGrp.remove(ch.mesh,ch.ground); ch.geo.dispose(); ch.groundGeo.dispose(); if (ch.surf){ blockGrp.remove(ch.surf); ch.surfGeo.dispose(); } if (ch.glowPts){ blockGrp.remove(ch.glowPts); ch.glowGeo.dispose(); } for (const b of ch.boats) world.remove(b.m);
+  if (ch.fount){ blockGrp.remove(ch.fount); ch.fountGeo.dispose(); } if (ch.clockFaces) for (const f of ch.clockFaces) clockFaces.delete(f); }
 /* ---------- outline blocks drawn in tiles ---------- */
 // Each block is several draw calls, and with hundreds of blocks in view the cost of issuing them, not their
 // triangles, sets the frame time. Outline blocks that have finished fading in are therefore merged in tiles of
@@ -9373,7 +9384,8 @@ function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } 
 // again, as soon as it starts to fade out or change detail.
 const TILE=4, tiles=new Map(), tilesDirty=new Set(), tilesUrgent=new Set();
 const tileKey=ch=>Math.floor(ch.cx/TILE)+','+Math.floor(ch.cz/TILE);
-function setChunkShown(ch,v){ ch.mesh.visible=v; ch.ground.visible=v; if (ch.surf) ch.surf.visible=v; if (ch.glowPts) ch.glowPts.visible=v; }
+// (a block drawn by its tile is taken out of the scene rather than hidden, so that no pass walks over it)
+function setChunkShown(ch,v){ for (const m of [ch.mesh,ch.ground,ch.surf,ch.glowPts]){ if (!m) continue; m.visible=v; if (v) blkAdd(m); else blockGrp.remove(m); } }
 // a block leaving its tile is taken out of the merged mesh first, so that it is not drawn twice for long
 function untile(ch){ if (!ch.tiled) return; ch.tiled=false; setChunkShown(ch,true); tilesUrgent.add(tileKey(ch)); }
 function mergeGeos(list,offs){
@@ -9392,7 +9404,7 @@ function mergeGeos(list,offs){
   g.computeBoundingSphere(); return g;
 }
 const dropArray=function(){ this.array=null; }, uploaded=function(){ this.frustumCulled=true; delete this.onAfterRender; };
-function disposeTile(T){ for (const m of T.objs){ world.remove(m); m.geometry.dispose(); } T.objs.length=0; }
+function disposeTile(T){ for (const m of T.objs){ blockGrp.remove(m); m.geometry.dispose(); } T.objs.length=0; }
 // Simplified blocks are merged into tiles as well, once they lie more than three rings beyond full detail, where their
 // shadows (which a tile does not cast) fall outside the sun's shadow map; nearer than that they are drawn on their own.
 // With the draw distance raised, thousands of simplified blocks otherwise cost thousands of draw calls a frame
@@ -9421,7 +9433,7 @@ function updateTiles(budgetMs=2){
     // a tile is only ever drawn, never read, and is merged afresh from its blocks when it changes, so its own copy of
     // the vertices is let go once it is on the graphics card; with thousands of simplified blocks tiled, keeping it
     // would double the memory they take. It is drawn once whether in view or not, so that it goes there at once
-    const add=(geo,make)=>{ if (!geo || !geo.attributes.position.count){ if (geo) geo.dispose(); return; } const m=make(geo); m.position.set(X0,0,Z0); world.add(m); T.objs.push(m);
+    const add=(geo,make)=>{ if (!geo || !geo.attributes.position.count){ if (geo) geo.dispose(); return; } const m=make(geo); m.position.set(X0,0,Z0); blkAdd(m); T.objs.push(m);
       for (const a of Object.values(geo.attributes)) a.onUpload(dropArray); if (geo.index) geo.index.onUpload(dropArray);
       m.frustumCulled=false; m.onAfterRender=uploaded; };
     add(mergeGeos(B,oB),g=>{ const m=new THREE.Mesh(g,matB); m.receiveShadow=true; m.layers.enable(REFL_L); if (deep) m.layers.enable(1); return m; });
@@ -9497,7 +9509,7 @@ function wantAt(cx,cz,pcx,pcz){
   if (skipRing){ const d=Math.max(Math.abs(cx-skipRing.cx),Math.abs(cz-skipRing.cz)), t=d<=skipRing.r0?0:d<=skipRing.r1?1:d<=skipRing.r2?2:-1; if (t>=0&&(w<0||t<w)) w=t; }
   if (teleView){ const v=teleView.get(key(cx,cz)); if (v!==undefined && (w<0||v<w)) w=v; }
   return w; }
-let chunkState='', queueT=0;
+let chunkState='', queueT=0, queueOnly=false;   // queueOnly: the blocks wanted are listed and none is built
 const _vf=new THREE.Frustum(), _vm=new THREE.Matrix4(), _vb=new THREE.Box3(), _vd=new THREE.Vector3(), sortDir=new THREE.Vector3();
 // The player's velocity over the ground, smoothed over about a third of a second, whichever way they travel (on foot,
 // by train, ferry or dinghy, or carried across the bird's-eye view); a jump of more than 60 m in one frame (a journey,
@@ -9506,7 +9518,9 @@ const mot={x:NaN,z:NaN,vx:0,vz:0,ox:0,oz:0};
 function trackMotion(dt){
   if (!(dt>0)) return;
   const dx=player.x-mot.x, dz=player.z-mot.z; mot.x=player.x; mot.z=player.z;
-  if (!(Math.abs(dx)+Math.abs(dz)<60)){ mot.vx=mot.vz=0; mot.ox=mot.oz=0; return; }
+  // (after such a jump the blocks round the new place are built with more of each frame until they are all in, as
+  // after the draw distance is raised by hand: the player has just arrived and waits for the view)
+  if (!(Math.abs(dx)+Math.abs(dz)<60)){ mot.vx=mot.vz=0; mot.ox=mot.oz=0; if (dx===dx) fillBoost=true; return; }
   const k=1-Math.exp(-dt*3); mot.vx+=(dx/dt-mot.vx)*k; mot.vz+=(dz/dt-mot.vz)*k;
   // the rings of detail are centred up to LOD0-1 blocks ahead of a moving player, where they will be in three seconds,
   // so that detail is added further ahead and shed sooner behind, with as many blocks in each ring as before. The
@@ -9581,7 +9595,7 @@ function updateChunks(px,pz,budgetMs,loading=budgetMs>=1e8){
   // eye: there nobody stands on them, and a flight crosses a block in a frame or two, so that building each of them
   // in full as it came under the eye took 70 to 120 ms of every frame and left no time for any other block
   const t0=performance.now(), must=loading || (mode!=='above' && descent.t<0);
-  while (queue.length && (performance.now()-t0<budgetMs || (must && queue[0][4]<=2))){
+  while (!queueOnly && queue.length && (performance.now()-t0<budgetMs || (must && queue[0][4]<=2))){
     const [cx,cz,,w,d2]=queue.shift(), k=key(cx,cz), old=chunks.get(k);
     if (old && old.lod===w && !old.redo) continue;   // built meanwhile by another way (a block called for at once, at full detail)
     // blocks fade in as they arrive; one that changes detail dissolves into its replacement
@@ -9628,7 +9642,7 @@ window.__chunkProbe=()=>{
 function wallForget(){ itCache.clear(); hgTiles.clear(); stpCache.clear(); hgCache.clear(); vgCache.clear(); vmCache.clear(); ckCache.clear(); pzCache.clear(); alCache.clear(); sgCache.clear(); galSites.clear();
   farCache.clear(); farOrigin=''; outKey=''; chunkState=''; farDirty=true; islandCols.m.clear(); }
 stripHooks.push(()=>wallForget());
-function resetWorld(){ chunkState=''; islandCols.m.clear(); islandKey=null; galSites.clear(); galSpawn=null; farCache.clear(); hgTiles.clear(); stpCache.clear(); clearXMemos(); spCache.clear(); lhCache.clear(); hbCache.clear(); rxCache.clear(); farOrigin=''; for (const T of tiles.values()) disposeTile(T); tiles.clear(); tilesDirty.clear(); tilesUrgent.clear(); for (const ch of chunks.values()) disposeChunk(ch); chunks.clear(); chunkVer++; cats.states.clear(); cats.near=[]; for (const k of cats.list){ if (k.s) k.s.inst=null; k.s=null; } for (const ch of dying) disposeChunk(ch); dying.length=0; pkCache.clear(); bsCache.clear(); pzCache.clear(); alCache.clear(); hbCache.clear(); vgCache.clear(); vmCache.clear(); ckCache.clear(); ryCache.clear(); rzCache.clear(); rrCache.clear(); rsCache.clear(); stCache.clear(); rxCache.clear(); lhCache.clear(); rkCache.clear(); ruCache.clear(); cvCache.clear(); icvCache.clear(); cvSlots.clear(); cvMemoN=NaN; cvMemoL=[];
+function resetWorld(){ spawnMemo=null; chunkState=''; islandCols.m.clear(); islandKey=null; galSites.clear(); galSpawn=null; farCache.clear(); hgTiles.clear(); stpCache.clear(); clearXMemos(); spCache.clear(); lhCache.clear(); hbCache.clear(); rxCache.clear(); farOrigin=''; for (const T of tiles.values()) disposeTile(T); tiles.clear(); tilesDirty.clear(); tilesUrgent.clear(); for (const ch of chunks.values()) disposeChunk(ch); chunks.clear(); chunkVer++; cats.states.clear(); cats.near=[]; for (const k of cats.list){ if (k.s) k.s.inst=null; k.s=null; } for (const ch of dying) disposeChunk(ch); dying.length=0; pkCache.clear(); bsCache.clear(); pzCache.clear(); alCache.clear(); hbCache.clear(); vgCache.clear(); vmCache.clear(); ckCache.clear(); ryCache.clear(); rzCache.clear(); rrCache.clear(); rsCache.clear(); stCache.clear(); rxCache.clear(); lhCache.clear(); rkCache.clear(); ruCache.clear(); cvCache.clear(); icvCache.clear(); cvSlots.clear(); cvMemoN=NaN; cvMemoL=[];
   // the goods lines, the offshore islands, the ferry ports and the ferries' routes all belong to the old island
   brZones.clear(); brBucket.clear(); isCache.clear(); itCache.clear(); fpCache.clear(); irCache.clear(); hgCache.clear(); sgCache.clear(); mtxCache.clear();
   // and so do the ground under the main line, its cuttings and tunnels, the bridges that carry streets over it and the
@@ -12712,7 +12726,10 @@ function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlaye
 // spawnPlayer put them; where they are built already, the player is there at once
 async function homeTravel(){
   const near=(LOD0+3)*(LOD0+3), X=player.x, Z=player.z, Y=player.y, YW=yaw, FP=fpPitch;
-  updateChunks(X,Z,30,true); if (!queue.some(q=>q[2]<=near)) return;
+  // (the blocks wanted are only listed here: built here, the nine round the place held the frame for most of a second
+  // before the panel was shown)
+  queueOnly=true; try{ updateChunks(X,Z,0,true); } finally { queueOnly=false; }
+  if (!queue.some(q=>q[2]<=near)) return;
   seeding=true; const W='Travelling…';
   try{
     seedShow(0,W,false); await nextPaint(); let total=0;
@@ -14546,7 +14563,15 @@ function shoreInView(x0,z0,y0,x1,z1,y1){
       if (o.top!==Infinity && o.top>h && !(o.bot!==undefined && o.bot>h)) return false; } }
   return true; }
 let spawnInfo=null;   // the start chosen and its walk to the shore, for tests
+// The start of an island is looked for once and remembered (spawnMemo) until the world is reset: looked for again at
+// each return to it (1), away from the start, the search built the blocks of its squares afresh at full detail, some
+// nineteen of them, and held the frame for about half a second before the journey's panel was shown
+let spawnMemo=null;
 function spawnPlayer(){
+  const strip=ORBITAL?STRIP:0, M=spawnMemo;
+  if (M && M.seed===SEED && M.strip===strip){ player.x=M.x; player.z=M.z; player.y=M.y; yaw=M.yaw; fpPitch=M.pitch; return; }
+  spawnPlayer0(); spawnMemo={seed:SEED,strip,x:player.x,z:player.z,y:player.y,yaw,pitch:fpPitch}; }
+function spawnPlayer0(){
   const sq=spawnSquares(), t0=performance.now();
   // the first square with a direct walk to the shore, that shore in view and room beside it for the town's gallery
   // (looking no more than five squares beyond the first with the walk); failing that, the first with the walk and the
@@ -18195,6 +18220,18 @@ const seaRefl={rt:new THREE.WebGLRenderTarget(1,1,{depthTexture:new THREE.DepthT
 seaRefl.cam.layers.set(1); seaRefl.cam.layers.enable(REFL_L); seaRefl.planes=[seaRefl._pl];
 seaRefl.skyCam=new THREE.PerspectiveCamera(); seaRefl.skyCam.layers.set(REFL_SKY);
 const _reflClear=new THREE.Color();
+// Whether any of the sea reached the screen is asked of the graphics card, by an occlusion query round the sea's draw
+// in the main pass (seaSeen.main). After three answers in a row that none of it did (in a street with the houses
+// before it, indoors, looking at the sky), the mirrored pass, which draws the whole scene again, is left out until an
+// answer says the sea is seen again; an answer comes a frame or two after its question
+const seaSeen={gl:null,q:null,pending:false,open:false,main:false,hid:0};
+if (renderer.capabilities.isWebGL2){ const gl=seaSeen.gl=renderer.getContext();
+  sea.onBeforeRender=()=>{ const S=seaSeen; if (!S.main || S.pending || S.open) return; if (!S.q) S.q=gl.createQuery(); gl.beginQuery(gl.ANY_SAMPLES_PASSED,S.q); S.open=true; };
+  sea.onAfterRender=()=>{ const S=seaSeen; if (!S.open) return; gl.endQuery(gl.ANY_SAMPLES_PASSED); S.open=false; S.pending=true; }; }
+function seaSeenPoll(){ const S=seaSeen, gl=S.gl; if (!gl) return;
+  if (S.open){ gl.endQuery(gl.ANY_SAMPLES_PASSED); S.open=false; S.pending=true; }   // left open by a frame that failed
+  if (!S.pending || !gl.getQueryParameter(S.q,gl.QUERY_RESULT_AVAILABLE)) return;
+  S.pending=false; S.hid=gl.getQueryParameter(S.q,gl.QUERY_RESULT)?0:S.hid+1; }
 // the reflection's strength, cycled with Shift+U: off, low, medium or high, the least share of the light the water
 // reflects where something stands in it (REFL_K). It is medium until set otherwise; the setting is kept
 const REFL_NAMES=['off','low','medium','high'], REFL_K=[0,0.2,0.35,0.55];
@@ -18204,7 +18241,8 @@ function setRefl(l){ reflLvl=((l%4)+4)%4; try{ localStorage.setItem('borgo-refl'
 function seaReflPass(){
   const R=seaRefl, U=SEA.uniforms, L=0, C=camera;
   C.updateMatrixWorld(); const cp=R._p.setFromMatrixPosition(C.matrixWorld);
-  R.on=reflLvl>0 && !seaHidden && cp.y>L+0.3 && tunnelK<0.5 && !(wetView&&wetView()) && SEA.mesh.visible;
+  seaSeenPoll();
+  R.on=reflLvl>0 && !seaHidden && cp.y>L+0.3 && tunnelK<0.5 && !(wetView&&wetView()) && SEA.mesh.visible && seaSeen.hid<3;
   U.uReflOn.value=R.on?1:0; U.uReflK.value=REFL_K[reflLvl]; if (!R.on) return;
   // every light lights the reflection as it lights the scene, so that the materials need no second version
   if ((R.lightT-=1)<=0){ R.lightT=120; R.lights.length=0; scene.traverse(o=>{ if (o.isLight){ o.layers.enable(REFL_L); R.lights.push(o); } }); }
@@ -18261,8 +18299,9 @@ function render(){
   // in the water, under it or with the waterline across the lens, the water draws the frame
   // with the water hidden (the key left of 1) the frame is drawn as in air even under the surface, so the sea bed and what swims
   // over it are seen clearly
-  if (seaHidden && wetView()){ const u=UW.uniforms.uUnderOn.value; UW.uniforms.uUnderOn.value=0; try { renderMain(); } finally { UW.uniforms.uUnderOn.value=u; scene.matrixWorldAutoUpdate=true; } return; }
-  try { if (wetView() && diveRender()) return; renderMain(); } finally { scene.matrixWorldAutoUpdate=true; } }
+  seaSeen.main=true;
+  if (seaHidden && wetView()){ const u=UW.uniforms.uUnderOn.value; UW.uniforms.uUnderOn.value=0; try { renderMain(); } finally { UW.uniforms.uUnderOn.value=u; scene.matrixWorldAutoUpdate=true; seaSeen.main=false; } return; }
+  try { if (wetView() && diveRender()) return; renderMain(); } finally { scene.matrixWorldAutoUpdate=true; seaSeen.main=false; } }
 // wholly under the water nothing lies within reach but the water, so the distant terrain, its outline and the sky,
 // which the near far plane would clip, are not drawn at all
 function diveRender(){
