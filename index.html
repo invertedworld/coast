@@ -15885,6 +15885,7 @@ function sndPlay(id,group,pos,{gain=1,rate=1,vel=null,delay=0,occl=0}={}){
   g.gain.value=gg; lp.frequency.value=cut; src.playbackRate.value=rate;
   out.connect(SND.bus[group].in); if (SND.send[group]>0){ const s=ctx.createGain(); s.gain.value=SND.send[group]; out.connect(s); s.connect(SND.rev); }
   src.start(ctx.currentTime+delay);
+  if (pos && NARR_HEAR[id]) narrHeard(id,pos,gg*SND.bus[group].in.gain.value);
 }
 
 /* where the player stands decides the footstep: paving and structures, sand, grass or bare soil */
@@ -15960,9 +15961,15 @@ const NARR_URLS=(()=>{ try{ const u=new URLSearchParams(location.search).get('na
 const NARR_WINDOW=60;
 const NARR_TRIGGERS={arrive:0, piazza:4, church:4, 'church-inside':3, 'gallery-inside':3, 'house-inside':4, quarter:8, countryside:10, wild:10,
   shore:6, beach:6, harbour:6, isle:8, tunnel:3, cave:3, campfire:6, 'train-coach':8, 'train-cab':8, ferry:8, 'ferry-wheelhouse':5,
-  dinghy:10, swimming:6, underwater:2, night:20, dawn:10};
+  dinghy:10, swimming:6, underwater:2, night:20, dawn:10, valley:6, citadel:4,
+  // moments (narrMoments): sights, entries, travel and the player's own actions, ready at once
+  'see-cat':0, 'see-person':0, 'see-whale':0, 'see-dolphin':0, 'see-ferry':0, 'see-train':0, 'see-citadel':0, 'see-lighthouse':0,
+  'enter-house':0, 'enter-church':0, 'enter-gallery':0, 'board-train':0, 'board-ferry':0,
+  'train-departs':0, 'train-arrives':0, 'train-tunnel':0, 'ferry-departs':0, 'ferry-arrives':0,
+  telescope:0, camp:0, sit:0, photo:0, fly:0, swim:0, dive:0, sail:0,
+  'hear-ship-horn':0, 'hear-bells':0, 'hear-train-horn':0, 'hear-whale':0, 'hear-owl':0, 'hear-cat':0, 'hear-gulls':0};
 const NARR={on:true, list:null, base:NARR_URLS[0], gap:180, loadT:-1, buf:new Map(), heard:{}, hold:{}, cur:null, out:null, clock:0, lastEnd:-1e9,
-  arrive:null, playMin:0, saveT:0, scanT:0, capText:'', capTimer:0,
+  arrive:null, playMin:0, saveT:0, scanT:0, waitT:0, pend:null, S:null, ev:{}, vis:{}, was:null, heardAt:{}, capText:'', capTimer:0,
   duck(){ return this.cur&&this.cur.src?0.5:1; },
   setOn(v){ this.on=!!v; try{ localStorage.setItem('coast.narr.on',this.on?'1':'0'); }catch(_){} if (!this.on) narrStop(); toast('Narration',this.on?'On':'Off'); },
   forget(){ this.heard={}; narrSave(); toast('Narration','The record of narrations heard has been cleared'); }};
@@ -15997,7 +16004,12 @@ function narrSituation(){
     campfire:!!CAMP.c&&Math.hypot(P.x-CAMP.x,P.z-CAMP.z)<6,
     'train-coach':mode==='coach', 'train-cab':mode==='train'&&!cabFront, ferry:mode==='ferry'&&!wh, 'ferry-wheelhouse':wh, dinghy:mode==='dinghy',
     swimming:mode==='swim'&&UW.wet<0.3, underwater:mode==='swim'&&UW.wet>0.7,
-    night:nightU.value>0.85&&!room&&mode!=='coach', dawn:hour>=5.5&&hour<7&&!room&&mode!=='coach'};
+    night:nightU.value>0.85&&!room&&mode!=='coach', dawn:hour>=5.5&&hour<7&&!room&&mode!=='coach',
+    // on the floor of a circular valley (a basin), on foot or riding through it
+    valley:(()=>{ if (!(foot||ride||mode==='chase')) return false; const q=foot?P:camera.position, B=basinAt(q.x,q.z); return !!B && basinR(B,q.x,q.z).r<B.Rf-8; })(),
+    // within a citadel's walls, or outside them within 30 m
+    citadel:foot&&narrCitadels(P.x,P.z).some(c=>P.x>c.x0-30&&P.x<c.x1+30&&P.z>c.z0-30&&P.z<c.z1+30),
+    ...Object.fromEntries(Object.keys(NARR.ev).map(k=>[k,NARR.clock-NARR.ev[k]<NARR_MOMENT]))};
 }
 function narrOk(n){ const w=n.when||{}, h=NARR.heard[n.id];
   if (h && (n.once!==false || Date.now()-h.last<(n.again??60)*60000)) return false;
@@ -16009,7 +16021,7 @@ function narrOk(n){ const w=n.when||{}, h=NARR.heard[n.id];
 // of the narrations for the triggers given, the one of highest priority; among equals, one not yet heard, then the one
 // heard longest ago, then any
 function narrChoose(trigs,any){
-  const c=NARR.list.filter(n=>trigs.includes(n.trigger) && (any||narrOk(n)));
+  const c=NARR.list.filter(n=>trigs.includes(n.trigger) && (any||narrOk(n)) && narrSteps(n).every(st=>!st.until||st.until in NARR_EVENTS||st.until in NARR_TRIGGERS));
   if (!c.length) return null;
   const top=Math.max(...c.map(n=>n.priority||0)), t=c.filter(n=>(n.priority||0)===top), last=n=>(NARR.heard[n.id]||{last:0}).last;
   const lo=Math.min(...t.map(last)), u=t.filter(n=>last(n)===lo);
@@ -16051,20 +16063,110 @@ function narrStep(dt){
     if (c && c.b && !PHOTO.api.state.on){ const p=c.src?audioCtx.currentTime-c.t0:c.off, Q=c.n.cues&&c.n.cues.length?c.n.cues:[{t:0,e:c.b.duration,text:c.n.text}];
       for (let i=0;i<Q.length;i++){ const nx=Q[i+1]; if (p>=Q[i].t-0.1 && p<Math.min(Q[i].e+0.5,nx?nx.t-0.1:1e9)){ text=Q[i].text; break; } } }
     narrCaption(text); }
+  // a narration chosen and waiting on its own conditions (its wait), looked at ten times a second
+  if (NARR.pend && !paused && !held && (NARR.waitT-=dt)<=0){ NARR.waitT=0.1; narrWaitStep(); }
   // the triggers, looked at twice a second
   if ((NARR.scanT-=dt)>0) return; NARR.scanT=0.5;
   if (paused || seeding) return;
-  const S=narrSituation(), ripe=[];
+  narrMoments();
+  const S=NARR.S=narrSituation(), ripe=[];
   for (const t in NARR_TRIGGERS){ NARR.hold[t]=S[t]?(NARR.hold[t]||0)+0.5:0; const h=NARR.hold[t]-NARR_TRIGGERS[t]; if (S[t] && h>=0 && h<NARR_WINDOW) ripe.push(t); }
-  if (!NARR.on || !NARR.list || NARR.cur || held || !ripe.length) return;
+  // a wait is given up once its trigger has not held for 10 s, or once its 'within' seconds (120 unless the narration
+  // says otherwise) have passed
+  { const P=NARR.pend; if (P){ P.lost=S[P.n.trigger]?0:P.lost+0.5; if (P.lost>10 || NARR.clock-P.start>(P.n.within??120)) NARR.pend=null; } }
+  if (!NARR.on || !NARR.list || NARR.cur || NARR.pend || held || !ripe.length) return;
   const gapOk=NARR.clock-NARR.lastEnd>=NARR.gap, trigs=gapOk?ripe:ripe.filter(t=>t==='arrive');
   const n=trigs.length?narrChoose(trigs):null;
-  if (n){ for (const t in NARR.hold) if (t===n.trigger) NARR.hold[t]=1e9; narrPlay(n); }
+  if (n){ for (const t in NARR.hold) if (t===n.trigger) NARR.hold[t]=1e9; narrWaitBegin(n); }
 }
+/* Moments: things that happen at an instant, rather than situations that last. Each is noted (narrMoment) when it
+   happens, and holds as a trigger for NARR_MOMENT seconds after. Most are found here, twice a second, as a change in
+   what the game shows: something coming into view, a room or a vehicle entered, the telescope raised, a camp pitched.
+   The departures and arrivals of the passenger train and of the ferry the player is aboard are noted where their
+   sounds are played, and a picture where the shutter sounds. */
+const NARR_MOMENT=6;
+function narrMoment(k){ NARR.ev[k]=NARR.clock; }
+const NARR_SEE={
+  cat:()=>(cats.near||[]).some(c=>narrInView(c.x,(c.y??heightAt(c.x,c.z))+0.2,c.z,15)),
+  person:()=>PEOPLE.people.some(m=>m.alive&&Math.hypot(m.x-camera.position.x,m.z-camera.position.z)<12&&narrInView(m.x,(m.y??heightAt(m.x,m.z))+1.2,m.z,12)),
+  whale:()=>whales.whales.some((w,i)=>{ if (w.dormant) return false; const c=whales.point(i,0.45); return c[1]>-1.5 && narrInView(c[0],c[1]+1,c[2],300); }),
+  dolphin:()=>dolphins.dolphins.some(d=>!d.pod.dormant && (d.y??0)>-1 && narrInView(d.x,(d.y??0)+0.3,d.z,120)),
+  ferry:()=>ferries.some(F=>F!==ridden && F.R && F.m.visible && narrInView(F.m.position.x,F.m.position.y+4,F.m.position.z,600)),
+  // a citadel's wall: a dozen points along it, 4 m up, looked for within 250 m
+  citadel:()=>narrCitadels(camera.position.x,camera.position.z).some(c=>{ const F=c.foot, k=Math.max(1,Math.floor(F.length/12));
+    for (let i=0;i<F.length;i+=k){ const q=F[i]; if (narrInView(q.x,heightAt(q.x,q.z)+4,q.z,250,4)) return true; } return false; }),
+  // a lighthouse's lantern, at night while its beams turn, from 300 m to 3 km away
+  lighthouse:()=>nightU.value>0.5 && lightsNear(camera.position.x,camera.position.z,3000).some(L=>L.y!==undefined && Math.hypot(L.x-camera.position.x,L.z-camera.position.z)>300 && narrInView(L.x,L.y,L.z,3000,20)),
+  train:()=>!(mode==='coach'||riding()) && train.cars.length>0 && (()=>{ const p=leadCar().m.position; return narrInView(p.x,p.y+2,p.z,400); })()};
+// the citadels on the hills round (x,z)
+function narrCitadels(x,z){ const i=Math.floor(x/PEAK), j=Math.floor(z/PEAK), L=[];
+  for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++){ const P=peakInfo(i+di,j+dj); if (P){ const c=citadelOf(P); if (c) L.push(c); } }
+  return L; }
+/* Sounds heard: a moment is noted when one of these sounds is played loud enough to be heard (at a level, after
+   distance, of 0.02 or more), and no nearer than its 'far' metres, so that a horn 'in the distance' is a far one */
+const NARR_HEAR={ferry_horn:{k:'hear-ship-horn',far:150}, church_bell:{k:'hear-bells'}, clock_bell:{k:'hear-bells'},
+  train_horn:{k:'hear-train-horn',far:40}, goods_horn:{k:'hear-train-horn',far:40}, whale_breach:{k:'hear-whale'}, whale_song:{k:'hear-whale'},
+  owl:{k:'hear-owl'}, cat_mew:{k:'hear-cat'}, gulls:{k:'hear-gulls'}};
+function narrHeard(id,pos,g){ const H=NARR_HEAR[id], d=Math.hypot(pos[0]-_sl.x,pos[1]-_sl.y,pos[2]-_sl.z), ref=(SOUND_DEF[id]||{}).ref||5;
+  if (muted || d<(H.far||0) || ref/Math.max(d,1)*g<0.02) return;
+  narrMoment(H.k); NARR.heardAt[H.k]=d; }
+function narrMoments(){
+  const W=NARR.was, rk=mode==='street'&&indoors?indoors.kind:null, onTrain=mode==='coach'||(riding()&&!rideGoods);
+  const st={telescope:TELE.on, camp:!!CAMP.c, sit:!!sit, fly:flying(), swim:mode==='swim', dive:mode==='swim'&&UW.wet>0.7, sail:mode==='dinghy',
+    'board-train':onTrain, 'board-ferry':mode==='ferry', 'enter-church':rk==='church', 'enter-gallery':rk==='gallery',
+    'enter-house':!!rk&&rk!=='church'&&rk!=='gallery', 'train-tunnel':onTrain&&railState(camera.position.x)==='tunnel'};
+  for (const k in NARR_SEE){ const v=NARR.vis[k]=!!NARR_SEE[k](); st['see-'+k]=v; }
+  // the first look, as the sound begins, notes nothing: what is there already has not just happened
+  if (W) for (const k in st) if (st[k] && !W[k]) narrMoment(k);
+  NARR.was=st; }
+/* A narration's wait: steps taken in turn, each {until, for, delay}. A step's 'until' names a condition (NARR_EVENTS),
+   a trigger or a moment, which must hold (for 'for' seconds if given); for a sight (see-cat ...) it is enough that the
+   thing is in view. The step's 'delay' then counts down. When the last step is done the narration begins. While a
+   narration waits, no other is chosen. */
+const NARR_EVENTS={
+  sound:()=>audioCtx.state==='running',
+  moved:P=>Math.hypot(player.x-P.x,player.z-P.z)>=2,                       // 2 m from where the step began
+  still:P=>P.speed<0.3,                                                       // the player not moving
+  looked:P=>{ const d=narrYaw()-P.dir; return Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))>Math.PI/6; }};   // the view turned 30 degrees
+const _nd=new THREE.Vector3(), _nv=new THREE.Vector3(), _nq=new THREE.Quaternion();
+function narrYaw(){ camera.getWorldDirection(_nd); return Math.atan2(_nd.x,_nd.z); }
+// whether a point is within R m of the camera, inside the view and not hidden by the ground or by anything built
+// within the blocks drawn in detail
+function narrInView(x,y,z,R,near=0.3){ const c=camera.position; _nv.set(x-c.x,y-c.y,z-c.z); const d=_nv.length(); if (d>R || d<0.3) return false;
+  _nv.applyQuaternion(_nq.copy(camera.quaternion).invert()); if (_nv.z>=0) return false;
+  const tv=Math.tan(camera.fov*Math.PI/360)*0.9, th=tv*camera.aspect; if (Math.abs(_nv.y/-_nv.z)>tv || Math.abs(_nv.x/-_nv.z)>th) return false;
+  // nothing within `near` metres of the point itself is taken to hide it, so that a wall does not hide itself
+  const n=Math.ceil(Math.hypot(x-c.x,z-c.z)/(d>300?10:d>60?3:0.5));
+  for (let i=1;i<n;i++){ const k=i/n; if ((1-k)*d<near) break; const px=c.x+(x-c.x)*k, py=c.y+(y-c.y)*k, pz=c.z+(z-c.z)*k;
+    if (py<heightAt(px,pz)-0.05) return false;
+    const ch=chunks.get(key(Math.floor(px/C),Math.floor(pz/C))); if (!ch || !ch.obbs) continue;
+    for (const o of ch.obbs){ if (o.roof || py>o.top || (o.bot!==undefined && py<o.bot)) continue; const [u,v]=obbLocal(o,px,pz); if (Math.abs(u)<o.hw && Math.abs(v)<o.hd) return false; } }
+  return true; }
+function narrSteps(n){ const w=n.wait; return !w?[]:Array.isArray(w)?w:[w]; }
+function narrWaitBegin(n){ NARR.pend={n,i:0,phase:'until',held:0,start:NARR.clock,t0:NARR.clock,lost:0,x:player.x,z:player.z,dir:narrYaw(),lx:player.x,lz:player.z,lt:NARR.clock,speed:0};
+  NARR.waitT=0.1; narrWaitStep(); }
+function narrWaitStep(){ const P=NARR.pend; if (!P) return; const steps=narrSteps(P.n), dt=NARR.clock-P.lt;
+  if (dt>0) P.speed=Math.hypot(player.x-P.lx,player.z-P.lz)/dt; P.lx=player.x; P.lz=player.z; P.lt=NARR.clock;
+  while (P.i<steps.length){ const st=steps[P.i];
+    if (P.phase==='until'){
+      if (st.until){ const u=st.until, f=NARR_EVENTS[u], ok=f?!!f(P):(u.startsWith('see-')&&NARR.vis[u.slice(4)])||!!(NARR.S&&NARR.S[u]);
+        P.held=ok?P.held+dt:0; if (!ok || P.held<(st.for||0)) return; }
+      P.phase='delay'; P.t0=NARR.clock; }
+    if (NARR.clock-P.t0<(st.delay||0)) return;
+    P.i++; P.phase='until'; P.held=0; P.t0=NARR.clock; P.x=player.x; P.z=player.z; P.dir=narrYaw(); }
+  NARR.pend=null; narrPlay(P.n); }
 // for tests and for hearing a narration at once: __narr.fire('piazza') plays one for that trigger, heard or not
 window.__narr={get state(){ return {on:NARR.on, loaded:!!NARR.list, count:NARR.list?NARR.list.length:0, playing:NARR.cur?NARR.cur.n.id:null, caption:NARR.capText, heard:NARR.heard, gap:NARR.gap, sinceEnd:NARR.clock-NARR.lastEnd}; },
   situation:()=>{ const S=narrSituation(); return Object.keys(S).filter(k=>S[k]); }, triggers:NARR_TRIGGERS, load:narrLoad,
-  fire(t){ if (!NARR.list) return null; narrStop(); const n=narrChoose([t],true); if (n) narrPlay(n); return n?n.id:null; }, stop:narrStop};
+  // fire(t, true) goes through the narration's wait first
+  fire(t,wait){ if (!NARR.list) return null; narrStop(); NARR.pend=null; const n=narrChoose([t],true); if (n){ if (wait) narrWaitBegin(n); else narrPlay(n); } return n?n.id:null; },
+  // the nearest floor of a circular valley and the nearest citadel to (x,z), within r metres, for tests
+  findPlaces(x,z,r=4000){ let v=null, c=null;
+    for (let d=0; d<=r && !(v&&c); d+=40) for (let a=0; a<6.283; a+=Math.max(0.05,40/Math.max(d,1))){ const px=x+Math.cos(a)*d, pz=z+Math.sin(a)*d;
+      if (!v){ const B=basinAt(px,pz); if (B && basinR(B,px,pz).r<B.Rf-20) v={x:px,z:pz}; }
+      if (!c){ const L=narrCitadels(px,pz).find(q=>px>q.x0&&px<q.x1&&pz>q.z0&&pz<q.z1); if (L) c={x:px,z:pz}; } }
+    return {valley:v, citadel:c}; },
+  get pending(){ const P=NARR.pend; return P?{id:P.n.id,step:P.i,phase:P.phase}:null; }, get moments(){ return Object.keys(NARR.ev).filter(k=>NARR.clock-NARR.ev[k]<NARR_MOMENT); }, get seen(){ return {...NARR.vis}; }, stop:narrStop};
 
 function sndUpdate(dt){
   // the island falls silent while the gallery or the Art Studio covers it, and is heard again when they close
@@ -16185,9 +16287,12 @@ function sndTrain(dt){
   sndVoice(sv('tBridge','train_bridge','train',true),dt,easeTo('tBr',railState(nx)==='viaduct'?vk:0,dt,2),nx,ny-1,nz,0.85+0.25*vk,0);
   const vel=[train.dir*train.v,0,0];
   // departures and arrivals
-  if (SNDS.trainWait>0 && train.wait<=0){ sndPlay('train_start','train',[lp.x,lp.y+2,lp.z],{occl:occl(lp.x)}); SNDS.stopPlayed=SNDS.brakePlayed=false; }
+  const aboard=mode==='coach'||(riding()&&!rideGoods);
+  if (SNDS.trainWait>0 && train.wait<=0){ sndPlay('train_start','train',[lp.x,lp.y+2,lp.z],{occl:occl(lp.x)}); SNDS.stopPlayed=SNDS.brakePlayed=SNDS.slowNoted=false; if (aboard) narrMoment('train-departs'); }
   if (SNDS.trainWait>1.2 && train.wait<=1.2 && train.wait>0) sndPlay('train_horn','train',[lp.x,lp.y+3,lp.z]);
   const slowing=train.v<SNDS.trainV-1e-4;
+  // the train pulling into a station: the moment it begins to slow from its running speed
+  if (slowing && train.v<train.sp*0.95 && train.v>3 && !SNDS.slowNoted){ SNDS.slowNoted=true; if (aboard) narrMoment('train-arrives'); }
   if (slowing && train.v<6 && !SNDS.stopPlayed){ SNDS.stopPlayed=true; sndPlay('train_stop','train',[lp.x,lp.y+2,lp.z],{vel,occl:occl(lp.x)}); }
   if (slowing && train.v<3 && !SNDS.brakePlayed){ SNDS.brakePlayed=true; sndPlay('train_brakes','train',[nx,ny-0.5,nz],{vel}); }
   // a whistle before a tunnel
@@ -16264,9 +16369,9 @@ function sndFerries(dt){
     sndVoice(S.wake,dt,vk*far,...bow,0.85+0.3*vk);
     const vel=[Math.sin(F.head)*F.v,0,Math.cos(F.head)*F.v];
     if (S.wait>3 && F.wait<=3 && F.wait>0) hornWithEchoes(at(0,6,4));
-    if (S.wait>0 && F.wait<=0){ sndPlay('ferry_start','ferry',st); S.stopP=false; S.hornIn=false; }
+    if (S.wait>0 && F.wait<=0){ sndPlay('ferry_start','ferry',st); S.stopP=false; S.hornIn=false; if (ridden===F) narrMoment('ferry-departs'); }
     if (F.wait<=0){ const len=F.R.loop.len, d=((F.R.stops[F.next]-F.s)%len+len)%len;
-      if (d<160 && !S.hornIn){ S.hornIn=true; }   // the horn sounds only on leaving, not on arriving
+      if (d<160 && !S.hornIn){ S.hornIn=true; if (ridden===F) narrMoment('ferry-arrives'); }   // the horn sounds only on leaving, not on arriving
       if (F.v<S.v-1e-4 && F.v<3 && !S.stopP){ S.stopP=true; sndPlay('ferry_stop','ferry',st,{vel}); } }
     S.wait=F.wait; S.v=F.v;
     if (F.g.visible!==S.gang){ S.gang=F.g.visible; F.g.getWorldPosition(_sfv).add(ORIGIN); sndPlay('ferry_gangway','ferry',[_sfv.x,_sfv.y,_sfv.z]); }
@@ -18466,7 +18571,7 @@ function diveRender(){
   const v=[farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]; farMesh.visible=farGlow.visible=outMesh.visible=sky.visible=false;
   try { return UW.render(renderer,scene,camera,diveAbove); } finally { [farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]=v; } }
 // the camera, while it is raised, draws the frame through its lens instead
-const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>sndPlay('camera_shutter','held',null),quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),
+const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>{ sndPlay('camera_shutter','held',null); narrMoment('photo'); },quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),
   // the mouse captured again on leaving the gallery, where the view it returns to is steered by it
   onGalleryClose:()=>{ if (started && !TOUCH && !PHOTO.on && (mode!=='above'||aerFly) && document.pointerLockElement!==canvas) lockPointer(); },onCopy:ok=>toast('Picture',ok?'Copied to the clipboard':'Could not be copied to the clipboard')});
 // the galleries also look at the pictures kept once a second, so that they follow them even where the camera's
