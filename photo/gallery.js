@@ -306,9 +306,10 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     else lab.innerHTML = `Photo ${p.n}<em>${hhmm(p.time)}</em>`;
     b.append(im, lab);
     b.addEventListener('click', e => select(p, w || null, e.shiftKey ? 'range' : (e.metaKey || e.ctrlKey) ? 'toggle' : null));
-    // the copy button over the thumbnail puts the picture, at its full size, on the clipboard as a PNG
+    // the copy button over the thumbnail puts the picture, at its full size, on the clipboard as a PNG, or with shift
+    // held its metadata as JSON
     const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'cp'; cp.title = 'Copy'; cp.setAttribute('aria-label', 'Copy'); cp.innerHTML = ICON.copy;
-    cp.addEventListener('click', e => { e.stopPropagation(); copy(item, cp); });
+    cp.addEventListener('click', e => { e.stopPropagation(); copy(item, cp, e.shiftKey); });
     const wrap = document.createElement('div'); wrap.className = 'cw'; wrap.append(b, cp);
     // the rosette at its corner: worn by the pictures hung in the village galleries, whether chosen or chosen
     // for them; a click hangs the picture or takes it down
@@ -362,13 +363,17 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       .then(ok => { if (ok === false) undo(); else if (ok === 'here') { undo(); close(); } }, undo);
   }
   // btn shows a tick or a cross for a moment, then its own content again (an icon, or the footer's icon and label)
-  function copy(item, btn) {
+  // asMeta: the picture's metadata as JSON text instead, without its depth map
+  function copy(item, btn, asMeta) {
     const own = btn.innerHTML, ownTitle = btn.title, label = btn.querySelector('span');
-    // the PNG is given to the clipboard as a promise, so that the write starts within the click (Safari requires it)
-    const blob = item.blob ? Promise.resolve(item.blob) : new Promise((ok, no) => item.canvas.toBlob(b => b ? ok(b) : no(new Error('PNG')), 'image/png'));
     const base = btn._own || (btn._own = { html: own, title: ownTitle });
     const mark = ok => { btn.innerHTML = (ok ? ICON.check : ICON.close) + (label ? `<span>${ok ? 'Copied' : 'Copy failed'}</span>` : ''); btn.classList.add('done'); btn.title = ok ? 'Copied' : 'Copy failed';
       clearTimeout(btn._t); btn._t = setTimeout(() => { btn.innerHTML = base.html; btn.classList.remove('done'); btn.title = base.title; }, 1400); };
+    if (asMeta){ const m = { ...(item.meta || {}) }; delete m.depth; if (item.style && m.style === undefined) m.style = item.style;
+      try { navigator.clipboard.writeText(JSON.stringify(m, null, 2)).then(() => mark(true), () => mark(false)); } catch (e) { mark(false); }
+      return; }
+    // the PNG is given to the clipboard as a promise, so that the write starts within the click (Safari requires it)
+    const blob = item.blob ? Promise.resolve(item.blob) : new Promise((ok, no) => item.canvas.toBlob(b => b ? ok(b) : no(new Error('PNG')), 'image/png'));
     try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => mark(true), () => mark(false)); }
     catch (e) { mark(false); }
   }
@@ -522,7 +527,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'close') close();
     // the selected items are downloaded one after another, a moment apart, so that the browser takes each of them
-    else if (a === 'cp' && sel && picked.size <= 1) copy(sel.w || sel.p, $(gal, '[data-a="cp"]'));
+    else if (a === 'cp' && sel && picked.size <= 1) copy(sel.w || sel.p, $(gal, '[data-a="cp"]'), e.shiftKey);
     else if (a === 'dl' && sel) [...picked].forEach((it, k) => setTimeout(() => download(it), k * 250));
     else if (a === 'del' && sel) {
       // a question first: what is to be deleted, counting the artworks that go with a photograph
