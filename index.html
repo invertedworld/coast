@@ -6828,16 +6828,22 @@ function genChunk(cx,cz,lod=0){
   buildCoveChunk(gb,ch,cx,cz,lod);
 
   /* --- surf: a band of breaking waves along the shoreline --- */
-  // Each vertex carries the way up the beach and how far the water's edge moves along it for each metre the tide
-  // rises and falls there (ssh: x, z, up, down), found from where the highest and lowest tides reach, by which the
-  // shader moves the band across the sand with the tide
-  { const OFFS=[-9,-6,-3.5,-1.8,-0.7,0.3,1.5], NC=27, nr=OFFS.length, spos=[], ssv=[], ssh=[], sidx=[];
-    const reach=(x,z,ux,uz,sg)=>{ if (!(TIDE_A>0)) return 0; let d=0; while (d<25 && sg*heightAt(x+ux*sg*d,z+uz*sg*d)<TIDE_A) d+=0.5; return d/TIDE_A; };
-    const upK=(x,z,ux,uz)=>[ux,uz,reach(x,z,ux,uz,1),reach(x,z,ux,uz,-1)];
+  // Each vertex carries the way up the beach (ssd) and where the water's edge lies along it, from the mean line, at
+  // the lowest tide, half way down, half way up and the highest (ssl), by which the shader moves the band across the
+  // sand with the tide, between those four. Each is the median of the edge at its own place and its neighbours either
+  // side, 1.5 m apart, so that a gully or a rock does not throw out one point of the band
+  { const OFFS=[-9,-6,-3.5,-1.8,-0.7,0.3,1.5], NC=27, nr=OFFS.length, spos=[], ssv=[], ssd=[], ssl=[], sidx=[];
+    const LV=[-1,-0.5,0.5,1].map(f=>f*TIDE_A);
+    // how far along (ux,uz) from (x,z) the ground first reaches the level L, up to 20 m
+    const edge=(x,z,ux,uz,L)=>{ if (!(TIDE_A>0)) return 0; const sg=Math.sign(L); let a=0, b=-1;
+      for (let d=0.75;d<=20;d+=0.75) if (sg*(heightAt(x+ux*sg*d,z+uz*sg*d)-L)>=0){ b=d; break; } else a=d;
+      if (b<0) return sg*20; for (let i=0;i<5;i++){ const m=(a+b)/2; if (sg*(heightAt(x+ux*sg*m,z+uz*sg*m)-L)>=0) b=m; else a=m; } return sg*(a+b)/2; };
+    const med=v=>v.slice().sort((a,b)=>a-b)[2];
+    const edges=(pt)=>{ const P=[-2,-1,0,1,2].map(pt); return LV.map(L=>med(P.map(([x,z,ux,uz])=>edge(x,z,ux,uz,L)))); };
     for (const sd of SIDES){
       const base=spos.length/3, cols=[];
-      for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x), k=upK(x,zc0,0,sd); cols.push(zc0);
-        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push((o+9)/10.5); ssh.push(...k); } }
+      for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x), k=edges(j=>{ const xx=x+j*1.5; return [xx,coastZ(sd,xx),0,sd]; }); cols.push(zc0);
+        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push((o+9)/10.5); ssd.push(0,sd); ssl.push(...k); } }
       for (let c=0;c<NC;c++){
         const xm=x0+(c+0.5)*C/NC, zm=(cols[c]+cols[c+1])/2; if (zm<z0||zm>=z0+C) continue;
         const HB=harbourAt(sd,xm); if (HB && Math.abs(xm-HB.x)<HB.W/2+5) continue;
@@ -6864,11 +6870,12 @@ function genChunk(cx,cz,lod=0){
         if (xm<x0||xm>=x0+C||zm<z0||zm>=z0+C) continue;
         { const cv=coveAtXZ(xm,zm); if (cv && Math.abs(cvU(cv,xm,zm))<cv.Uc+4) continue; }   // nor along an island's cove
         const base=spos.length/3;
-        for (const [an,r] of [[aa,ra],[ab,rb]]){ const ux=-Math.cos(an), uz=-Math.sin(an), k=upK(I.x-ux*r,I.z-uz*r,ux,uz);
-          for (const o of OFFS){ spos.push(I.x+Math.cos(an)*(r-o),0,I.z+Math.sin(an)*(r-o)); ssv.push((o+9)/10.5); ssh.push(...k); } }
+        for (const [kk,r] of [[k,ra],[k+1,rb]]){ const an=kk/N*Math.PI*2, ux=-Math.cos(an), uz=-Math.sin(an);
+          const e=edges(j=>{ const aj=(kk+j)/N*Math.PI*2, rj=shoreR(kk+j); return [I.x+Math.cos(aj)*Math.max(rj,0),I.z+Math.sin(aj)*Math.max(rj,0),-Math.cos(aj),-Math.sin(aj)]; });
+          for (const o of OFFS){ spos.push(I.x+Math.cos(an)*(r-o),0,I.z+Math.sin(an)*(r-o)); ssv.push((o+9)/10.5); ssd.push(ux,uz); ssl.push(...e); } }
         for (let q=0;q<nr-1;q++){ const a=base+q, b=a+1, d=a+nr, e=d+1; sidx.push(a,b,d,b,e,d); }
       } }
-    if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setAttribute('sh',new THREE.Float32BufferAttribute(ssh,4)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
+    if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setAttribute('sh',new THREE.Float32BufferAttribute(ssd,2)); sg.setAttribute('sl',new THREE.Float32BufferAttribute(ssl,4)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
   }
 
   /* --- ground --- */
@@ -8256,12 +8263,21 @@ function setRoomLights(D){
 function roomLightAt(D,kind,lx,ly,lz,nrm,a,y0,y1,k=1){
   const [x,z]=localToWorld(D,lx,lz), c=Math.cos(D.rot), sn=Math.sin(D.rot);
   const n=nrm?[nrm[0]*c+nrm[2]*sn,nrm[1],-nrm[0]*sn+nrm[2]*c]:null;
-  (D.lights||(D.lights=[])).push({kind,p:[x,D.base+ly,z],n,a,y0:D.base+y0,y1:D.base+y1,k,k0:k});
+  const L={kind,p:[x,D.base+ly,z],n,a,y0:D.base+y0,y1:D.base+y1,k,k0:k}; (D.lights||(D.lights=[])).push(L); return L;
 }
 // a candle flame: unlit, warm white at the core and orange at the tip, brighter than anything it lights
 const matFlame=new THREE.MeshBasicMaterial({color:hex('#ffd890'),toneMapped:false}); matFlame.color.multiplyScalar(1.6);
 // the candles flicker: each flame's height, width and lean, and the light they shed on the altar, follow a sum of
 // waves of its own, with now and then a deeper dip as though a draught had passed
+// the fires in a house's fireplaces burn from dusk until dawn, as the camp's does, with its flicker; the hearth's
+// light, a glow of embers by day, flickers with the fire and is brighter while it burns
+function roomFires(D,U){
+  if (!D.hearths || !D.hearths.length) return; const night=nightU.value, lit=night>0.35;
+  for (const h of D.hearths){ const t=time+h.ph;
+    const f=0.8+0.09*Math.sin(t*9.7)+0.07*Math.sin(t*17.3+1.1)+0.05*Math.sin(t*29.1+2.3)-0.18*Math.pow(Math.max(0,Math.sin(t*0.71)),16);
+    h.flames.visible=lit; h.FU.uTime.value=t; h.FU.uNight.value=night; h.FU.uLevel.value=0.55+0.5*f;
+    const l=h.L; if (U && l && l.idx!==undefined) U.uLs.value[l.idx].z=l.k0*(lit?1.5*f:1); }
+}
 function candleFlicker(D,U){
   if (!D.flames) return; let sum=0;
   for (const m of D.flames){ const s=m.userData.seed, t=time;
@@ -8428,7 +8444,7 @@ function createSea(parent, opts={}){
     const f=O.field; if (!f) return;
     const n=f.n, data=F&&F.n===n?F.data:new Uint8Array(n*n*4);
     for (let j=0;j<n;j++) for (let i=0;i<n;i++){ const [a,b,d]=f.fn(f.x0+i*f.cell,f.z0+j*f.cell), k=(j*n+i)*4;
-      data[k]=Math.round(cl(a/1.5,0,1)*255); data[k+1]=Math.round(cl(b/1.5,0,1)*255); data[k+2]=Math.round(cl(d/20,0,1)*255); data[k+3]=255; }
+      data[k]=Math.round(cl(a/1.5,0,1)*255); data[k+1]=Math.round(cl(b/1.5,0,1)*255); data[k+2]=Math.round(cl((d+2)/22,0,1)*255); data[k+3]=255; }
     setFieldData(data,n,f.x0,f.z0,f.cell);
   }
   const _f=[1,1,20];
@@ -8439,7 +8455,7 @@ function createSea(parent, opts={}){
     if (fx<0||fz<0||fx>n-1||fz>n-1){ _f[0]=OU[0]; _f[1]=OU[1]; _f[2]=OU[2]; return _f; }
     const i0=Math.min(n-2,Math.floor(fx)), j0=Math.min(n-2,Math.floor(fz)), tx=fx-i0, tz=fz-j0, D=F.data;
     for (let c=0;c<3;c++){ const a=D[(j0*n+i0)*4+c], b=D[(j0*n+i0+1)*4+c], e=D[((j0+1)*n+i0)*4+c], g=D[((j0+1)*n+i0+1)*4+c];
-      _f[c]=((a*(1-tx)+b*tx)*(1-tz)+(e*(1-tx)+g*tx)*tz)/255*(c===2?20:1.5); }
+      _f[c]=((a*(1-tx)+b*tx)*(1-tz)+(e*(1-tx)+g*tx)*tz)/255*(c===2?22:1.5)-(c===2?2:0); }
     return _f; }
 
   /* ---------- the surface, in GLSL and in JavaScript alike ---------- */
@@ -8449,7 +8465,7 @@ function createSea(parent, opts={}){
     uniform vec4 uRing[8]; uniform vec4 uRingK[8]; uniform vec4 uRingD[8]; uniform int uRingN;
     // positions here are the world's less a fixed offset (uOff carries the rest), so that phases stay precise
     vec3 seaField(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
-      vec3 v=texture2D(uField,(f+0.5)/uFieldR.w).rgb; return vec3(v.x*1.5,v.y*1.5,v.z*20.0); }
+      vec3 v=texture2D(uField,(f+0.5)/uFieldR.w).rgb; return vec3(v.x*1.5,v.y*1.5,v.z*22.0-2.0); }
     // the displacement of the point that rests at p0, with the normal and how far the surface is folded (1 flat, 0 a sharp crest)
     void seaSurf(vec2 p0, out vec3 disp, out vec3 nrm, out float fold, out float swl){
       vec3 fa=seaField(p0); float r=length(p0-uCentre), spc=uSpc*uScale*pow(max(r/uScale,1.0),0.6667);
@@ -8536,7 +8552,7 @@ function createSea(parent, opts={}){
       uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside; uniform float uLevel;
       // the shore field again, read for each pixel, so that the edges of the shallows follow the sea bed and not the mesh
       vec3 seaFieldF(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
-        vec3 v=texture2D(uField,(f+0.5)/uFieldR.w).rgb; return vec3(v.x*1.5,v.y*1.5,v.z*20.0); }
+        vec3 v=texture2D(uField,(f+0.5)/uFieldR.w).rgb; return vec3(v.x*1.5,v.y*1.5,v.z*22.0-2.0); }
       #include <common>
       #include <fog_pars_fragment>
       float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -8815,7 +8831,7 @@ const swData=new Uint8Array(SWS*SWS*4), swBack=new Uint8Array(SWS*SWS*4);
 const swF={ox:0,oz:0,ready:false,job:null};
 const _sc=[0,0,0];
 function seaCell(x,z){
-  const h=heightAt(x,z), d=Math.max(0,-h); _sc[2]=d; if (h>-0.3){ _sc[0]=_sc[1]=0; return _sc; }
+  const h=heightAt(x,z), d=Math.max(0,-h); _sc[2]=Math.max(-h,-2); if (h>-0.3){ _sc[0]=_sc[1]=0; return _sc; }
   const shoal=smooth((d-0.3)/1.2)*(d>=14?1:Math.min(1.35,Math.pow(Math.max(d,0.5)/14,-0.25)));
   let hs=1, hw=1;
   for (const sd of SIDES){ const o=sd*(coastZ(sd,x)-z); if (o<-40 || o>160) continue; const H=harbourAt(sd,x); if (!H) continue;
@@ -8843,7 +8859,7 @@ function swellBuild(cx,cz,budgetMs){
     // the outermost 150 m fade to the open sea beyond: no swell, and the wind's waves at 55 per cent
     const e=smooth((half-SWC-Math.max(Math.abs(x-cx),Math.abs(z-cz)))/150), c=seaCell(x,z);
     swBack[k]=Math.round(clamp(c[0]*e/1.5,0,1)*255); swBack[k+1]=Math.round(clamp(lerp(0.55,c[1],e)/1.5,0,1)*255);
-    swBack[k+2]=Math.round(clamp(lerp(20,c[2],e)/20,0,1)*255); swBack[k+3]=255; J.i++;
+    swBack[k+2]=Math.round(clamp((lerp(20,c[2],e)+2)/22,0,1)*255); swBack[k+3]=255; J.i++;
     if ((J.i&63)===0 && performance.now()-t0>budgetMs) return false; }
   swData.set(swBack); SEA.setFieldData(swData,SWS,J.ox,J.oz,SWC); swF.ox=J.ox; swF.oz=J.oz; swF.ready=true; swF.job=null; return true; }
 // the height of the sea surface at (x,z) now, and its slopes: into out {h, sx, sz}, or the height alone from swellH
@@ -8885,9 +8901,9 @@ function updateSwell(dt){
 }
 // the surf rides the sea's surface, and its wash rises and falls with the waves arriving at the shore
 Object.assign(surfMat.uniforms,SEA.uniforms);
-surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; attribute vec4 sh; uniform float uTime; varying float vSv; varying vec2 vXZ; varying float vSw;'+SEA.glsl)
+surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; attribute vec2 sh; attribute vec4 sl; uniform float uTime; varying float vSv; varying vec2 vXZ; varying float vSw;'+SEA.glsl)
   .replace(/void main\(\)\{ vec3 p=position;[\s\S]*?gl_Position=projectionMatrix\*mvPosition;/,
-    `void main(){ vec3 p=(modelMatrix*vec4(position,1.0)).xyz; p.xz+=sh.xy*uLevel*(uLevel>0.0?sh.z:sh.w); vec3 dp, nr; float fo, swl; seaSurf(p.xz+uOff.xz,dp,nr,fo,swl);
+    `void main(){ vec3 p=(modelMatrix*vec4(position,1.0)).xyz; float tl=clamp(uLevel/${Math.max(TIDE_A,1e-3).toFixed(4)}*2.0,-2.0,2.0); p.xz+=sh*(tl<-1.0?mix(sl.x,sl.y,tl+2.0):tl<0.0?mix(sl.y,0.0,tl+1.0):tl<1.0?mix(0.0,sl.z,tl):mix(sl.z,sl.w,tl-1.0)); vec3 dp, nr; float fo, swl; seaSurf(p.xz+uOff.xz,dp,nr,fo,swl);
       float sw=0.5+0.5*clamp(dp.y/0.4,-1.0,1.0); vSw=sw;
       p.y=max(p.y,dp.y)+uLevel+0.03+0.2*sw*smoothstep(0.35,1.0,sv); p.xz+=dp.xz; vSv=sv; vXZ=p.xz+uOff.xz;
       vec4 mvPosition=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mvPosition;`);
@@ -14022,7 +14038,7 @@ function buildJetty(gb,ch,R0,J){
 }
 /* The ferry's landing: a steel pontoon moored off the quay's face, its deck PON_F above the water, level with the
    ferry's main deck, and a ramp hinged at the face (hx,hz; 1.6 m up) running out along (ux,uz) to rest on it, steeper
-   as the tide falls (at most about 7 degrees). Both are walked on: the pontoon's deck and the ramp in ten strips,
+   as the tide falls (at most about 7 degrees). Both are walked on: the pontoon's deck and the ramp in forty strips,
    whose heights follow the tide (ch.floats), between rails; the ferry's side of the pontoon is left open for the
    gangway. The obbs are marked float, so that the townspeople, who keep the heights of their places, leave them be */
 const PON_MAT={hull:new THREE.MeshLambertMaterial({color:0x3e4a55}),deck:new THREE.MeshLambertMaterial({color:0x8b7a62}),rail:new THREE.MeshLambertMaterial({color:0xd8d4cb}),
@@ -14030,7 +14046,7 @@ const PON_MAT={hull:new THREE.MeshLambertMaterial({color:0x3e4a55}),deck:new THR
 const PON_BOX=new THREE.BoxGeometry(1,1,1);
 function buildPontoon(ch,hx,hz,ux,uz){
   if (GEN_LOD>=2) return;
-  const yaw=Math.atan2(ux,uz), tx=uz, tz=-ux, QY=1.6, NS=10;
+  const yaw=Math.atan2(ux,uz), tx=uz, tz=-ux, QY=1.6, NS=40;   // (ten strips, each a step of 6 cm at low water, jolted the eye at every one)
   const box=(g,mt,x,y,z,sx,sy,sz)=>{ const m=new THREE.Mesh(PON_BOX,mt); m.position.set(x,y,z); m.scale.set(sx,sy,sz); m.castShadow=true; m.receiveShadow=true; m.layers.enable(1); g.add(m); return m; };
   // the pontoon: x along the quay, z out from it, y up from the waterline
   const P=new THREE.Group(), cx=hx+ux*(PON_R+PON_B/2), cz=hz+uz*(PON_R+PON_B/2); P.position.set(cx,tideY,cz); P.rotation.y=yaw;
@@ -14056,8 +14072,12 @@ function buildPontoon(ch,hx,hz,ux,uz){
     ch.obbs.push({x:ax,z:az,hw:along?Math.abs(x1-x0)/2:0.06,hd:along?0.06:Math.abs(z1-z0)/2,rot:yaw,top:Infinity,float:true}); }
   const strips=[]; for (let k=0;k<NS;k++){ const o={x:hx+ux*(k+0.5)*PON_R/NS,z:hz+uz*(k+0.5)*PON_R/NS,hw:PON_W/2,hd:PON_R/NS/2+0.03,rot:yaw,top:QY,float:true}; strips.push(o); ch.obbs.push(o); }
   for (const sx of [-1,1]) ch.obbs.push({x:hx+ux*PON_R/2+tx*sx*(PON_W/2+0.03),z:hz+uz*PON_R/2+tz*sx*(PON_W/2+0.03),hw:0.05,hd:PON_R/2,rot:yaw,top:Infinity,float:true});
-  const up=()=>{ const dy=tideY+PON_F-QY, a=Math.atan2(-dy,PON_R); P.position.y=tideY; Rm.rotation.x=a; deck.top=tideY+PON_F;
-    for (let k=0;k<NS;k++) strips[k].top=QY+dy*(k+0.5)/NS; };
+  // whoever stands on the deck or the ramp is carried with it, however far the level moves in one step (as when the
+  // clock is moved on by hand): left at the old height, they fell through or were dropped in the water
+  let moved=false;
+  const carry=(o,t)=>{ if (!moved && o.top!==t && Math.abs(player.y-o.top)<0.2){ const [lu,lv]=obbLocal(o,player.x,player.z); if (Math.abs(lu)<=o.hw+0.3 && Math.abs(lv)<=o.hd+0.3){ player.y+=t-o.top; player.vy=0; moved=true; } } o.top=t; };
+  const up=()=>{ const dy=tideY+PON_F-QY, a=Math.atan2(-dy,PON_R); P.position.y=tideY; Rm.rotation.x=a; moved=false; carry(deck,tideY+PON_F);
+    for (let k=0;k<NS;k++) carry(strips[k],QY+dy*(k+0.5)/NS); };
   up(); (ch.floats||(ch.floats=[])).push({m:P,up},{m:Rm,up:()=>{}});
 }
 // main deck layout, shared by the model and by walking about on board: hull from FZS to FZE, then a 4.5 m bow;
@@ -14543,6 +14563,92 @@ function updateFerrySmoke(dt){
       S.col[j*4]=gr; S.col[j*4+1]=gr; S.col[j*4+2]=gr*1.02; S.col[j*4+3]=a; } });
   for (const a of ['position','aSize','aCol']) S.g.attributes[a].needsUpdate=true;
 }
+// the wash astern of each ferry under way: a ribbon of churned water laid on the sea along the ferry's own track
+// behind its stern (the track is where the stern has just been), WASH_L long, from about the beam at the stern to
+// WASH_W wide at its end, white and boiling at the propeller and thinning to streaks of foam that fade astern. Its
+// strength follows the ferry's speed, slowly, so that the wash outlasts the ferry's slowing into a landing a little
+const WASH_N=28, WASH_L=34, WASH_W=8, WASH_STERN=FL/2-0.6;
+const fwash=(()=>{ const nv=(WASH_N+1)*3, idx=[];
+  for (let i=0;i<WASH_N;i++) for (let j=0;j<2;j++){ const a=i*3+j, b=a+1, c=a+3, d=c+1; idx.push(a,c,b,b,c,d); }
+  const mat=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{value:0},uBright:{value:1},uK:{value:0}}]),
+    transparent:true,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+    blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+    vertexShader:`attribute vec2 aw; uniform vec3 uOrig; varying vec2 vW; varying vec2 vXZ;
+      #include <fog_pars_vertex>
+      void main(){ vW=aw; vXZ=(modelMatrix*vec4(position,1.0)).xz+uOrig.xz; vec4 mvPosition=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader:`uniform float uTime, uBright, uK; varying vec2 vW; varying vec2 vXZ;
+      #include <common>
+      #include <fog_pars_fragment>
+      // (cells are hashed by their index taken modulo 289, so that the hash keeps its precision far from the origin)
+      vec2 h22(vec2 c){ c=mod(c,289.0); vec3 p=fract(vec3(c.xyx)*vec3(0.1031,0.1030,0.0973)); p+=dot(p,p.yzx+33.33); return fract((p.xx+p.yz)*p.zy); }
+      float vn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(h22(i).x,h22(i+vec2(1,0)).x,f.x),mix(h22(i+vec2(0,1)).x,h22(i+vec2(1,1)).x,f.x),f.y); }
+      // the nearest and second nearest of a field of points: their difference is small along the cells' borders,
+      // which are drawn as the lace of foam that the bubbles leave as they burst
+      vec2 cells(vec2 p){ vec2 i=floor(p), f=fract(p); float d1=8.0, d2=8.0;
+        for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 g=vec2(x,y), o=h22(i+g), r=g+o-f; float d=dot(r,r);
+          if (d<d1){ d2=d1; d1=d; } else if (d<d2) d2=d; }
+        return vec2(sqrt(d1),sqrt(d2)); }
+      void main(){ float t=vW.y, u=abs(vW.x);
+        vec2 lp=mod(vXZ,4096.0);
+        // at the propeller the water boils: the pattern rolls and swells; astern it lies still on the sea
+        float young=1.0-smoothstep(0.0,0.3,t);
+        vec2 m=vec2(sin(uTime*1.3+lp.y*0.7),cos(uTime*1.1+lp.x*0.6))*0.35*young;
+        float blot=0.6*vn2(lp*0.32+m*0.5)+0.4*vn2(lp*0.9-m);
+        // the cells are warped, so that the lace is irregular, and broken where the foam has burst through
+        vec2 wp=vec2(vn2(lp*0.6+3.1),vn2(lp*0.6+7.7))-0.5;
+        vec2 c=cells(lp*1.5+wp*1.6+m*2.0), c2=cells(lp*4.3+wp*2.5-m*3.0);
+        float brk=smoothstep(0.35,0.7,vn2(lp*1.3+wp*2.0));
+        float lace=(1.0-smoothstep(0.015,0.07+0.05*young+0.05*brk,c.y-c.x))*brk, fine=1.0-smoothstep(0.02,0.08,c2.y-c2.x);
+        // the edges are ragged, and the wash narrows to the track's middle as it fades
+        float edge=1.0-smoothstep(0.45+0.2*t,1.0,u+0.35*(blot-0.5));
+        float body=pow(1.0-t,1.3);
+        float patches=smoothstep(0.58-0.3*body,0.8-0.15*body,blot+0.25*young);
+        // white foam: solid with small dark bubbles where it is young, lace and patches older, thinning to streaks
+        float bub=smoothstep(0.08,0.3,c2.x);
+        // the patches are solid foam pitted with bubbles; the lace runs only round and between them
+        float near=smoothstep(0.25,0.6,blot+0.2*body);
+        float fa=young*mix(0.7,1.0,bub)+(1.0-young)*body*clamp(patches*mix(0.6,0.95,bub)+0.8*lace*near*(1.0-patches)+0.25*fine*patches,0.0,1.0);
+        fa=clamp(fa*edge*uK*smoothstep(0.0,0.02,t),0.0,0.95);
+        // under it the churned water is paler, a milky turquoise
+        float aa=clamp(0.4*edge*uK*pow(1.0-t,0.8)*smoothstep(0.0,0.02,t),0.0,0.4);
+        if (fa+aa<0.004) discard;
+        gl_FragColor=vec4(vec3(0.95,0.97,0.97)*uBright,1.0);
+        #include <colorspace_fragment>
+        vec3 white=gl_FragColor.rgb;
+        gl_FragColor=vec4(vec3(0.5,0.8,0.82)*uBright,1.0);
+        #include <colorspace_fragment>
+        vec3 aqua=gl_FragColor.rgb;
+        float al=fa+aa*(1.0-fa);
+        gl_FragColor=vec4(white*fa+aqua*aa*(1.0-fa),al);
+        #ifdef USE_FOG
+          gl_FragColor*=1.0-smoothstep(fogNear,fogFar,vFogDepth);
+        #endif
+      }`});
+  mat.uniforms.uOrig=origU; mat.uniforms.uTime=seaUniforms.uTime; mat.uniforms.uBright=surfMat.uniforms.uBright;
+  return ferries.map(()=>{ const g=new THREE.BufferGeometry(), pos=new Float32Array(nv*3), aw=new Float32Array(nv*2);
+    for (let i=0;i<=WASH_N;i++) for (let j=0;j<3;j++){ aw[(i*3+j)*2]=j-1; aw[(i*3+j)*2+1]=i/WASH_N; }
+    g.setAttribute('position',new THREE.BufferAttribute(pos,3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aw',new THREE.BufferAttribute(aw,2)); g.setIndex(idx);
+    const m=mat.clone(); m.uniforms.uOrig=origU; m.uniforms.uTime=seaUniforms.uTime; m.uniforms.uBright=surfMat.uniforms.uBright; m.uniforms.uK={value:0};
+    const me=new THREE.Mesh(g,m); me.frustumCulled=false; me.renderOrder=2; me.visible=false; world.add(me);
+    return {g,pos,me,k:0}; }); })();
+const _fwv=new THREE.Vector3();
+function updateFerryWash(dt){
+  ferries.forEach((F,fi)=>{ const W=fwash[fi], on=F.R&&F.m.visible?clamp(F.v/5.5,0,1):0;
+    W.k+=(on-W.k)*Math.min(1,dt/(on>W.k?2:5));
+    camera.getWorldPosition(_fwv); world.worldToLocal(_fwv); const near=F.R&&F.m.visible&&Math.hypot(F.m.position.x-_fwv.x,F.m.position.z-_fwv.z)<900;
+    W.me.visible=W.k>0.01&&near&&!seaHidden; if (!W.me.visible) return;
+    W.me.material.uniforms.uK.value=W.k;
+    const P=W.pos, len=WASH_L*(0.5+0.5*W.k);
+    for (let i=0;i<=WASH_N;i++){ const t=i/WASH_N, s=F.s-WASH_STERN-t*len, [x,z]=ferryAt(F,s), [xa,za]=ferryAt(F,s+1.5), hd=Math.atan2(x-xa,z-za);
+      // across the track: the stern's half-beam at the propeller, spreading out astern
+      const hw=lerp(2.0,WASH_W/2,Math.pow(t,0.6)), cx=Math.cos(hd), cz=-Math.sin(hd);
+      for (let j=0;j<3;j++){ const o=(j-1)*hw, px=x+cx*o, pz=z+cz*o, k=(i*3+j)*3;
+        P[k]=px; P[k+1]=tideY+swellH(px,pz)+0.06; P[k+2]=pz; } }
+    W.g.attributes.position.needsUpdate=true; });
+}
 // where a passenger steps ashore at a landing: the mainland mole or the island jetty head
 const ferryQuay=(R,stop)=>stop===0?[R.P.qx,R.P.qz]:[R.jetty.qx,R.jetty.qz];
 // where a passenger is set down on stepping ashore with F or V: opposite the gangway on the cross mole, which is
@@ -14934,12 +15040,12 @@ function playerRadius(dt){
 // built for the nearest enterable houses, a few at a time, and taken down again as the player moves away
 const rooms=new Set(); let roomScan=0;
 function disposeRoom(D){ if (!D.room) return; world.remove(D.room); D.room.geometry.dispose(); if (D.room.material!==matR) D.room.material.dispose(); for (const c of D.room.children){ c.geometry.dispose(); if ((D.texs || c.userData.art) && !c.userData.shared) c.material.dispose(); }
-  if (D.texs){ for (const t of D.texs) if (![...galTex.values()].includes(t)) t.dispose(); D.texs=null; D.pics=null; } D.room=null; D.flames=null; rooms.delete(D); }
+  if (D.texs){ for (const t of D.texs) if (![...galTex.values()].includes(t)) t.dispose(); D.texs=null; D.pics=null; } D.room=null; D.flames=null; if (D.hearths){ for (const h of D.hearths) h.flameMat.dispose(); D.hearths=null; } rooms.delete(D); }
 function roomsUpdate(dt){
   if (doorsDirty) doorsRebuild();
   for (const D of rooms){ const U=D.room.material.userData.U; if (!U || !D.lights) continue;
     for (const l of D.lights) if (l.kind===1 && l.idx!==undefined){ let a=0; for (const q of (D.leaves||[D])) a=Math.max(a,Math.abs(q.a||0)); U.uLs.value[l.idx].z=l.k0*Math.min(1,a/1.2); }
-    candleFlicker(D,U); }
+    candleFlicker(D,U); roomFires(D,U); }
   roomScan-=dt; if (roomScan>0) return; roomScan=0.2;
   const cand=[], live=new Set();
   for (const ch of chunks.values()) if (ch.lod===0 && ch.rooms) for (const D of ch.rooms){ live.add(D);
@@ -14991,7 +15097,7 @@ const RMC=(()=>{ const h=a=>a.map(hex); return {
   cotto:h(['#b4694c','#a95f45','#c07a58','#b87458']), cement:h(['#2f4f7a','#7a2f2a','#3f6a4a','#2a2a2e','#b07a2a']), chequer:h(['#2a2a2e','#7a2f2a','#3a4a5a']),
   iron:hex('#2a2826'), steel:hex('#9aa0a4'), copper:hex('#b8643a'), brass:hex('#c9a04a'), white:hex('#f4efe6'), cream:hex('#ece4d2'),
   stone:hex('#cfc4b2'), marble:hex('#e9e6df'), glass:hex('#b9cdd2'), mirror:hex('#c9d6dc'), ink:hex('#2b2b35'), paper:hex('#f2ecdc'),
-  terra:hex('#b5654a'), leaf:hex('#5f8a3e'), blue:hex('#3d6aa8'), straw:hex('#d6bd6e'), soot:hex('#1e1a18'), fire:hex('#ff8a3a') }; })();
+  terra:hex('#b5654a'), leaf:hex('#5f8a3e'), blue:hex('#3d6aa8'), straw:hex('#d6bd6e'), soot:hex('#1e1a18'), fire:hex('#ff8a3a'), embers:hex('#b8360f') }; })();   // (embers: the bed of the fire in a fireplace, glowing deep red)
 function roomKindFor(R,fi,nf){
   if (!fi) return R()<0.62?'kitchen':'parlour';
   if (fi===1) return R()<0.8?'bedroom':'study';
@@ -15025,7 +15131,7 @@ function furnishRoom(X,kind){
   // a piece standing free, w by d (before its turn ry), somewhere in the room
   function placeFree(w,d,ry,pad=0.05,cx=null,cz=null,flat=false){ const q=Math.abs(Math.sin(ry))>0.5, hx=(q?d:w)/2, hz=(q?w:d)/2;
     for (let t=0;t<14;t++){ const x=cx!==null&&t<6?cx+(R()-0.5)*0.4*t:(R()-0.5)*Math.max(0,2*iw-2*hx-0.2), z=cz!==null&&t<6?cz+(R()-0.5)*0.4*t:(zb+zf)/2+(R()-0.5)*Math.max(0,zf-zb-2*hz-0.2);
-      if (!X.fits(x,z,hx,hz)) continue; X.take(x,z,hx,hz,pad,flat); if (!flat) tall.push([x,z,hx,hz,1]); return {x,z,ry,hx,hz}; }
+      if (!X.fits(x,z,hx,hz,flat)) continue; X.take(x,z,hx,hz,pad,flat); if (!flat) tall.push([x,z,hx,hz,1]); return {x,z,ry,hx,hz}; }
     return null; }
   // the point on a wall's inner face at u and height y, a little off it (off), and the turn of something hung there
   const onWall=(wl,u,y,off=0.02)=>wl==='B'?{x:u,y,z:zb+off,ry:0}:wl==='L'?{x:-iw+off,y,z:u,ry:Math.PI/2}:wl==='R'?{x:iw-off,y,z:u,ry:-Math.PI/2}:{x:u,y,z:zf-off,ry:Math.PI};
@@ -15105,7 +15211,9 @@ function furnishRoom(X,kind){
     a(T.box,0,1.05,0,W-0.6,Hc-F-1.05,D,X.wallC); a(T.box,0,0,-D/2+0.02,W-0.6,1.05,0.02,C.soot);
     a(T.box,0,0,0.3,W+0.3,0.05,0.6,C.stone,SS,0,0,0,{}); a(T.box,0,1.15,0.1,W+0.2,0.07,0.36,wood,SW,0,0,0,{});
     for (const dz of [-0.1,0.05]) a(T.cylC,0,0.1,dz,0.1,0.55,0.1,hex('#4a3626'),0,0,0,Math.PI/2);
-    a(T.boxC,0,0.17,-0.02,0.4,0.05,0.22,C.fire,13); X.lamp(lx,F+0.35,lz,1.4,0.7);
+    a(T.boxC,0,0.16,-0.02,0.4,0.03,0.22,C.embers,13); const L=X.lamp(lx,F+0.35,lz,1.4,0.7);
+    // where the fire burns at night (on the logs) and the light it sheds, for the room to light (roomFires)
+    (X.fires||(X.fires=[])).push({p:new THREE.Vector3(0,0.12,-0.04).applyMatrix4(a.M),L,big});
     if (R()<0.6){ a(T.cylS,0,0.6,-0.05,0.008,0.45,0.008,C.iron); a(T.sph,0,0.38,-0.05,0.28,0.24,0.28,C.iron); }
     for (const s of [-1,1]) if (R()<0.7) a(T.cylS,s*(W/2-0.12),0.05,0.32,0.018,0.65,0.018,C.iron,0,0,s*0.12);
   }
@@ -15481,6 +15589,9 @@ function buildHouseRoom(D){
     const pm=new THREE.Mesh(g,makeRoomMaterial(false,false,room.material.userData.U,galleryTexture(A.pic.image)));
     mm(A.M,A.off||mat(0,0,0.025,1,1,1)).decompose(pm.position,pm.quaternion,pm.scale); pm.position.x-=D.x; pm.position.z-=D.z;
     pm.userData.art=true; pm.userData.picture=A.pic.item; room.add(pm); }
+  // the fires in its fireplaces, the camp's flames a little smaller, lit at night (roomFires)
+  D.hearths=(D.fires||[]).map((f,i)=>{ const F=fireFlames(rng(D.seed+i*17),0), k=f.big?0.85:0.75;
+    F.flames.position.set(f.p.x-D.x,f.p.y,f.p.z-D.z); F.flames.scale.set(k*0.72,k,k*0.72);   /* (narrower than the camp's, to keep to the logs) */ F.flames.visible=false; room.add(F.flames); return {...F,L:f.L,ph:i*2.7+D.seed%7}; });
   return room;
 }
 function buildRoomGeo(D){
@@ -15488,7 +15599,8 @@ function buildRoomGeo(D){
   if (D.kind==='lighthouse') return buildLighthouseGeo(D);
   const R=rng(D.seed), gb=new GB(0), H=mat(D.x,D.base,D.z,1,1,1,D.rot), iw=D.iw, zf=D.zf, zb=D.zb, ao=D.base;
   const wallC=pick(R,ROOM_WALLS).clone(), dadoC=pick(R,ROOM_DADO), floorC=pick(R,ROOM_FLOORS).clone(), wood=pick(R,ROOM_WOOD), dark=wood.clone().multiplyScalar(0.6);
-  const boards=wood.clone().multiplyScalar(1.15), stairC=R()<0.6?shade(C_.stone,R,0.03):wood, floorS=R()<0.75?SS:SW, barn=D.kind==='barn';
+  const boards=wood.clone().multiplyScalar(1.15), stairPaint=R()<0.4,   // (whether the risers and the boarding under the flight are painted)
+    treadC=wood.clone().lerp(hex('#b98a58'),0.45), stringC=wood.clone().multiplyScalar(0.85), boardC=stairPaint?hex('#e9e2d2'):wood.clone().multiplyScalar(0.92), floorS=R()<0.75?SS:SW, barn=D.kind==='barn';
   if (barn){ wallC.set('#cfc2a8'); floorC.set('#8f7a5c'); }
   const quads=(fn,col,surf,aob=ao)=>{ const A=[]; fn(A); gb.add(triTpl(A),H,col,aob,surf); };
   const B=(x,y,z,sx,sy,sz,col,surf=0,ry=0)=>gb.add(T.box, mm(H,mat(x,y,z,sx,sy,sz,ry)), col, ao, surf);
@@ -15498,7 +15610,8 @@ function buildRoomGeo(D){
   D.seats=[]; const seat=(x,y,z,dx,dz,h,kind)=>D.seats.push(seatOf(mm(H,mat(x,y,z,1,1,1,Math.atan2(dx,dz))),0,0,0,0,h,kind));
   // the gallery's pictures on show, each shown at most once in the house: takeArt gives the first not yet taken from
   // place i in the list round, or none once all are taken
-  let hearth=null; D.lights=[]; D.arts=[]; const arts=galleryPictures(), artUsed=new Set(), artI0=Math.floor(Math.abs(D.seed)*7919)%997;
+  D.floorLost=[];   // the floor cut off on each storey, in square metres, for tests
+  let hearth=null; D.lights=[]; D.arts=[]; D.fires=[]; const arts=galleryPictures(), artUsed=new Set(), artI0=Math.floor(Math.abs(D.seed)*7919)%997;
   const takeArt=i=>{ const n=arts.length; for (let j=0;j<n;j++){ const A=arts[(Math.floor(i)+j)%n]; if (!artUsed.has(A)){ artUsed.add(A); return A; } } return null; };
   for (let fi=0; fi<nf; fi++){
     const {F,Hc}=D.levels[fi], below=fi>0?flight(D,fi-1):null, here=fi<nf-1?flight(D,fi):null;
@@ -15533,11 +15646,32 @@ function buildRoomGeo(D){
       const p=f.P(f.k-0.04)(um,r[2]-0.025); gb.add(T.boxC, mm(H,mat(p[0],p[1],p[2],r[1]-r[0]+0.16,0.05,f.k+0.04,ry)), wallC.clone().multiplyScalar(0.92), null); }
     // beams across the ceiling, clear of the stairwell
     for (let z=zb+0.6; z<zf-0.3; z+=0.85){ if (wellHere && z>wellHere[2]-0.1 && z<wellHere[3]+0.1) continue; B(0,Hc-0.16,z,2*iw,0.16,0.14,dark,SW); }
-    // the flight up to the next storey: solid steps along the wall, with a handrail on the open side
-    if (here){ for (let k=1;k<ST_N;k++){ const [za,zz]=here.stepZ(k); B((here.x0+here.x1)/2,F,(za+zz)/2,ST_W,k*ST_R,here.g+0.002,stairC,stairC===wood?SW:SS); }
-      const ke=here.cramp?ST_N-3:ST_N-1, [a0,a1]=here.stepZ(1), [b0,b1]=here.stepZ(ke), zs=here.up?a1:a0, ze=here.up?b0:b1, xr=here.xi-(here.side>0?0.04:-0.04);
-      segBox(gb,LP(xr,F+ST_R+0.9,zs),LP(xr,F+ke*ST_R+0.9,ze),0.05,0.05,dark,SW);
-      for (const [z,y] of [[zs,F+ST_R],[ze,F+ke*ST_R]]) B(xr,y,z,0.06,0.9,0.06,dark,SW); }
+    // the flight up to the next storey, in timber: treads 3.5 cm thick with a nosing over the riser below, set between a
+    // wall string and an outer string on the open side; the space under the flight boarded from the floor to the outer
+    // string and across its high end; a newel post at the foot, balusters two to a tread and a handrail along the
+    // nosings at 0.9 m, ending at the floor above or, where the head is cramped, at a second newel. Measured along the
+    // flight, t is in steps from the front of the first step (zAt), and nosY the height of the line of the nosings
+    if (here){ const sg=here.up?-1:1, zS=here.up?D.st.z0:D.st.z1, g=here.g, xc=(here.x0+here.x1)/2, xi=here.xi, so=here.side, xw=so>0?here.x1:here.x0;
+      const zAt=t=>zS+sg*t*g, nosY=t=>F+(t+1)*ST_R, NO=0.025;
+      for (let k=1;k<ST_N;k++){ const zf0=zAt(k-1);
+        B(xc,F+k*ST_R-0.035,zf0+sg*(g-NO)/2,ST_W,0.035,g+NO,treadC,SW);
+        B(xc,F+(k-1)*ST_R,zf0+sg*0.012,ST_W,ST_R-0.035,0.022,boardC,stairPaint?0:SW); }
+      // the strings: the outer one housing the treads' ends and rising 5 cm above the nosings, the wall string against
+      // the wall
+      const tE=ST_N-1;
+      for (const [x,w,t0] of [[xi-so*0.025,0.05,0],[xw+so*0.015,0.03,-0.6]])
+        segBox(gb,LP(x,nosY(t0)-0.1,zAt(t0)),LP(x,nosY(tE)-0.1,zAt(tE)),w,0.3,stringC,SW);
+      // the boarding under the flight, tongued and grooved boards 10 cm wide
+      { const n=Math.max(1,Math.round(tE*g/0.1)), bw=tE*g/n;
+        for (let j=0;j<n;j++){ const t=(j+0.5)*bw/g, h=nosY(t)-0.22-F; if (h<0.04) continue; B(xi-so*0.015,F,zAt(t),0.02,h,bw-0.004,boardC,stairPaint?0:SW); }
+        const ne=Math.round(ST_W/0.1); for (let j=0;j<ne;j++) B(here.x0+(j+0.5)*ST_W/ne,F,zAt(tE)-sg*0.012,ST_W/ne-0.004,tE*ST_R-0.035,0.02,boardC,stairPaint?0:SW);
+        B(xi-so*0.028,F,zAt(tE/2),0.012,0.1,tE*g,stringC,SW); }   // (a skirting along the foot of the boarding)
+      // the balustrade
+      const ke=here.cramp?ST_N-3:ST_N-1, xr=xi-so*0.025, railY=t=>nosY(t)+0.9;
+      segBox(gb,LP(xr,railY(0)+0.03,zAt(0)),LP(xr,railY(ke)+0.03,zAt(ke)),0.065,0.055,dark,SW);
+      for (let k=1;k<=ke;k++) for (const f of [0.25,0.75]){ const t=k-1+f, y0=nosY(t)+0.05, y1=railY(t); if (k===1 && f===0.25) continue; B(xr,y0,zAt(t),0.032,y1-y0,0.032,dark,SW); }
+      const newel=(t,y0)=>{ const z=zAt(t), y1=railY(t)+0.16; B(xr,y0,z,0.095,y1-y0,0.095,dark,SW); B(xr,y1,z,0.125,0.035,0.125,dark,SW); B(xr,y1+0.035,z,0.07,0.04,0.07,dark,SW); };
+      newel(0.18,F); if (here.cramp) newel(ke-0.18,F+ke*ST_R); }
     // a rail round the stairwell of the flight below
     if (below) for (const r of below.rails){ const lx=r[1]-r[0], lz=r[3]-r[2], cx=(r[0]+r[1])/2, cz=(r[2]+r[3])/2, n=Math.max(1,Math.round(Math.max(lx,lz)/0.12));
       B(cx,F+0.92,cz,Math.max(lx,0.06),0.05,Math.max(lz,0.06),dark,SW);
@@ -15545,28 +15679,41 @@ function buildRoomGeo(D){
     // furniture, kept clear of the door's sweep, the flights and the stairwells
     const free=[];
     const clearOfDoor=(x,z,w2,d2)=>fi>0 || Math.hypot(clamp(hingeX,x-w2,x+w2)-hingeX, clamp(zf,z-d2,z+d2)-zf)>DOOR_W+0.25;
-    // The stairs are kept within reach. A walker of the player's indoor radius, with a little to spare, who comes in by
-    // the doorway or arrives on this storey at the head of the flight from below, must still reach the foot of the
-    // flight up: its first four steps, which can be climbed onto from the end or from the open side. The walk is
-    // searched over 10 cm squares of the floor, round the walls, the furniture already placed, the higher steps, and
-    // the stairwell with its rails; a piece of furniture that would cut the foot off is put elsewhere or left out.
+    // The whole floor is kept within reach. A walker of the player's indoor radius, with a little to spare, who comes in
+    // by the doorway or arrives on this storey at the head of the flight from below, must be able to walk to every part
+    // of the floor that furniture leaves room to stand on, and to the foot of the flight up: its first four steps,
+    // which can be climbed onto from the end or from the open side. The walk is searched over 10 cm squares of the
+    // floor, round the walls, the furniture already placed, the higher steps, and the stairwell with its rails; a piece
+    // of furniture that would cut off any part of the floor larger than a few squares (as an armchair set across the
+    // gap between a sofa and the stairs cut off the fireplace's end of a parlour), or the foot of the flight, is put
+    // elsewhere or left out. The squares that walls, flights and furniture already block are kept in a grid (blk),
+    // marked as each piece is taken, so that each trial walks the grid alone
     const RW=0.33, GS=0.1, nu=Math.max(1,Math.floor(2*iw/GS)), nv=Math.max(1,Math.floor((zf-zb)/GS)), stBlock=[], stFrom=[], stTo=[];
     if (here){ const s5=here.stepZ(5), s12=here.stepZ(ST_N-1), s1=here.stepZ(1), s4=here.stepZ(4);
       stBlock.push([here.x0,here.x1,Math.min(s5[0],s12[0]),Math.max(s5[1],s12[1])]); stTo.push([here.x0,here.x1,Math.min(s1[0],s4[0]),Math.max(s1[1],s4[1])]); }
     if (below){ stBlock.push([below.x0,below.x1,below.well[0],below.well[1]],...below.rails); stFrom.push(...below.head); }
     else stFrom.push([D.dx-0.15,D.dx+0.15,zf-0.5,zf-RW]);
-    const walkable=(u,v,ex)=>u>=-iw+RW && u<=iw-RW && v>=zb+RW && v<=zf-RW && !stBlock.some(q=>u>q[0]-RW && u<q[1]+RW && v>q[2]-RW && v<q[3]+RW)
-      && !solid.some(q=>q[4]===F && Math.abs(u-q[0])<q[2]+RW && Math.abs(v-q[1])<q[3]+RW) && !(ex && Math.abs(u-ex[0])<ex[2]+RW && Math.abs(v-ex[1])<ex[3]+RW);
-    const stReach=ex=>{ const seen=new Uint8Array(nu*nv), q=[], at=k=>[-iw+(k%nu+0.5)*GS,zb+(Math.floor(k/nu)+0.5)*GS], inR=(r,u,v)=>u>=r[0] && u<=r[1] && v>=r[2] && v<=r[3], hit=stTo.map(()=>false);
-      for (let k=0;k<nu*nv;k++){ const [u,v]=at(k); if (stFrom.some(r=>inR(r,u,v)) && walkable(u,v,ex)){ seen[k]=1; q.push(k); } }
-      while (q.length){ const k=q.pop(), i=k%nu, [u,v]=at(k); stTo.forEach((r,n)=>{ if (inR(r,u,v)) hit[n]=true; });
-        for (const kk of [i>0?k-1:-1,i<nu-1?k+1:-1,k-nu,k+nu]){ if (kk<0 || kk>=nu*nv || seen[kk]) continue; seen[kk]=1; const [u2,v2]=at(kk); if (walkable(u2,v2,ex)) q.push(kk); } }
-      return hit; };
-    const stNeed=stTo.length?stReach(null):[];
-    const keepsStairs=(x,z,w2,d2)=>!stNeed.some(h=>h) || stReach([x,z,w2,d2]).every((h,n)=>h || !stNeed[n]);
-    const fits=(x,z,w2,d2)=>x-w2>=-iw-1e-6 && x+w2<=iw+1e-6 && z-d2>=zb-1e-6 && z+d2<=zf+1e-6 && clearOfDoor(x,z,w2,d2) && !free.some(q=>Math.abs(q[0]-x)<q[2]+w2 && Math.abs(q[1]-z)<q[3]+d2) && keepsStairs(x,z,w2,d2);
+    const cu=k=>-iw+(k%nu+0.5)*GS, cv=k=>zb+(Math.floor(k/nu)+0.5)*GS, inR=(r,u,v)=>u>=r[0] && u<=r[1] && v>=r[2] && v<=r[3];
+    const blk=new Uint8Array(nu*nv);
+    for (let k=0;k<nu*nv;k++){ const u=cu(k), v=cv(k); if (!(u>=-iw+RW && u<=iw-RW && v>=zb+RW && v<=zf-RW) || stBlock.some(q=>u>q[0]-RW && u<q[1]+RW && v>q[2]-RW && v<q[3]+RW)) blk[k]=1; }
+    // the squares within a walker's reach of the box (x,z,w2,d2), as ranges of columns and rows
+    const span2=(x,z,w2,d2)=>[Math.max(0,Math.ceil((x-w2-RW+iw)/GS-0.5)),Math.min(nu-1,Math.floor((x+w2+RW+iw)/GS-0.5)),Math.max(0,Math.ceil((z-d2-RW-zb)/GS-0.5)),Math.min(nv-1,Math.floor((z+d2+RW-zb)/GS-0.5))];
+    const markBox=(x,z,w2,d2)=>{ const [i0,i1,j0,j1]=span2(x,z,w2,d2); for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++){ const k=j*nu+i, u=cu(k), v=cv(k); if (Math.abs(u-x)<w2+RW && Math.abs(v-z)<d2+RW) blk[k]=1; } };
+    // the walk from the way in, with the box ex standing as well: which stair feet it reaches, and how many open
+    // squares it does not
+    const seen=new Uint8Array(nu*nv), Q=new Int32Array(nu*nv);
+    const walk=ex=>{ seen.fill(0); let n=0, open=0, got=0; const hit=stTo.map(()=>false);
+      const xb=ex?span2(...ex):null, isB=k=>{ if (blk[k]) return true; if (!xb) return false; const i=k%nu, j=(k-i)/nu; return i>=xb[0] && i<=xb[1] && j>=xb[2] && j<=xb[3] && Math.abs(cu(k)-ex[0])<ex[2]+RW && Math.abs(cv(k)-ex[1])<ex[3]+RW; };
+      for (let k=0;k<nu*nv;k++){ if (isB(k)) continue; open++; if (stFrom.some(r=>inR(r,cu(k),cv(k)))){ seen[k]=1; Q[n++]=k; } }
+      while (n){ const k=Q[--n], i=k%nu; got++; const u=cu(k), v=cv(k); for (let m=0;m<stTo.length;m++) if (!hit[m] && inR(stTo[m],u,v)) hit[m]=true;
+        for (const kk of [i>0?k-1:-1,i<nu-1?k+1:-1,k-nu,k+nu]){ if (kk<0 || kk>=nu*nv || seen[kk]) continue; seen[kk]=1; if (!isB(kk)) Q[n++]=kk; } }
+      return {hit,lost:open-got}; };
+    const W0=walk(null); let lost0=W0.lost; const stNeed=W0.hit;
+    const LOST_OK=6;   // squares that may be cut off: a corner too small to stand in
+    const keepsFloor=(x,z,w2,d2)=>{ const W=walk([x,z,w2,d2]); return W.hit.every((h,n)=>h || !stNeed[n]) && W.lost<=lost0+LOST_OK; };
+    const fits=(x,z,w2,d2,flat=false)=>x-w2>=-iw-1e-6 && x+w2<=iw+1e-6 && z-d2>=zb-1e-6 && z+d2<=zf+1e-6 && clearOfDoor(x,z,w2,d2) && !free.some(q=>Math.abs(q[0]-x)<q[2]+w2 && Math.abs(q[1]-z)<q[3]+d2) && (flat || keepsFloor(x,z,w2,d2));
     // a flat thing (a rug, toys on the floor) keeps its place from other furniture but is walked over
-    const take=(x,z,w2,d2,pad=0,flat=false)=>{ free.push([x,z,w2+pad,d2+pad]); if (!flat) solid.push([x,z,w2,d2,F]); };
+    const take=(x,z,w2,d2,pad=0,flat=false)=>{ free.push([x,z,w2+pad,d2+pad]); if (!flat){ solid.push([x,z,w2,d2,F]); markBox(x,z,w2,d2); lost0=walk(null).lost; D.floorLost[fi]=lost0*GS*GS; } };
     const blocks=[];   // what stands to the ceiling, for the things hung on the walls to keep clear of
     for (const L of [here,below]) if (L){ const za=Math.min(D.st.z0,D.st.z1)-1.0, zz=Math.max(D.st.z0,D.st.z1)+1.0; free.push([(L.x0+L.x1)/2,(za+zz)/2,ST_W/2+0.1,(zz-za)/2]); blocks.push([(L.x0+L.x1)/2,(za+zz)/2,ST_W/2+0.1,(zz-za)/2,9]); }
     // the chimney breast of a fireplace below, carried up through the storeys above
@@ -15579,7 +15726,7 @@ function buildRoomGeo(D){
         lie:(M,hw2,hl2,h)=>{ const S=seatOf(mm(H,M),0,0,0,0,h,'bed',0.75); S.hw=hw2; S.hl=hl2; D.seats.push(S); },
         lamp:(x,y,z,area,k=1)=>roomLightAt(D,2,x,y,z,null,area,F-0.05,Hc+0.05,k),
         arts, takeArt:arts.length?takeArt:null, artI:artI0+fi*3, art:(M,w,h,pic,off=null)=>D.arts.push({M,w,h,pic,off})};
-      furnishRoom(X,kind); if (!fi && X.hearth) hearth=X.hearth; if (X.hung) D.hung=true; }
+      furnishRoom(X,kind); if (X.fires) D.fires.push(...X.fires); if (!fi && X.hearth) hearth=X.hearth; if (X.hung) D.hung=true; }
     else if (!fi) furnishBarn();
     function lamp(x,z){ roomLightAt(D,2,x,F+1.7,z,null,2.8,F-0.05,Hc+0.05);
       gb.add(T.cyl8, mm(H,mat(x,F+1.9,z,0.015,Hc-F-1.9,0.015)), hex('#2a2624'), null);
@@ -16740,11 +16887,16 @@ function boardFerry(){
   fe.yaw=0; fe.pitch=-0.06; enterFerry(F,0.9,FL/2-5.4);
 }
 function leaveFerry(to){ feChase=false;
-  const F=ridden; ridden=null; const [qx,qz]=ferryLanding(F.R,F.wait>0?F.at:F.next);
+  // set ashore at whichever of the route's two landings is nearer the ferry, the one it left or the one it is bound for
+  const F=ridden; ridden=null; const P=F.m.position, L0=ferryLanding(F.R,0), L1=ferryLanding(F.R,1);
+  const st=Math.hypot(L0[0]-P.x,L0[1]-P.z)<=Math.hypot(L1[0]-P.x,L1[1]-P.z)?0:1, [qx,qz]=st?L1:L0;
   player.x=qx; player.z=qz; player.y=1.6; player.vy=0; player.holdT=3; eyeY=null;
-  mode='street'; yaw=F.head+Math.PI;
+  // looking out to sea: from the mole towards the ferry's berth, or from the jetty's head straight out from it
+  const J=F.R.jetty, sx=st?J.nx:F.R.P.x-qx, sz=st?J.nz:F.R.P.z-qz;
+  mode='street'; yaw=Math.atan2(-sx,-sz); fpPitch=-0.08;
   camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
   if (to==='above') toggleView();
+  homeTravel();   // the far landing's blocks may not be built yet: the player waits on them, as on a return to the start
 }
 // walking along the gangway: past its middle the passenger is aboard, and beyond its far end ashore
 const ferryLocal=(F,x,z)=>{ const dx=x-F.m.position.x, dz=z-F.m.position.z, c=Math.cos(F.head), sn=Math.sin(F.head); return [dx*c-dz*sn, dx*sn+dz*c]; };
@@ -16989,6 +17141,63 @@ function sitStep(dt){
      camera    the camera, for the size of the sparks on the screen
      height    the drawing buffer's height in pixels
      active    whether the fire is near enough to be animated; while false nothing moves and the light is dark */
+// the flames of a fire, as the camp's (createCamp, which describes them): a mesh whose foot stands at y = fy of its own
+// frame, and its uniforms (FU: uTime, uNight, and uLevel, the flicker, which raises and lowers them), shared with
+// the fires in the houses' fireplaces
+function fireFlames(R,fy){
+  const NOISE=`float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+    float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }`;
+  const FU={uTime:{value:0},uNight:{value:0},uLevel:{value:1}};
+  const NT=16, NA=8, NV=8, fpos=[], fT=[], fS=[], fidx=[];
+  for (let i=0;i<NT;i++){
+    const main=i<3, a=i*2.39996+R()*0.4, r=main?0.03+i*0.035:0.06+R()*0.17;
+    const H=main?0.5-i*0.05:0.18+R()*0.22, Rr=main?0.075:0.035+R()*0.025, o=fpos.length/3, sd=R()*50+i*7.3, rate=main?0:1.0+R()*0.9;
+    for (let k=0;k<=NV;k++) for (let j=0;j<NA;j++){ const th=j/NA*Math.PI*2; fpos.push(Math.cos(th),k/NV,Math.sin(th));
+      fT.push(Math.cos(a)*r,Math.sin(a)*r,H,Rr); fS.push(sd,rate,main?1:0,th); }
+    for (let k=0;k<NV;k++) for (let j=0;j<NA;j++){ const q=o+k*NA+j, q1=o+k*NA+(j+1)%NA; fidx.push(q,q1,q+NA,q1,q1+NA,q+NA); } }
+  const fg=new THREE.BufferGeometry(); fg.setAttribute('position',new THREE.Float32BufferAttribute(fpos,3));
+  fg.setAttribute('aT',new THREE.Float32BufferAttribute(fT,4)); fg.setAttribute('aS',new THREE.Float32BufferAttribute(fS,4)); fg.setIndex(fidx);
+  fg.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,fy+0.6,0),1.3);
+  const flameMat=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,FU]),fog:true,side:THREE.DoubleSide,
+    vertexShader:`attribute vec4 aT, aS; uniform float uTime, uLevel; varying float vV, vSeed, vLife; varying vec3 vL;
+      #include <fog_pars_vertex>
+      ${NOISE}
+      void main(){ float t=uTime, seed=aS.x, v=position.y, main=aS.z;
+        // a tongue's cycle: born (p=0), grown by the middle, parted from the fire and gone by the end
+        float c=t*aS.y+seed*0.137, p=main>0.5?0.5:fract(c), cyc=floor(c);
+        vec2 at=aT.xy+(main>0.5?vec2(0.0):(vec2(h21(vec2(cyc,seed)),h21(vec2(seed,cyc+3.1)))-0.5)*0.16);
+        float life=main>0.5?1.0:sin(3.14159*p);
+        float H=aT.z*uLevel*(main>0.5?0.82+0.12*sin(t*6.3+seed)+0.07*sin(t*11.7)+0.05*sin(t*19.3+seed):0.45+0.55*life);
+        float lift=main>0.5?0.0:aT.z*0.7*smoothstep(0.45,1.0,p);
+        // the radius: round at the foot, tapering to a point, pinched and swollen by noise running up the flame
+        float rr=1.3*aT.w*mix(0.6,1.0,smoothstep(0.0,0.2,v))*pow(max(1.0-v,0.0),1.4)*(main>0.5?1.0:mix(0.25,1.0,life)*(1.0-0.6*smoothstep(0.45,1.0,p)));
+        rr*=0.85+0.3*vn(vec2(seed,v*1.8-t*2.6))+0.25*sin(aS.w*2.0+seed+t*3.0)*v;
+        // a lean that grows with height, and a lick to one side now and then
+        vec2 sway=(vec2(vn(vec2(t*1.7,seed)),vn(vec2(seed,t*1.5)))-0.5)*0.5*v*v*H+vec2(sin(t*4.1+seed+v*3.0),cos(t*3.7+seed*1.3+v*2.6))*0.03*v;
+        vec3 p3=vec3(at.x+cos(aS.w)*rr+sway.x, lift+v*H+0.02, at.y+sin(aS.w)*rr+sway.y);
+        vV=v; vSeed=seed; vLife=life; vL=vec3(p3.x-at.x,v,p3.z-at.y)/max(aT.w,0.01);
+        vec4 mvPosition=modelViewMatrix*vec4(p3,1.0); gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader:`uniform float uTime, uNight; varying float vV, vSeed, vLife; varying vec3 vL;
+      #include <common>
+      #include <fog_pars_fragment>
+      ${NOISE}
+      void main(){ float t=uTime;
+        // two octaves of noise rising through the flame; the heat falls with height and is eaten away by the noise
+        float n=0.65*vn(vec2((vL.x+vL.z)*1.4+vSeed,vV*3.0-t*3.4))+0.35*vn(vec2((vL.x-vL.z)*2.6-vSeed,vV*6.5-t*6.0));
+        float heat=(1.1-vV)*mix(0.6,1.0,vLife)-0.45*n+0.12;
+        if (heat<0.05+0.14*vV*vV) discard;   // the tips break up now and then
+        vec3 col=heat>0.66?vec3(1.0,0.8,0.3):heat>0.44?vec3(1.0,0.56,0.1):heat>0.26?vec3(0.95,0.3,0.04):vec3(0.72,0.12,0.03);
+        col*=mix(1.0,0.82,uNight);
+        gl_FragColor=vec4(col,1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`});
+  Object.assign(flameMat.uniforms,FU);
+  const flames=new THREE.Mesh(fg,flameMat); flames.renderOrder=5; flames.frustumCulled=false;
+  return {flames,FU,fg,flameMat};
+}
 const CAMP_TENT={z:3.3, L:2.2, W:0.82, H:1.12}, CAMP_LIGHT_R=9;   // the light of the fire reaches 9 m
 // places to sit on the ground by the fire, on the side away from the tent: [angle from -z, distance from the middle]
 const CAMP_GROUND=[[-0.85,1.45],[0,1.4],[0.85,1.45]];   // the tent's middle along z, its length, half its width and its height
@@ -17116,55 +17325,7 @@ function createCamp(opts={}){
      colours run from a pale yellow core low down through orange to red tips; they are unlit, and drawn opaque with
      the gaps of the noise cut out, so that the fire reads as flat-shaded shapes like the rest of the scene. One draw
      call of 2,048 triangles --- */
-  const FU={uTime:{value:0},uNight:{value:0},uLevel:{value:1}};
-  const NT=16, NA=8, NV=8, fpos=[], fT=[], fS=[], fidx=[];
-  for (let i=0;i<NT;i++){
-    const main=i<3, a=i*2.39996+R()*0.4, r=main?0.03+i*0.035:0.06+R()*0.17;
-    const H=main?0.5-i*0.05:0.18+R()*0.22, Rr=main?0.075:0.035+R()*0.025, o=fpos.length/3, sd=R()*50+i*7.3, rate=main?0:1.0+R()*0.9;
-    for (let k=0;k<=NV;k++) for (let j=0;j<NA;j++){ const th=j/NA*Math.PI*2; fpos.push(Math.cos(th),k/NV,Math.sin(th));
-      fT.push(Math.cos(a)*r,Math.sin(a)*r,H,Rr); fS.push(sd,rate,main?1:0,th); }
-    for (let k=0;k<NV;k++) for (let j=0;j<NA;j++){ const q=o+k*NA+j, q1=o+k*NA+(j+1)%NA; fidx.push(q,q1,q+NA,q1,q1+NA,q+NA); } }
-  const fg=new THREE.BufferGeometry(); fg.setAttribute('position',new THREE.Float32BufferAttribute(fpos,3));
-  fg.setAttribute('aT',new THREE.Float32BufferAttribute(fT,4)); fg.setAttribute('aS',new THREE.Float32BufferAttribute(fS,4)); fg.setIndex(fidx);
-  fg.boundingSphere=new THREE.Sphere(V(0,fy+0.6,0),1.3);
-  const flameMat=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,FU]),fog:true,side:THREE.DoubleSide,
-    vertexShader:`attribute vec4 aT, aS; uniform float uTime, uLevel; varying float vV, vSeed, vLife; varying vec3 vL;
-      #include <fog_pars_vertex>
-      ${NOISE}
-      void main(){ float t=uTime, seed=aS.x, v=position.y, main=aS.z;
-        // a tongue's cycle: born (p=0), grown by the middle, parted from the fire and gone by the end
-        float c=t*aS.y+seed*0.137, p=main>0.5?0.5:fract(c), cyc=floor(c);
-        vec2 at=aT.xy+(main>0.5?vec2(0.0):(vec2(h21(vec2(cyc,seed)),h21(vec2(seed,cyc+3.1)))-0.5)*0.16);
-        float life=main>0.5?1.0:sin(3.14159*p);
-        float H=aT.z*uLevel*(main>0.5?0.82+0.12*sin(t*6.3+seed)+0.07*sin(t*11.7)+0.05*sin(t*19.3+seed):0.45+0.55*life);
-        float lift=main>0.5?0.0:aT.z*0.7*smoothstep(0.45,1.0,p);
-        // the radius: round at the foot, tapering to a point, pinched and swollen by noise running up the flame
-        float rr=1.3*aT.w*mix(0.6,1.0,smoothstep(0.0,0.2,v))*pow(max(1.0-v,0.0),1.4)*(main>0.5?1.0:mix(0.25,1.0,life)*(1.0-0.6*smoothstep(0.45,1.0,p)));
-        rr*=0.85+0.3*vn(vec2(seed,v*1.8-t*2.6))+0.25*sin(aS.w*2.0+seed+t*3.0)*v;
-        // a lean that grows with height, and a lick to one side now and then
-        vec2 sway=(vec2(vn(vec2(t*1.7,seed)),vn(vec2(seed,t*1.5)))-0.5)*0.5*v*v*H+vec2(sin(t*4.1+seed+v*3.0),cos(t*3.7+seed*1.3+v*2.6))*0.03*v;
-        vec3 p3=vec3(at.x+cos(aS.w)*rr+sway.x, lift+v*H+0.02, at.y+sin(aS.w)*rr+sway.y);
-        vV=v; vSeed=seed; vLife=life; vL=vec3(p3.x-at.x,v,p3.z-at.y)/max(aT.w,0.01);
-        vec4 mvPosition=modelViewMatrix*vec4(p3,1.0); gl_Position=projectionMatrix*mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader:`uniform float uTime, uNight; varying float vV, vSeed, vLife; varying vec3 vL;
-      #include <common>
-      #include <fog_pars_fragment>
-      ${NOISE}
-      void main(){ float t=uTime;
-        // two octaves of noise rising through the flame; the heat falls with height and is eaten away by the noise
-        float n=0.65*vn(vec2((vL.x+vL.z)*1.4+vSeed,vV*3.0-t*3.4))+0.35*vn(vec2((vL.x-vL.z)*2.6-vSeed,vV*6.5-t*6.0));
-        float heat=(1.1-vV)*mix(0.6,1.0,vLife)-0.45*n+0.12;
-        if (heat<0.05+0.14*vV*vV) discard;   // the tips break up now and then
-        vec3 col=heat>0.66?vec3(1.0,0.8,0.3):heat>0.44?vec3(1.0,0.56,0.1):heat>0.26?vec3(0.95,0.3,0.04):vec3(0.72,0.12,0.03);
-        col*=mix(1.0,0.82,uNight);
-        gl_FragColor=vec4(col,1.0);
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`});
-  Object.assign(flameMat.uniforms,FU);
-  const flames=new THREE.Mesh(fg,flameMat); flames.renderOrder=5; flames.frustumCulled=false; group.add(flames);
+  const {flames,FU,fg,flameMat}=fireFlames(R,fy); group.add(flames);
 
   /* --- sparks rising from the fire, and by day a thin smoke; points updated on the processor while the fire is
      active, as the game's spray is --- */
@@ -18973,7 +19134,7 @@ function frame0(now){
     b.lift=smooth((fy-b.y)/0.3); b.afloat=b.lift>0.5;
     p.y=Math.max(b.y,fy); b.m.rotation.z=lerp(b.roll,rz,b.lift); b.m.rotation.x=rx*b.lift; }
   for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) f.up();
-  updateSailers(wdt); updateTrain(wdt); updateGoods(wdt); updateFerries(wdt); updateFerrySmoke(wdt); gangwayStep(); coachStep(wdt,turn);
+  updateSailers(wdt); updateTrain(wdt); updateGoods(wdt); updateFerries(wdt); updateFerrySmoke(wdt); updateFerryWash(wdt); gangwayStep(); coachStep(wdt,turn);
   const tx=Math.round(player.x/2)*2, tz=Math.round(player.z/2)*2, ty=Math.round(player.y);
   // T runs the clock forty times as fast; with Shift it runs back at that rate, and the bells do not strike the hours
   // passed backwards
@@ -20065,13 +20226,13 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
   sea,farMesh,scene,setTilt,setAO,AO,get aoOn(){ return aoOn; },render,audioState:()=>({ctx:audioCtx&&audioCtx.state,muted,ready:SND.ready,loaded:Object.keys(SND.buf)}),SND,SNDV,SNDS,shore,surfaceAt,startAudio,updateChunks:(x,z)=>updateChunks(x,z,1e9),disposeChunk,farPoint(gi,gj){ COVE_FAST++; try{ return farPoint(gi,gj); } finally{ COVE_FAST--; } },FS,findCitadels(n=3){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK), out=[]; for (let r=0;r<30 && out.length<n;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ if (Math.max(Math.abs(i),Math.abs(j))!==r) continue; const P=peakInfo(i0+i,j0+j); const c=P&&citadelOf(P); if (c){ citHeights(c); out.push({x:P.x,z:P.z,H:P.H,R:P.R,f:c.f,n:c.N,stairs:c.stairs.map(S=>S.length),ring:c.pts.filter((p,i)=>i%15===0).map(p=>({x:p.x,z:p.z,walk:p.walk,ux:p.ux,uz:p.uz,nx:p.nx,nz:p.nz})),stairList:c.stairs.map(S=>({top:S[0],foot:S[S.length-1],n:S.length,steps:S})),gates:c.gates.map(g=>({x:g.x,z:g.z,rot:g.rot,yR:g.yR,top:g.top,main:!!g.main,r:g.r}))}); } } return out; },citadelOf,vRoadX,hRoadZ,findPeak(){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK); for (let r=0;r<30;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const P=peakInfo(i0+i,j0+j); if (P) return P; } return null; },toggleTrain,get tsk(){ return TSK; },get camObj(){ return camera; },get skipRing(){ return skipRing; },get tunVis(){ return tunV.vis; },get tunnelK(){return tunnelK;},get chase(){return chase;},cats,railPerp,railZ,railY,railState,findStation(){ const n0=Math.floor(player.x/ST_SP); for (let k=0;k<200;k++) for (const sg of [1,-1]){ const S=stationInfo(n0+sg*k); if (S) return S; } return null; },findBridge(){ const i0=Math.round(player.x/C); for (let k=0;k<300;k++) for (const sg of [1,-1]){ const X=railCross(i0+sg*k); if (X) return X; } return null; },get view(){return VIEW;},findRail(kind){ for (let x=player.x; x<player.x+6000; x+=8){ if (railState(x)===kind) return {x,z:railZ(x),y:railY(x)}; } return null; },findCountry(kind){ for (let r=0;r<20;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const cx=Math.floor(player.x/C)+i, cz=Math.floor(player.z/C)+j; if (chunkKind(cx,cz)===kind) return {x:cx*C+C/2,z:cz*C+C/2}; } return null; },train,setHour:v=>{hour=v;}, get hour(){ return hour; }, get tide(){ return tideY; }, setTide(y){ tideForce=y; }, tidalBoats(){ const o=[]; for (const ch of chunks.values()) for (const b of ch.boats) if (b.tidal) o.push({x:b.m.position.x,y:b.m.position.y,z:b.m.position.z,rest:b.y,lift:b.lift,roll:b.m.rotation.z,rot:b.m.rotation.y}); return o; }, pontoons(){ const o=[]; for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) if (f.m.isGroup && f.m.children.length>6) o.push({x:f.m.position.x,y:f.m.position.y,z:f.m.position.z}); return o; }, lightHour(h){ hour=h; updateDaylight(); updateShadowFrame(); },
   boatCam(){ for (const ch of chunks.values()) for (const b of ch.boats) if (b.floating) return {x:b.m.position.x,z:b.m.position.z,rot:b.m.rotation.y}; return null; },
-  ferries,islandRoute,coastZ,harbourInfo,ferryLanding,ferryPortInfo,hbS,sailers,harbourAt,
+  ferries,fwash,islandRoute,coastZ,harbourInfo,ferryLanding,ferryPortInfo,hbS,sailers,harbourAt,
   // whether a walker starting at (x0,z0,y0) can reach a point where goal(x,z) holds, under the player's own rules:
   // steps up of at most STEP, a body radius of player.r, and no walking into water deeper than 1 m
   reachable(x0,z0,y0,goal,lim=60000){
