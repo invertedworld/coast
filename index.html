@@ -5622,7 +5622,9 @@ function buildStation(gb,ch,R,S){
       if (gb.lod===0) (ch.plants||(ch.plants=[])).push({kind,x:px+dx*0.6,y:y+gb.oy-0.7,z:pz+dz*0.6}); }
     for (const gx of [-21,-12,-4,4,12,21]){ const n=2+Math.floor(RF()*2);
       for (let i=0;i<n;i++){ const x=S.x+gx+(i-(n-1)/2)*0.55+(RF()-0.5)*0.1, [px,pz]=at(x,sd*(4.5+(RF()-0.5)*0.1)), sc=1.05+RF()*0.35, y=platTop(x);
-        if (gx===stSpout(S,sd)*4) continue;   // (where the fountain stands against the building, its numbers drawn all the same)
+        // (where the fountain stands against the building, its numbers drawn all the same: the building faces the track,
+        // turned half round on the side sd>0, so that its +x, along which the fountain is set, runs along the track by -sd)
+        if (gx===-sd*stSpout(S,sd)*4) continue;
         const r=flPot(gb,new THREE.Matrix4().makeTranslation(px,y,pz).multiply(new THREE.Matrix4().makeRotationY(RF()*6.283)),RF,sc);
         if (gb.lod===0){ ch.circles.push({x:px,z:pz,r:r.r+0.05,top:Infinity}); (ch.plants||(ch.plants=[])).push({kind:'pot',x:px,y:y+gb.oy,z:pz}); } } } }
   // station building facing the track
