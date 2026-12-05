@@ -3495,7 +3495,9 @@ function roomLevels(D){
   // the colliders: steps, the floors with their stairwells, and a rail round each stairwell
   const W=(u0,u1,v0,v1,top,bot)=>{ const [x,z]=localToWorld(D,(u0+u1)/2,(v0+v1)/2); return {x,z,hw:(u1-u0)/2,hd:(v1-v0)/2,rot:D.rot,top:D.base+top,bot:D.base+bot}; };
   for (let f=0;f<nf-1;f++){ const F=D.levels[f].F, L=flight(D,f);
-    for (let k=1;k<ST_N;k++){ const [za,zb2]=L.stepZ(k); D.walls.push(W(L.x0,L.x1,za,zb2,F+k*ST_R,f?F:-50)); } }
+    for (let k=1;k<ST_N;k++){ const [za,zb2]=L.stepZ(k); D.walls.push(W(L.x0,L.x1,za,zb2,F+k*ST_R,f?F:-50)); }
+    const xr=L.xi-L.side*0.025;   // the balustrade beside the steps it guards, standing 0.95 m above each tread
+    for (let k=L.ks+1;k<=L.ke;k++){ const [za,zb2]=L.stepZ(k); D.walls.push(W(xr-0.035,xr+0.035,za,zb2,F+k*ST_R+0.95,F+k*ST_R)); } }
   for (let f=1;f<nf;f++){ const F=D.levels[f].F, L=flight(D,f-1), [oa,ob]=L.well;
     for (const r of [[-iw,L.x0,zb,zf],[L.x1,iw,zb,zf],[L.x0,L.x1,zb,oa],[L.x0,L.x1,ob,zf]]) if (r[1]-r[0]>0.01 && r[3]-r[2]>0.01) D.walls.push(W(r[0],r[1],r[2],r[3],F,F-0.15));
     for (const r of L.rails) D.walls.push(W(r[0],r[1],r[2],r[3],F+1.0,F+0.05)); }
@@ -3515,7 +3517,12 @@ function flight(D,f){
   // where the rail stops short, clear of its end
   const head=[up?[x0,x1,well[0]-0.45,well[0]]:[x0,x1,well[1],well[1]+0.45]];
   if (cramp) head.push([side>0?xi-0.5:xi,side>0?xi:xi+0.5,up?well[0]:rb+0.35,up?ra-0.35:well[1]]);
-  return {side,x0,x1,up,g,stepZ,well,rails,xi,lowZ,cramp,head};
+  // the foot: entered from its end where at least 0.8 m of floor lies before the first step, the balustrade then
+  // running from the first step; otherwise from the open side, the first four steps (ks) left open and the balustrade
+  // beginning at the fifth. ke: the last step the balustrade runs beside
+  const ks=(up?D.zf-st.z0:st.z1-D.zb)<0.8?4:0, ke=cramp?ST_N-3:ST_N-1;
+  const approach=ks?null:[x0,x1,up?st.z0:st.z1-0.5,up?st.z0+0.5:st.z1];
+  return {side,x0,x1,up,g,stepZ,well,rails,xi,lowZ,cramp,head,ks,ke,approach};
 }
 /* ---------- churches that can be entered ----------
    The nave keeps its walls, roof and windows; at full detail its front wall has the doorway, with a pair of leaves,
@@ -15652,26 +15659,26 @@ function buildRoomGeo(D){
     // nosings at 0.9 m, ending at the floor above or, where the head is cramped, at a second newel. Measured along the
     // flight, t is in steps from the front of the first step (zAt), and nosY the height of the line of the nosings
     if (here){ const sg=here.up?-1:1, zS=here.up?D.st.z0:D.st.z1, g=here.g, xc=(here.x0+here.x1)/2, xi=here.xi, so=here.side, xw=so>0?here.x1:here.x0;
-      const zAt=t=>zS+sg*t*g, nosY=t=>F+(t+1)*ST_R, NO=0.025;
+      const zAt=t=>zS+sg*t*g, nosY=t=>F+(t+1)*ST_R, NO=0.025, grooveC=boardC.clone().multiplyScalar(0.55);
       for (let k=1;k<ST_N;k++){ const zf0=zAt(k-1);
         B(xc,F+k*ST_R-0.035,zf0+sg*(g-NO)/2,ST_W,0.035,g+NO,treadC,SW);
         B(xc,F+(k-1)*ST_R,zf0+sg*0.012,ST_W,ST_R-0.035,0.022,boardC,stairPaint?0:SW); }
       // the strings: the outer one housing the treads' ends and rising 5 cm above the nosings, the wall string against
       // the wall
       const tE=ST_N-1;
-      for (const [x,w,t0] of [[xi-so*0.025,0.05,0],[xw+so*0.015,0.03,-0.6]])
+      for (const [x,w,t0] of [[xi-so*0.025,0.05,here.ks],[xw-so*0.026,0.03,-0.6]])
         segBox(gb,LP(x,nosY(t0)-0.1,zAt(t0)),LP(x,nosY(tE)-0.1,zAt(tE)),w,0.3,stringC,SW);
       // the boarding under the flight, tongued and grooved boards 10 cm wide
       { const n=Math.max(1,Math.round(tE*g/0.1)), bw=tE*g/n;
-        for (let j=0;j<n;j++){ const t=(j+0.5)*bw/g, h=nosY(t)-0.22-F; if (h<0.04) continue; B(xi-so*0.015,F,zAt(t),0.02,h,bw-0.004,boardC,stairPaint?0:SW); }
-        const ne=Math.round(ST_W/0.1); for (let j=0;j<ne;j++) B(here.x0+(j+0.5)*ST_W/ne,F,zAt(tE)-sg*0.012,ST_W/ne-0.004,tE*ST_R-0.035,0.02,boardC,stairPaint?0:SW);
+        for (let j=0;j<n;j++){ const t=(j+0.5)*bw/g, h=t<here.ks?Math.ceil(t+1e-6)*ST_R-0.035:nosY(t)-0.22-F; if (h<0.04) continue; B(xi-so*0.015,F,zAt(t),0.02,h,bw,boardC,stairPaint?0:SW); if (j) B(xi-so*0.0265,F,zAt(t)-sg*bw/2,0.004,h,0.005,grooveC); }
+        const ne=Math.round(ST_W/0.1); for (let j=0;j<ne;j++){ B(here.x0+(j+0.5)*ST_W/ne,F,zAt(tE)-sg*0.012,ST_W/ne,tE*ST_R-0.035,0.02,boardC,stairPaint?0:SW); if (j) B(here.x0+j*ST_W/ne,F,zAt(tE)-sg*0.0235,0.005,tE*ST_R-0.035,0.004,grooveC); }
         B(xi-so*0.028,F,zAt(tE/2),0.012,0.1,tE*g,stringC,SW); }   // (a skirting along the foot of the boarding)
       // the balustrade
-      const ke=here.cramp?ST_N-3:ST_N-1, xr=xi-so*0.025, railY=t=>nosY(t)+0.9;
-      segBox(gb,LP(xr,railY(0)+0.03,zAt(0)),LP(xr,railY(ke)+0.03,zAt(ke)),0.065,0.055,dark,SW);
-      for (let k=1;k<=ke;k++) for (const f of [0.25,0.75]){ const t=k-1+f, y0=nosY(t)+0.05, y1=railY(t); if (k===1 && f===0.25) continue; B(xr,y0,zAt(t),0.032,y1-y0,0.032,dark,SW); }
+      const ke=here.ke, ks=here.ks, xr=xi-so*0.025, railY=t=>nosY(t)+0.9;
+      segBox(gb,LP(xr,railY(ks)+0.03,zAt(ks)),LP(xr,railY(ke)+0.03,zAt(ke)),0.065,0.055,dark,SW);
+      for (let k=ks+1;k<=ke;k++) for (const f of [0.25,0.75]){ const t=k-1+f, y0=nosY(t)+0.05, y1=railY(t); if (k===ks+1 && f===0.25) continue; B(xr,y0,zAt(t),0.032,y1-y0,0.032,dark,SW); }
       const newel=(t,y0)=>{ const z=zAt(t), y1=railY(t)+0.16; B(xr,y0,z,0.095,y1-y0,0.095,dark,SW); B(xr,y1,z,0.125,0.035,0.125,dark,SW); B(xr,y1+0.035,z,0.07,0.04,0.07,dark,SW); };
-      newel(0.18,F); if (here.cramp) newel(ke-0.18,F+ke*ST_R); }
+      newel(ks+0.18,F); if (here.cramp) newel(ke-0.18,F+ke*ST_R); }
     // a rail round the stairwell of the flight below
     if (below) for (const r of below.rails){ const lx=r[1]-r[0], lz=r[3]-r[2], cx=(r[0]+r[1])/2, cz=(r[2]+r[3])/2, n=Math.max(1,Math.round(Math.max(lx,lz)/0.12));
       B(cx,F+0.92,cz,Math.max(lx,0.06),0.05,Math.max(lz,0.06),dark,SW);
@@ -15681,16 +15688,17 @@ function buildRoomGeo(D){
     const clearOfDoor=(x,z,w2,d2)=>fi>0 || Math.hypot(clamp(hingeX,x-w2,x+w2)-hingeX, clamp(zf,z-d2,z+d2)-zf)>DOOR_W+0.25;
     // The whole floor is kept within reach. A walker of the player's indoor radius, with a little to spare, who comes in
     // by the doorway or arrives on this storey at the head of the flight from below, must be able to walk to every part
-    // of the floor that furniture leaves room to stand on, and to the foot of the flight up: its first four steps,
-    // which can be climbed onto from the end or from the open side. The walk is searched over 10 cm squares of the
+    // of the floor that furniture leaves room to stand on, and to the foot of the flight up: the floor before its first
+    // step, or where the foot is entered from the side, the first four steps. The walk is searched over 10 cm squares of the
     // floor, round the walls, the furniture already placed, the higher steps, and the stairwell with its rails; a piece
     // of furniture that would cut off any part of the floor larger than a few squares (as an armchair set across the
     // gap between a sofa and the stairs cut off the fireplace's end of a parlour), or the foot of the flight, is put
     // elsewhere or left out. The squares that walls, flights and furniture already block are kept in a grid (blk),
     // marked as each piece is taken, so that each trial walks the grid alone
     const RW=0.33, GS=0.1, nu=Math.max(1,Math.floor(2*iw/GS)), nv=Math.max(1,Math.floor((zf-zb)/GS)), stBlock=[], stFrom=[], stTo=[];
-    if (here){ const s5=here.stepZ(5), s12=here.stepZ(ST_N-1), s1=here.stepZ(1), s4=here.stepZ(4);
-      stBlock.push([here.x0,here.x1,Math.min(s5[0],s12[0]),Math.max(s5[1],s12[1])]); stTo.push([here.x0,here.x1,Math.min(s1[0],s4[0]),Math.max(s1[1],s4[1])]); }
+    if (here){ const s5=here.stepZ(here.ks?5:1), s12=here.stepZ(ST_N-1), s1=here.stepZ(1), s4=here.stepZ(4);
+      stBlock.push([here.x0,here.x1,Math.min(s5[0],s12[0]),Math.max(s5[1],s12[1])]);
+      stTo.push(here.ks?[here.x0,here.x1,Math.min(s1[0],s4[0]),Math.max(s1[1],s4[1])]:here.approach); }
     if (below){ stBlock.push([below.x0,below.x1,below.well[0],below.well[1]],...below.rails); stFrom.push(...below.head); }
     else stFrom.push([D.dx-0.15,D.dx+0.15,zf-0.5,zf-RW]);
     const cu=k=>-iw+(k%nu+0.5)*GS, cv=k=>zb+(Math.floor(k/nu)+0.5)*GS, inR=(r,u,v)=>u>=r[0] && u<=r[1] && v>=r[2] && v<=r[3];
@@ -15708,7 +15716,7 @@ function buildRoomGeo(D){
       while (n){ const k=Q[--n], i=k%nu; got++; const u=cu(k), v=cv(k); for (let m=0;m<stTo.length;m++) if (!hit[m] && inR(stTo[m],u,v)) hit[m]=true;
         for (const kk of [i>0?k-1:-1,i<nu-1?k+1:-1,k-nu,k+nu]){ if (kk<0 || kk>=nu*nv || seen[kk]) continue; seen[kk]=1; if (!isB(kk)) Q[n++]=kk; } }
       return {hit,lost:open-got}; };
-    const W0=walk(null); let lost0=W0.lost; const stNeed=W0.hit;
+    const W0=walk(null); let lost0=W0.lost; const stNeed=W0.hit; if (stTo.length) (D.stairReach||(D.stairReach=[]))[fi]=stNeed.every(h=>h);   // (stairReach: for tests)
     const LOST_OK=6;   // squares that may be cut off: a corner too small to stand in
     const keepsFloor=(x,z,w2,d2)=>{ const W=walk([x,z,w2,d2]); return W.hit.every((h,n)=>h || !stNeed[n]) && W.lost<=lost0+LOST_OK; };
     const fits=(x,z,w2,d2,flat=false)=>x-w2>=-iw-1e-6 && x+w2<=iw+1e-6 && z-d2>=zb-1e-6 && z+d2<=zf+1e-6 && clearOfDoor(x,z,w2,d2) && !free.some(q=>Math.abs(q[0]-x)<q[2]+w2 && Math.abs(q[1]-z)<q[3]+d2) && (flat || keepsFloor(x,z,w2,d2));
