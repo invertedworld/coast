@@ -18005,7 +18005,8 @@ function qrDraw(cv,Q,s){ const n=Q.size+8; cv.width=cv.height=n*s; const g=cv.ge
 
 /* ================= sharing the scene =================
    L shows a QR code of a link to the scene as it is: the island's seed, the time of day, where the player is, the view
-   and what they are doing, with the train, the ferry or the dinghy they are aboard where it is at that moment.
+   and what they are doing, with the train, the ferry or the dinghy they are aboard where it is at that moment, and
+   both trains and the ferries where they are whether ridden or not.
    Opening the link puts the viewer in the same scene. The state is one JSON object with short keys and rounded
    numbers, compressed with deflate and written in base64url as ?s=...; the keys are listed below. What lives by its
    own simulation (the gulls, the dolphins, the other boats, the wind's gusts) is not carried: a gull or a dolphin
@@ -18013,9 +18014,10 @@ function qrDraw(cv,Q,s){ const n=Q.size+8; cv.width=cv.height=n*s; const g=cv.ge
    v the format (1); s the seed; h the hour; z paused; m the mode: walk, above, swim, cab, chase, side (trackside),
    coach, ferry, stern (the ferry from astern), helm, astern (the dinghy from astern), gull or dolphin; p the player
    [x,y,z] (in the water the eye; following a creature, the creature); l the look in the mode's own terms (see
-   sceneRestore); T the passenger train [x,dir,v,wait]; G the goods train [side,line's x0,x,dir,lead,v,wait,toB,leg x,
+   sceneRestore); T the passenger train [x,dir,v,wait], recorded in every scene as G is while the goods train runs; g
+   which train is ridden (1 the goods train), where a train is ridden; G the goods train [side,line's x0,x,dir,lead,v,wait,toB,leg x,
    leg wait]; C the coach [car,lx,lz]; S the trackside spot [x,y,z,tx]; F the ferry [island x,island z,s,at,next,v,
-   wait]; E the ferry's deck [lx,lz,level,eye]; D the dinghy [harbour n,side,x,z,head,u,boom,sheet,the wind's
+   wait]; Fs the ferries not ridden, each as F; E the ferry's deck [lx,lz,level,eye]; D the dinghy [harbour n,side,x,z,head,u,boom,sheet,the wind's
    direction]; x the seat (in the world [x,y,z,L0], in a coach or the ferry [index,L0]); r the place to return to
    [x,y,z,yaw]; c the camera [focal,f-number,focus (0 autofocus),ev,ratio]; K the camp [the fire's x,z, the turn] */
 const sr1=v=>Math.round(v*10)/10, sr2=v=>Math.round(v*100)/100;
@@ -18035,7 +18037,7 @@ function sceneState(){
   else if (mode==='above'){ o.m='above'; o.l=[sr2(yaw),sr2(pitch),Math.round(dist),sr2(aerUp)]; if (aboveY!==null) o.l.push(sr1(aboveY),sr1(aerLift)); if (ridden) Fy(); }
   else if (mode==='swim'){ const S=swimmer.state; o.m='swim'; o.p=P(S.x,S.y,S.z); o.l=[...A(yaw,fpPitch),S.under?1:0]; ret(uwReturn); }
   else if (mode==='train'||mode==='chase'){
-    if (rideGoods){ if (!goods.R){ o.m='walk'; o.l=A(yaw,fpPitch); return o; } G(); } else T();
+    if (rideGoods){ if (!goods.R){ o.m='walk'; o.l=A(yaw,fpPitch); return o; } G(); } else T(); o.g=rideGoods?1:0;
     if (mode==='train'){ o.m=cabFront?'front':'cab'; o.l=A(tYaw,tPitch); }
     else if (chase.side){ o.m='side'; const S=chase.spot; if (S) o.S=[...P(S.x,S.y,S.z),sr1(S.tx)]; }
     else { o.m='chase'; o.l=[...A(chase.yaw,chase.pitch),sr1(chase.d)]; } }
@@ -18047,6 +18049,11 @@ function sceneState(){
   else if (mode==='follow' && FOL.kind){ o.m=FOL.kind; o.p=P(FOL.p.x,FOL.p.y,FOL.p.z); o.l=[...A(FOL.yaw,FOL.pitch),sr1(FOL.d)]; ret(FOL.ret); }
   else { o.m='walk'; o.l=A(yaw,fpPitch); seat(); }
   if (CAMP.c) o.K=[CAMP.x,CAMP.z,CAMP.rot];
+  // both trains where they are, whether or not the player rides one, so that a picture with a train in it finds it
+  // there again (g: which of them is ridden, where both are recorded)
+  if (!o.T && train.init) T(); if (!o.G && goods.R) G();
+  // and the ferries not ridden, each where it is on its route (Fs, a list of records like F's)
+  const fs=ferries.filter(q=>q.R && q!==ridden).map(q=>[sr1(q.R.I.x),sr1(q.R.I.z),sr1(q.s),q.at,q.next,sr2(q.v),sr1(Math.max(0,q.wait))]); if (fs.length) o.Fs=fs;
   o.t=tiltShift?1:0;   // tilt-shift, as it was
   const ph=PHOTO.api.state; if (ph.on) o.c=[sr1(ph.focal),ph.fNumber,ph.autofocus?0:sr2(ph.focus),sr2(ph.ev),ph.ratio];
   return o; }
@@ -18173,10 +18180,14 @@ function sceneRestore(o){
   if (Array.isArray(o.G)){ const R=sceneGoodsLine(N(o.G,0,1)<0?-1:1,N(o.G,1)), g=goods;
     if (R){ goodsStart(R,0); g.x=N(o.G,2,g.x); g.dir=N(o.G,3,-1)<0?-1:1; g.lead=N(o.G,4)?1:0; g.v=N(o.G,5); g.wait=N(o.G,6); g.toB=!!N(o.G,7);
       g.legs=o.G.length>9?[{x:N(o.G,8),wait:N(o.G,9)}]:[]; g.tail=undefined; g.check=2; updateGoods(0); } }
-  let F=null;
-  if (Array.isArray(o.F)){ const R=sceneRoute(N(o.F,0),N(o.F,1));
-    if (R){ F=ferries.find(q=>q.R===R)||ferries.find(q=>!q.R)||ferries[0]; ferryStart(F,R,N(o.F,3)?1:0,0);
-      Object.assign(F,{s:N(o.F,2),at:N(o.F,3)?1:0,next:N(o.F,4)?1:0,v:N(o.F,5),wait:N(o.F,6)}); ferryCheck=2; updateFerries(0); } }
+  // the ferry ridden (F), then the others (Fs), each put on its route where it was, a ferry already placed being kept
+  const putF=(a,used)=>{ const R=sceneRoute(N(a,0),N(a,1)); if (!R) return null;
+    const q=ferries.find(x=>x.R===R && !used.includes(x))||ferries.find(x=>!x.R && !used.includes(x))||ferries.find(x=>!used.includes(x)); if (!q) return null;
+    ferryStart(q,R,N(a,3)?1:0,0); Object.assign(q,{s:N(a,2),at:N(a,3)?1:0,next:N(a,4)?1:0,v:N(a,5),wait:N(a,6)}); return q; };
+  let F=null; const usedF=[];
+  if (Array.isArray(o.F)){ F=putF(o.F,usedF); if (F) usedF.push(F); }
+  if (Array.isArray(o.Fs)) for (const a of o.Fs) if (Array.isArray(a)){ const q=putF(a,usedF); if (q) usedF.push(q); }
+  if (usedF.length){ ferryCheck=2; updateFerries(0); }
   const deck=()=>{ const E=Array.isArray(o.E)?o.E:[]; fe.yaw=N(l,0); fe.pitch=N(l,1,-0.06); prevModeF='street'; feChase=false;
     enterFerry(F,N(E,0,0.9),N(E,1,FL/2-5.4)); fe.lv=N(E,2); fe.ey=N(E,3,FD0); fe.px=fe.lx; fe.pz=fe.lz; };
   // a seat in a coach or the ferry, taken at once rather than eased into
@@ -18195,7 +18206,7 @@ function sceneRestore(o){
     if (N(l,2)){ const S=swimmer.state; S.mode='under'; S.under=true; S.underT=2; diveQuiet=true; }
     uwReturn=Array.isArray(o.r)?{x:N(o.r,0),y:N(o.r,1),z:N(o.r,2),yaw:N(o.r,3)}:null; }
   else if ((m==='cab'||m==='front'||m==='chase'||m==='side') && (o.T || (o.G && goods.R))){
-    ride(m==='cab'||m==='front'?'train':'chase',o.G?'goods':'pass'); prevMode='street'; cabFront=m==='front';
+    ride(m==='cab'||m==='front'?'train':'chase',(o.g!==undefined?o.g:o.G)?'goods':'pass'); prevMode='street'; cabFront=m==='front';
     if (m==='cab'||m==='front'){ tYaw=clamp(N(l,0),-2.6,2.6); tPitch=N(l,1,-0.04); }
     else if (m==='chase'){ chase.side=false; chase.yaw=N(l,0); chase.pitch=clamp(N(l,1,0.32),0.02,1.3); chase.d=clamp(N(l,2,34),10,160); chase.fresh=true; }
     else { chase.side=true; chase.fresh=true; chase.blind=0; chase.retry=0.4; chase.cab=false;
@@ -20234,7 +20245,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
