@@ -346,7 +346,7 @@ Boats are moored stern-to along the quay and a few swing at anchor in the basin.
 
 An iron ladder runs up the quay wall beside the dinghy's berth, and another up the basin's face of each mole where water lies beneath it, so that a swimmer can climb out. Each is listed in its block's `ladders` as a way out (its foot in the water, its top, the place stepped out to and the heading from the water to the wall). Placing them draws no random numbers, so the harbour is laid out as before, and the moored boats are kept clear of the quay's ladder.
 
-At a ferry port the cross mole has an opening in its parapet where the gangway lands, a ticket kiosk and a timetable board. Where the gangway opening lies within 4 m of the harbour light, the light is moved to the harbour-side edge of the mole tip.
+At a ferry port the cross mole has an opening in its parapet, from which a ramp runs down to the ferry's floating pontoon (see [Tides](#tides)), a ticket kiosk and a timetable board. Where the gangway opening lies within 4 m of the harbour light, the light is moved to the harbour-side edge of the mole tip.
 
 ### Lighthouses
 
@@ -436,7 +436,9 @@ A car is drawn only where the block beneath it has been built in full or middle 
 
 Each mainland ferry port serves the island nearest to it. A ferry (`FL = 26` m long, `FB = 6.4` m beam) eases away from its berth, cruises at 5.5 m/s and brakes to rest alongside the next landing. Its course is made of the shortest turn-straight-turn paths between poses, with the widest turns that keep the whole hull in deep water.
 
-The ferry has an open foredeck and after deck, a saloon with side decks 1.3 m wide, an upper deck reached by a stair from the after deck, a wheelhouse, a funnel and a lifeboat each side. A gangway, a plank without handrails, is run out from the opening in the bulwark to the quay while the ferry lies alongside, and the opening is closed by a gate while it is under way.
+The ferry has an open foredeck and after deck, a saloon with side decks 1.3 m wide, an upper deck reached by a stair from the after deck, a wheelhouse, a funnel and a lifeboat each side. A gangway, a plank without handrails, is run out from the opening in the bulwark to the landing's pontoon while the ferry lies alongside, and the opening is closed by a gate while it is under way.
+
+Every landing has a floating steel pontoon (`buildPontoon`), `PON_L = 12` m long and `PON_B = 3.2` m across, moored 5 m off the face of the cross mole or the jetty head where the gangway comes. Its deck stands `PON_F = 1.48` m above the water, level with the ferry's main deck, so that the gangway lies flat at every state of the tide. A ramp `PON_R = 5` m long and `PON_W = 1.6` m wide, with handrails, is hinged at the quay's face, 1.6 m above the mean sea, and rests on the pontoon's landward edge; it slopes down by up to about 7° at low water and up by about 4° at high water. The pontoon has rails on its landward side and its ends and is open on the ferry's side. The pontoon's deck and the ramp, in ten strips, are walked on, and their heights follow the tide (the block's `floats`); their colliders are marked `float`, and the townspeople, who keep the heights of their places, leave them out. The ferry lies `FERRY_OFF` from the line of the mole or jetty head, and its course is kept in water at least 2.6 m deep at mean level, so that it has 0.3 m beneath its keel at the lowest tide.
 
 While a ferry is under way (`updateFerrySmoke`), its funnel gives grey smoke: about twelve puffs a second at full speed, as points in the world (`fsmoke`, `FSMOKE_N` = 48 for each ferry), born at the funnel's top (`FSMOKE_TOP`), carried up at 1.6 to 2.4 m/s slowing as they rise and a little downwind, swelling from about 0.6 m to 6.6 m and thinning to nothing within 2.2 to 3.4 s, so that they are left behind in a short trail as the ferry moves on. They are grey by day and darker at night. The colour is taken to the screen's colour space before it is weighted by its cover, so that thin layers do not add up to white.
 
@@ -444,7 +446,7 @@ Each island with a crossing has a stone jetty with a T-shaped head, a kiosk and 
 
 An island whose radius is at least `ISLE_TOWN_R = 330` m may have one small village, where a hash allows (`ISLE_TOWN_P`, six in ten): about a quarter of all the islands. It stands on the side that faces the mainland. Of a few places on that side, the one with the gentlest ground between 4 and 45 m above the sea is its middle (`isleTown`), and its blocks are those whose middles lie within 55 to 90 m of it, on ground between 2.5 and 70 m that rises no more than 14 m across the block and nowhere meets the sea (`isleBlock`, `isleVillage`). A village that would have fewer than `ISLE_TOWN_MIN = 5` blocks is not built, so that no block stands alone; the others have up to about fourteen. They are village blocks like any on the mainland (`isVillage`), with houses, squares and streets, and a church where there are six blocks of houses or more; the streets, which elsewhere stop at the mainland's shore, run along the edges of these blocks (`offshoreAt`). The goods train (`goods`) works the line whose track is nearest the player, found from the point of each line abreast of the player or its nearer end (`nearestBranch`), and keeps its line until another is 100 m nearer.
 
-`ferryLanding(R, stop)` gives the point where a passenger steps ashore. On the mainland this is the mole beside the gangway opening, clear of the kiosk; at an island it is the middle of the jetty head.
+`ferryLanding(R, stop)` gives the point where a passenger set ashore by **5** or **2** stands. On the mainland this is the mole beside the gangway opening, clear of the kiosk; at an island it is the middle of the jetty head. One who walks off the end of the gangway steps on to the pontoon.
 
 ### Sailing boats
 
@@ -504,6 +506,18 @@ The sea is a single displaced surface that carries the waves of the local wind a
 - **Time and the join.** The sea follows the world's time, so it stands still while the world is paused. The z-component of each wavenumber is a whole number of periods over `WRAP_Z`, so the sea runs on unbroken across the east–west join.
 
 `window.__village` holds `SEA`, the sea module itself, `swellAt`, `swellInfo()`, which lists the swell trains with their periods, wavelengths and directions, and `setSwell(h)`, which fixes the swell height for tests; `setSwell(null)` returns it to the day's own.
+
+### Tides
+
+The sea rises and falls once a day, `TIDE_A = 0.5` m above and below the mean level (y = 0) to which the world is built: highest at midnight, when the moon stands overhead, and lowest at noon, under the sun (`tideAt(hour)`, `tideY` now). Since a game day lasts 30 minutes, the water is seen to move. `?notide` in the address holds the sea at its mean level.
+
+- **The sea.** `SEA.setLevel` raises the whole surface; `SEA.sample` and `SEA.heightAt` include the level, while `swellAt` and `swellH` remain the waves alone, to which everything afloat adds the level. The reflection is mirrored in the level, the underwater view's surface (`uSurfY`) follows it, and the sea's colour and its shore foam take the depth from the field with the level added.
+- **The shore.** The surf band moves across the beach with the water's edge: each of its vertices carries how far the edge moves up or down the beach there for each metre of tide, measured from where the highest and lowest tides reach (`sh`). The ground the tide has covered in the last hour and a half is darkened while it dries (`tideU.uWet`); the pale band once baked into the ground's colours at the mean water's edge is gone.
+- **Boats.** Two small boats may be drawn up on a beach where the sand stands between the mean level and 0.4 m above it, between the tides. Each rests heeled on the sand while the water is low and is lifted and comes upright as the tide rises round it, about 0.3 m above the sand on which she rests; she settles again as it falls (`tidal`, `lift`, `afloat`). Boats at anchor are placed in water at least 2.1 m deep at mean level, and boats moored in the harbours, including the fishing boats, only where their hulls clear the ground at the lowest tide. The dinghy's buoy floats, and the dinghy's depth and its stepping ashore are measured from the sea's level.
+- **The ferries** land at floating pontoons (see [Ferries and islands](#ferries-and-islands)).
+- **Swimming and walking.** Wading in, swimming out, diving, climbing out, jumping in and the deep water that stops a walker are all measured from the level now, as are the dolphins, the whales and the gulls on the water.
+
+The quays and moles stand as before, the quays 1.3 m and the moles 1.6 m above the mean sea, so the highest water reaches neither. For tests, `window.__village` holds `tide` (the level now), `setTide(y)`, which holds the level at `y` until `setTide(null)`, `tidalBoats()` and `pontoons()`.
 
 ### Dolphins
 
@@ -912,6 +926,7 @@ node --check /tmp/m.mjs
 | `rooms`, `doorMesh`, `keys` | The rooms that are built, the instanced house doors and the keyboard state. |
 | `train`, `ferries`, `sailers` | The moving things. |
 | `SEA`, `swellAt`, `swellInfo`, `setSwell`, `WIND` | The sea module, the surface height and slopes, the swell trains and the wind. |
+| `tide`, `setTide(y)`, `tidalBoats()`, `pontoons()` | The sea's level now; holding it at a level for tests (`null` releases it); the boats drawn up between the tides; the ferry landings' pontoons and ramps. |
 | `heightAt(x,z)`, `coastZ`, `railZ`, `railY`, `railState` | Terrain and railway queries. |
 | `terrain` | The shape of the land, for tests: `baseH`, `mtnH`, `mtLevel`, `mtSpine`, `mtCrest`, `halfW`, `ridgeZ`, `highGround`, `isVillage`, `chunkKind`, `islandInfo`, `islandRoute`, `islandLight`, `stationInfo` and the constants `ISL`, `WRAP_Z` and `ST_SP`. |
 | `findHarbour`, `findBeach`, `findStation`, `findRail`, `harbourAt`, `harbourInfo`, `hbS` | Locating features. |

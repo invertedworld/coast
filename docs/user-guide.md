@@ -76,7 +76,7 @@ A passenger railway runs the length of the island, weaving between its two coast
 
 ## Travelling by ferry
 
-Ferries run from the harbours of the main island to the offshore islands. While a ferry is under way, grey smoke rises from its funnel and soon disperses. **5** boards the nearest ferry wherever it lies. Aboard, **0** steps through the deck, the wheelhouse, standing at the wheel, a window seat in the saloon, looking out, and a view from astern, and then returns to the deck. The wheelhouse may also be walked into, up the stair from the after deck and through its door. It is fitted out as a ship's bridge, with the radar, a chart plotter, the engines' gauges and throttles, the compass, the radios, the wheel, the helmsman's chair and a chart table with the chart laid out on it. **X** sits in the helmsman's chair from anywhere near it, the wheelhouse view included, and **X** again stands up behind the wheel. **5** again, or **2**, steps ashore at once if the ferry is at a landing, or at the next landing if it is under way. The ferry sounds its horn three seconds before it leaves a landing, and the horn echoes from the hills.
+Ferries run from the harbours of the main island to the offshore islands. While a ferry is under way, grey smoke rises from its funnel and soon disperses. **5** boards the nearest ferry wherever it lies. Aboard, **0** steps through the deck, the wheelhouse, standing at the wheel, a window seat in the saloon, looking out, and a view from astern, and then returns to the deck. The wheelhouse may also be walked into, up the stair from the after deck and through its door. It is fitted out as a ship's bridge, with the radar, a chart plotter, the engines' gauges and throttles, the compass, the radios, the wheel, the helmsman's chair and a chart table with the chart laid out on it. **X** sits in the helmsman's chair from anywhere near it, the wheelhouse view included, and **X** again stands up behind the wheel. Each landing has a floating pontoon, reached from the quay by a ramp, whose deck stays level with the ferry's deck at every state of the tide; the ferry may be boarded by walking down the ramp and across the gangway. **5** again, or **2**, steps ashore at once if the ferry is at a landing, or at the next landing if it is under way. The ferry sounds its horn three seconds before it leaves a landing, and the horn echoes from the hills.
 
 ## Sailing
 
@@ -111,6 +111,8 @@ When **7** follows a whale that is about to breach, the camera comes up above th
 ## Time
 
 The clock runs continuously. **T** held speeds time forty times; **Shift** and **T** held run it backwards at the same rate. **N** changes to 22:00, or to 10:00 if it is already night, and the clock runs on from there. **Shift** and **N** make the moon a thin crescent, and pressing them again makes it full; a crescent moon gives less light. The choice is remembered by the browser. **P** pauses the world: trains, ferries, boats, whales, dolphins, the sea, the lighthouse beams, cats, gulls and the time of day stand still, while the player may still move and look about. **P** again resumes.
+
+The sea rises and falls once a day by about a metre: it is highest at midnight, when the moon stands overhead, and lowest at noon. Boats drawn up on the beaches rest on the sand at low water and float as the tide comes in.
 
 At night the stars turn slowly across the sky, and while sailing the dinghy or staying at a camp a shooting star now and then streaks across it, about every 6 to 20 seconds.
 

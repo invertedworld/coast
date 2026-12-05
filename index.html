@@ -5436,6 +5436,7 @@ function nearSunbeds(x,z){ for (const sd of SIDES){ const s=sd*(z-coastZ(sd,x));
     for (let n=Math.floor(x/BCH_SP)-1;n<=Math.floor(x/BCH_SP)+1;n++){ const B=beachStretch(sd,n); if (B && Math.abs(x-B.X)<B.L/2+SUN_ALONG) return true; } }
   return false; }
 let matBoat=null;
+const BUOY_GEO=new THREE.IcosahedronGeometry(0.5,2), BUOY_MAT=new THREE.MeshLambertMaterial({color:0xf2efe8});
 // whether a point lies within d metres of a ferry crossing, so that moored boats keep the channel clear
 function nearFerryRoute(x,z,d){
   const m0=Math.floor(x/ISL);
@@ -5444,7 +5445,7 @@ function nearFerryRoute(x,z,d){
   return false;
 }
 // own: the boat must lie wholly within the block, so that it cannot meet a boat of the next block
-function placeBoat(ch,idx,x,y,z,rot,floating,roll=0,own=false){
+function placeBoat(ch,idx,x,y,z,rot,floating,roll=0,own=false,tidal=false){
   if (GEN_LOD>=2) return;
   if (floating && nearFerryRoute(x,z,16)) return;
   if (nearSunbeds(x,z)) return;
@@ -5458,10 +5459,10 @@ function placeBoat(ch,idx,x,y,z,rot,floating,roll=0,own=false){
   // or where any part of it would stand over a quay, which the obbs do not hold, or over the shore
   if (floating){ const Bt=BOATS[idx], c=Math.cos(rot), s=Math.sin(rot), hw=Bt.half+0.15, va=-Bt.aft-0.15, vf=Bt.fore+0.15, vm=(va+vf)/2;
     if (ch.obbs.some(o=>obbOverlap({x:x+s*vm,z:z+c*vm,hw,hd:(vf-va)/2,rot},o,0))) return;
-    for (const [u,v] of [[-hw,va],[hw,va],[-hw,vf],[hw,vf],[0,va],[0,vf],[-hw,vm],[hw,vm]]) if (heightAtExact(x+c*u+s*v,z-s*u+c*v)>-0.2) return; }
+    for (const [u,v] of [[-hw,va],[hw,va],[-hw,vf],[hw,vf],[0,va],[0,vf],[-hw,vm],[hw,vm]]) if (heightAtExact(x+c*u+s*v,z-s*u+c*v)>-0.6-TIDE_A) return; }   // (afloat at the lowest tide)
   const B=BOATS[idx], m=new THREE.Mesh(B.geo,matBoat); m.layers.enable(1);
   m.rotation.order='YXZ'; m.position.set(x,y,z); m.rotation.set(0,rot,roll); m.castShadow=true; m.receiveShadow=true;
-  world.add(m); ch.boats.push({m,y,ph:hash(Math.round(x*7),Math.round(z*7),9)*6.28,floating,roll,sail:BOAT_SAIL.includes(idx)});
+  world.add(m); ch.boats.push({m,y,ph:hash(Math.round(x*7),Math.round(z*7),9)*6.28,floating,roll,sail:BOAT_SAIL.includes(idx),tidal,afloat:floating,lift:0});
   boxes.push(box);
   if (!floating) ch.obbs.push({x,z,hw:B.B+0.1,hd:B.L/2,rot,top:Infinity});
 }
@@ -5668,6 +5669,7 @@ function buildHarbour(gb,ch,R,H){
   // moles: walkable stone breakwaters with a parapet on the seaward side
   // where the ferry's gangway lands on the cross mole, the parapet is left open
   const FR=ferryRouteAt(H), gapX=FR?FR.P.x+Math.sign(FR.I.x-FR.P.x||1)*FGZ:1e9;
+  if (FR) buildPontoon(ch,gapX,FR.P.qz-H.sd*2,0,-H.sd);   // the ferry's landing, off the gap in the parapet
   const seg=(x,z,len,rot,outer,open=false)=>{
     const g=Math.min(baseH(x,z),heightAt(x,z))-1.2, Hm=mat(x,0,z,1,1,1,rot);
     gb.add(T.box, mm(Hm,mat(0,g,0,4,top-g,len)), stone, g, SS);
@@ -5757,7 +5759,9 @@ function buildHarbour(gb,ch,R,H){
     if (DB && Math.abs(x-DB.x)<BOATS[idx].fore+DGY_HALF+1.5 && S*(DB.z-z)>-BOATS[idx].fore-2 && S*(z-DB.bow.z)>-BOATS[idx].fore-2) continue;
     placeBoat(ch,idx,x,0,z,rb,true); }
   // the dinghy's mooring buoy, which a boat bumps against rather than sailing over it
-  if (DB){ gb.add(T.sph, mat(DB.bow.x,-0.16,DB.bow.z,0.6,0.52,0.6), C_.white, null); ch.circles.push({x:DB.bow.x,z:DB.bow.z,r:0.4,top:0.35}); }
+  // the dinghy's buoy floats, and rises and falls with the tide (ch.floats)
+  if (DB && GEN_LOD<2){ const c={x:DB.bow.x,z:DB.bow.z,r:0.4,top:tideY+0.35}, m=new THREE.Mesh(BUOY_GEO,BUOY_MAT); m.scale.set(0.6,0.52,0.6); m.position.set(DB.bow.x,tideY-0.16,DB.bow.z); m.castShadow=true; m.layers.enable(1);
+    world.add(m); ch.circles.push(c); (ch.floats||(ch.floats=[])).push({m,up:()=>{ m.position.y=tideY-0.16+swellH(m.position.x,m.position.z)+0.03*Math.sin(time*1.7+m.position.x); c.top=tideY+0.35; }}); }
   addQuayBenches(gb,ch,H);
 }
 
@@ -6810,9 +6814,10 @@ function genChunk(cx,cz,lod=0){
       const x=x0+R()*C, z=z0+R()*C, h=heightAt(x,z), rot=R()*6.28, HB=harbourAt(shoreSide(x,z),x);
       if (HB && Math.abs(x-HB.x)<HB.W/2+10) continue;
       if (coveAtXZ(x,z)) continue;
-      if (h<-1.6 && h>-8 && afloat<3 && (ch.kind==='shore'||(ch.kind==='coast'&&R()<0.4))){ placeBoat(ch,Math.floor(R()*BOATS.length),x,0,z,rot,true,0,true); afloat++; }
-      else if (h>0.2 && h<0.75 && beached<2 && roadDist(x,z)>1.5 && Math.abs(heightAt(x,z+2)-heightAt(x,z-2))<0.6 && !beachFurnished(x,z)){
-        const idx=Math.floor(R()*BOAT_SMALL); placeBoat(ch,idx,x,h-0.12,z,rot,false,0.2,true); beached++; }
+      if (h<-1.6-TIDE_A && h>-8 && afloat<3 && (ch.kind==='shore'||(ch.kind==='coast'&&R()<0.4))){ placeBoat(ch,Math.floor(R()*BOATS.length),x,0,z,rot,true,0,true); afloat++; }
+      // drawn up between the tides, so that each rests heeled on the sand at low water and floats at high (tidal)
+      else if (h>0 && h<0.8*TIDE_A && beached<2 && roadDist(x,z)>1.5 && Math.abs(heightAt(x,z+2)-heightAt(x,z-2))<0.6 && !beachFurnished(x,z)){
+        const idx=Math.floor(R()*BOAT_SMALL); placeBoat(ch,idx,x,h-0.12,z,rot,false,0.2,true,TIDE_A>0); beached++; }
     }
   }
 
@@ -6823,11 +6828,16 @@ function genChunk(cx,cz,lod=0){
   buildCoveChunk(gb,ch,cx,cz,lod);
 
   /* --- surf: a band of breaking waves along the shoreline --- */
-  { const OFFS=[-9,-6,-3.5,-1.8,-0.7,0.3,1.5], NC=27, nr=OFFS.length, spos=[], ssv=[], sidx=[];
+  // Each vertex carries the way up the beach and how far the water's edge moves along it for each metre the tide
+  // rises and falls there (ssh: x, z, up, down), found from where the highest and lowest tides reach, by which the
+  // shader moves the band across the sand with the tide
+  { const OFFS=[-9,-6,-3.5,-1.8,-0.7,0.3,1.5], NC=27, nr=OFFS.length, spos=[], ssv=[], ssh=[], sidx=[];
+    const reach=(x,z,ux,uz,sg)=>{ if (!(TIDE_A>0)) return 0; let d=0; while (d<25 && sg*heightAt(x+ux*sg*d,z+uz*sg*d)<TIDE_A) d+=0.5; return d/TIDE_A; };
+    const upK=(x,z,ux,uz)=>[ux,uz,reach(x,z,ux,uz,1),reach(x,z,ux,uz,-1)];
     for (const sd of SIDES){
       const base=spos.length/3, cols=[];
-      for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x); cols.push(zc0);
-        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push((o+9)/10.5); } }
+      for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x), k=upK(x,zc0,0,sd); cols.push(zc0);
+        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push((o+9)/10.5); ssh.push(...k); } }
       for (let c=0;c<NC;c++){
         const xm=x0+(c+0.5)*C/NC, zm=(cols[c]+cols[c+1])/2; if (zm<z0||zm>=z0+C) continue;
         const HB=harbourAt(sd,xm); if (HB && Math.abs(xm-HB.x)<HB.W/2+5) continue;
@@ -6854,10 +6864,11 @@ function genChunk(cx,cz,lod=0){
         if (xm<x0||xm>=x0+C||zm<z0||zm>=z0+C) continue;
         { const cv=coveAtXZ(xm,zm); if (cv && Math.abs(cvU(cv,xm,zm))<cv.Uc+4) continue; }   // nor along an island's cove
         const base=spos.length/3;
-        for (const [an,r] of [[aa,ra],[ab,rb]]) for (const o of OFFS){ spos.push(I.x+Math.cos(an)*(r-o),0,I.z+Math.sin(an)*(r-o)); ssv.push((o+9)/10.5); }
+        for (const [an,r] of [[aa,ra],[ab,rb]]){ const ux=-Math.cos(an), uz=-Math.sin(an), k=upK(I.x-ux*r,I.z-uz*r,ux,uz);
+          for (const o of OFFS){ spos.push(I.x+Math.cos(an)*(r-o),0,I.z+Math.sin(an)*(r-o)); ssv.push((o+9)/10.5); ssh.push(...k); } }
         for (let q=0;q<nr-1;q++){ const a=base+q, b=a+1, d=a+nr, e=d+1; sidx.push(a,b,d,b,e,d); }
       } }
-    if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
+    if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setAttribute('sh',new THREE.Float32BufferAttribute(ssh,4)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
   }
 
   /* --- ground --- */
@@ -6925,7 +6936,7 @@ function genChunk(cx,cz,lod=0){
     const cvc=cvNear?coveGroundCol(x,z,h,cA):null; if (cvc!==null){ cob=Math.max(cob,cvc); }
     if (!seaRock && h<1.6 && (cvc===null||cvc===0.12)){ const t=clamp((1.6-h)/1.2,0,1)*(1-cob*0.7); cA.lerp(C_.beach,t); }
     if (h<0){ cA.lerp(C_.seabed,clamp(-h/2.2,0,1)); cob=0; flag=0; }
-    if (h>-0.45 && h<0.12) cA.lerp(C_.foam,0.55*(1-Math.abs(h+0.15)/0.3));
+    // (the wet sand along the water's edge follows the tide, in the ground's shader: tideU)
     gpos.push(px,ph,pz); gnor.push(-dx/nl,1/nl,-dz/nl); gcol.push(cA.r,cA.g,cA.b); gpav.push(cob,flag); gplz.push(plz[0],plz[1],plz[2],plz[3]);
   }
   const portals=[]; { let pv=railState(x0-13); for (let x=x0-12; x<x0+C+12; x+=2){ const st=railState(x+1);
@@ -7523,6 +7534,16 @@ function wallSun(z,y){ const S=SUN_DIR, sz=Math.abs(S.z); if (sz<=1e-4 || S.y<=0
 // clock: a full day lasts 12 minutes; hold T to speed it up
 // (in Orbital mode a day is one turn of the ring, about 33 minutes)
 let hour=5.85; const HOUR_SEC=ORBITAL?SPIN_T/24:75;   // a whole day passes in 30 minutes, and it begins just before sunrise
+// the tide: one rise and fall a day, highest at midnight, when the moon stands overhead, and lowest at noon, under the
+// sun, TIDE_A above and below the mean level (y = 0) to which the world is built; tideY is the level now (?notide: 0)
+const TIDE_A=(()=>{ try{ return new URLSearchParams(location.search).has('notide')?0:0.5; }catch(_){ return 0.5; } })();
+const tideAt=h=>TIDE_A*Math.cos(h/12*Math.PI);
+let tideY=tideAt(hour), tideForce=null;   // (tideForce: a level held for tests, __village.setTide)
+// for the ground's shader: the level now, and the highest it has stood in the last hour and a half, below which the
+// sand is still wet
+const tideU={uTide:{value:tideY},uWet:{value:tideY}};
+const tideHooks=[];   // called with the level whenever the clock moves it
+function tideWet(){ const h1=hour-1.5; return (h1<0?TIDE_A:Math.max(tideAt(hour),tideAt(h1)))+0.04; }
 const SKY={
   day:{top:hex('#1f5c9c'),mid:hex('#5f95c4'),hor:hex('#9fc0dc'),hs:hex('#d8cde0'),hg:hex('#f0c49a')},
   dusk:{top:hex('#2c3f74'),mid:hex('#9b7898'),hor:hex('#f2a477'),hs:hex('#d9a08c'),hg:hex('#8a5f55')},
@@ -7531,6 +7552,7 @@ const SKY={
 const _c1=new THREE.Color(), _c2=new THREE.Color();
 const mix3=(out,k,wd,wk,wn)=>out.setRGB(SKY.day[k].r*wd+SKY.dusk[k].r*wk+SKY.night[k].r*wn, SKY.day[k].g*wd+SKY.dusk[k].g*wk+SKY.night[k].g*wn, SKY.day[k].b*wd+SKY.dusk[k].b*wk+SKY.night[k].b*wn);
 function updateDaylight(){
+  tideY=tideForce??tideAt(hour); tideU.uTide.value=tideY; tideU.uWet.value=tideForce===null?tideWet():tideY+0.3; for (const f of tideHooks) f(tideY);
   // the sun rises over the east sea at 06:00 and sets over the west sea at 18:00
   const ang=(hour-6)/24*Math.PI*2;
   // In Orbital mode the ring's axis is tilted SUN_TILT from the plane of its orbit, so that the star stands that far to
@@ -8082,8 +8104,8 @@ function patchGround(mat){
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 pave; attribute vec4 plaza; varying vec2 vPave; varying vec4 vPlz; varying vec3 vWP; varying vec3 vWN;')
       .replace('#include <project_vertex>','#include <project_vertex>\nvPave=pave; vPlz=plaza; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=objectNormal;');
     sh.uniforms.uOrig=origU;
-    sh.uniforms.uBedView=bedViewU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; uniform vec3 uOrig; uniform float uBedView;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig;')
+    sh.uniforms.uBedView=bedViewU; sh.uniforms.uTide=tideU.uTide; sh.uniforms.uWet=tideU.uWet;
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; uniform vec3 uOrig; uniform float uBedView; uniform float uTide, uWet;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig;')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float dist=length(_wp-_cp); float amp=1.-smoothstep(30.,85.,dist);
         float k=0.94+0.1*fb(_wp.xz*1.6)+0.04*vn(_wp.xz*9.);
@@ -8111,12 +8133,16 @@ function patchGround(mat){
           vec2 c=floor(q*3.5), f=fract(q*3.5); float pb=0.0;
           if (h21(c)>0.86){ vec2 o=vec2(h21(c+1.7),h21(c+4.1))*0.6+0.2; pb=1.0-smoothstep(0.05,0.13+0.08*h21(c+2.3),length(f-o)); }
           float earth=smoothstep(0.58,0.8,fb(q*0.35+2.0));
-          diffuseColor.rgb*=mix(1.0,(0.9+0.2*grit)*(1.0-0.16*earth)*(1.0+0.22*pb),fd); } } }
+          diffuseColor.rgb*=mix(1.0,(0.9+0.2*grit)*(1.0-0.16*earth)*(1.0+0.22*pb),fd); }
+        // the ground the tide has covered in the last hour and a half, darker while it dries, its upper edge broken a
+        // little; off the paving, and down to just under the water, where the sea's colour takes over
+        { float wy=vWP.y+0.05*(vn(_wp.xz*0.7)-0.5), wet=(1.0-smoothstep(uWet-0.04,uWet+0.1,wy))*smoothstep(uTide-0.9,uTide-0.25,vWP.y)*bare;
+          diffuseColor.rgb*=mix(vec3(1.0),vec3(0.66,0.68,0.72),wet); } } }
       // under the water, and only while the view is under it or the water is hidden (the key left of 1), the seabed: sand, meadow
       // and rock by habitat (sbHab, as the seabed's life is planted), with its fine relief; from above, the sea shows
       // only the depth of the ground
       float uwK=0.0, bedGrass=0.0; vec2 bedG=vec2(0.0); vec3 bedN=normalize(vWN);
-      if (uUnderOn>0.5 || uBedView>0.5){ uwK=smoothstep(-0.15,-0.7,vWP.y);
+      if (uUnderOn>0.5 || uBedView>0.5){ uwK=smoothstep(-0.15,-0.7,vWP.y-uSurfY);
         if (uwK>0.0){ vec3 hab=sbHab(_wp.xz,length(bedN.xz)/max(bedN.y,0.2),-vWP.y); vec3 bc=seabed(_wp,bedN,hab,bedG,bedGrass); diffuseColor.rgb=mix(diffuseColor.rgb,bc,uwK); } }`)
       .replace('#include <packing>','#include <packing>\n'+UW.glsl+'\n'+SEABED_GLSL)
       .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
@@ -8385,11 +8411,11 @@ function createSea(parent, opts={}){
     uDeep:{value:new THREE.Color('#0a3a64')},uMid:{value:new THREE.Color('#2c79b4')},uThin:{value:new THREE.Color('#3fb3a8')},uShallow:{value:new THREE.Color('#5cc4c0')},
     uFoam:{value:new THREE.Color('#f4f1e8')},uTime:{value:0},uWind:{value:0},uWindDir:{value:new THREE.Vector2(0,1)},uDrift:{value:new THREE.Vector2(0,0)},uStep:{value:new THREE.Vector2(0,0)},uWhite:{value:1},uBright:{value:1},uSwellA:{value:0.3},
     uGustTex:{value:null},uGust:{value:new THREE.Vector4(0,1,0,36)},uGustAmt:{value:0},
-    uOff:{value:new THREE.Vector3()},uGustC:{value:0},uScale:{value:1},uOutside:{value:new THREE.Vector3(...O.outside)},
+    uOff:{value:new THREE.Vector3()},uLevel:{value:0},uGustC:{value:0},uScale:{value:1},uOutside:{value:new THREE.Vector3(...O.outside)},
     uRing:{value:[...Array(8)].map(()=>new THREE.Vector4())},uRingK:{value:[...Array(8)].map(()=>new THREE.Vector4())},uRingD:{value:[...Array(8)].map(()=>new THREE.Vector4())},uRingN:{value:0},
     uScene:{value:null},uSceneDepth:{value:null},uRes:{value:new THREE.Vector2(1,1)},uProjInv:{value:new THREE.Matrix4()},uCamWorld:{value:new THREE.Matrix4()},uClarity:{value:12},uHasScene:{value:0},uPassFar:{value:1e6},uDetail:{value:1},
     uRefl:{value:null},uReflD:{value:null},uReflM:{value:new THREE.Matrix4()},uReflPI:{value:new THREE.Matrix4()},uReflOn:{value:0},uReflK:{value:0.45}};
-  const st={U:5,Ut:5,dirT:0,swellH:0.6,swellDir:0,swLens:[82,108,64],time:0,hs:0,lp:0,tp:0,Q:1,cx:0,cz:0,scale:1,qx:0,qz:0,detail:1};
+  const st={level:0,U:5,Ut:5,dirT:0,swellH:0.6,swellDir:0,swLens:[82,108,64],time:0,hs:0,lp:0,tp:0,Q:1,cx:0,cz:0,scale:1,qx:0,qz:0,detail:1};
 
   /* ---------- the shore field: [swell factor, wind factor, depth] in a texture, read alike by GPU and CPU ---------- */
   let F=null;
@@ -8419,7 +8445,7 @@ function createSea(parent, opts={}){
   /* ---------- the surface, in GLSL and in JavaScript alike ---------- */
   const GLSL=`
     uniform vec4 uW[${NT}]; uniform float uPh[${NT}]; uniform int uN; uniform vec2 uCentre; uniform float uSpc, uScale;
-    uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOff, uOutside;
+    uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOff, uOutside; uniform float uLevel;
     uniform vec4 uRing[8]; uniform vec4 uRingK[8]; uniform vec4 uRingD[8]; uniform int uRingN;
     // positions here are the world's less a fixed offset (uOff carries the rest), so that phases stay precise
     vec3 seaField(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
@@ -8472,7 +8498,7 @@ function createSea(parent, opts={}){
   function sample(x,z,out={h:0,nx:0,ny:1,nz:0},iter=4){
     let px=x, pz=z;
     for (let it=0;it<iter;it++){ const d=surfJS(px,pz); px=x-d.x; pz=z-d.z; }
-    const d=surfJS(px,pz); out.h=d.y; out.nx=d.nx; out.ny=d.ny; out.nz=d.nz; return out; }
+    const d=surfJS(px,pz); out.h=d.y+st.level; out.nx=d.nx; out.ny=d.ny; out.nz=d.nz; return out; }
   const _s={h:0,nx:0,ny:1,nz:0};
   const heightAt=(x,z)=>sample(x,z,_s).h;
   const normalAt=(x,z,out={x:0,y:1,z:0})=>{ sample(x,z,_s); out.x=_s.nx; out.y=_s.ny; out.z=_s.nz; return out; };
@@ -8496,7 +8522,7 @@ function createSea(parent, opts={}){
       #include <fog_pars_vertex>
       void main(){
         vec3 wp=(modelMatrix*vec4(position,1.0)).xyz; vec2 q0=wp.xz+uOff.xz; vec3 dp, nr; float fo, swl; seaSurf(q0,dp,nr,fo,swl);
-        vec3 fa=seaField(q0); vec3 p=wp+dp; vP=p; vN=nr; vFold=fo; vDepth=fa.z; vWf=fa.y; vSwl=swl; vH=dp.y; vQ=q0+dp.xz;
+        vec3 fa=seaField(q0); vec3 p=wp+dp; vP=p; vN=nr; vFold=fo; vDepth=fa.z+uLevel; vWf=fa.y; vSwl=swl; vH=dp.y; vQ=q0+dp.xz;
         vec4 mvPosition=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
@@ -8507,7 +8533,7 @@ function createSea(parent, opts={}){
       uniform sampler2D uScene, uSceneDepth; uniform vec2 uRes; uniform mat4 uProjInv, uCamWorld; uniform float uClarity, uHasScene, uPassFar, uDetail; uniform sampler2D uRefl, uReflD; uniform mat4 uReflM, uReflPI; uniform float uReflOn, uReflK; uniform vec3 uSkySun; uniform float uSkyNight, uSkyRot, uSkyCres;
       ${NIGHT_SKY_GLSL}
       varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ;
-      uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside;
+      uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside; uniform float uLevel;
       // the shore field again, read for each pixel, so that the edges of the shallows follow the sea bed and not the mesh
       vec3 seaFieldF(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
         vec3 v=texture2D(uField,(f+0.5)/uFieldR.w).rgb; return vec3(v.x*1.5,v.y*1.5,v.z*20.0); }
@@ -8543,7 +8569,7 @@ function createSea(parent, opts={}){
         return smoothstep(0.56,0.75,0.62*gsamp(vec2(a/S,c/(S*0.75)))+0.38*gsamp(vec2(a/(S*0.5)+17.3,c/(S*0.42)+5.1)))*uGustAmt; }
       void main(){
         vec3 N=normalize(vN); vec2 q=vQ; float t=uTime, cd=length(vP-cameraPosition);
-        vec3 faF=seaFieldF(q); float vDepth=faF.z, vWf=faF.y;
+        vec3 faF=seaFieldF(q); float vDepth=faF.z+uLevel, vWf=faF.y;
         float clar=uClarity*(1.0+0.4*(1.0-smoothstep(0.15,0.7,vWf)));   // clearer where the water is sheltered and shallow
         float g=0.0;
         // the ripples on the surface, from wherever it is seen and not only from on the water, so that the water of a
@@ -8712,7 +8738,7 @@ function createSea(parent, opts={}){
     // Vector3 added to them (Coast's floating origin); ctx.scale: the mesh's scale, for a distant view
     const qo=ctx.qorigin; st.qx=qo?qo.x:0; st.qz=qo?qo.z:0; if (ctx.offset) U.uOff.value=ctx.offset;
     st.scale=ctx.scale||1; mesh.scale.setScalar(st.scale); U.uScale.value=st.scale;
-    const c=ctx.centre; if (c){ const sn=st.scale; mesh.position.set(Math.round(c.x/sn)*sn,0,Math.round(c.z/sn)*sn); st.cx=mesh.position.x; st.cz=mesh.position.z; U.uCentre.value.set(st.cx-st.qx,st.cz-st.qz); }
+    const c=ctx.centre; if (c){ const sn=st.scale; mesh.position.set(Math.round(c.x/sn)*sn,st.level,Math.round(c.z/sn)*sn); st.cx=mesh.position.x; st.cz=mesh.position.z; U.uCentre.value.set(st.cx-st.qx,st.cz-st.qz); }
     if (F) U.uFieldR.value.set(F.x0-st.qx,F.z0-st.qz,F.cell,F.n);
     // how far the eye has moved over the water since the last frame, in the frame of the patterns (uStep.x), and how
     // far the wind's drift has carried them (uStep.y); a jump of more than 50 m is a move, not motion, and is let pass.
@@ -8739,7 +8765,9 @@ function createSea(parent, opts={}){
   function setWireframe(on){ mat.wireframe=!!on; }
   function dispose(){ parent.remove(mesh); geo.dispose(); if (geoC!==geo) geoC.dispose(); mat.dispose(); if (F) F.tex.dispose(); }
   rebuildField(); writeComponents();
-  return {mesh,update,addRing,get rings(){ return RINGS; },setWind,setSwell,setOptions,rebuildField,setFieldData,moveField,fieldAt,setWireframe,sample,heightAt,normalAt,info,glsl:GLSL,uniforms:U,dispose};
+  // the still level under the waves (Coast's tide), which sample() and heightAt() include and the mesh stands at
+  function setLevel(y){ st.level=y; U.uLevel.value=y; mesh.position.y=y; }
+  return {mesh,update,addRing,get rings(){ return RINGS; },get level(){ return st.level; },setLevel,setWind,setSwell,setOptions,rebuildField,setFieldData,moveField,fieldAt,setWireframe,sample,heightAt,normalAt,info,glsl:GLSL,uniforms:U,dispose};
 }
 /* ================= end of sea ================= */
 
@@ -8752,7 +8780,7 @@ const seaGust={uGustTex:{value:null},uGust:{value:new THREE.Vector4(0,1,0,36)},u
    origU carrying the rest, so that they stay precise however far one travels. Each wave runs a whole number of times
    over WRAP_Z, so the sea runs on unbroken across the east-west join. */
 const SEA=createSea(world,{wrapZ:WRAP_Z,outside:[0,0.55,20],ease:25,clarity:14.4,seed:7,rings:250,segs:224,coarse:[120,160]});
-const sea=SEA.mesh;
+const sea=SEA.mesh; SEA.setLevel(tideY);
 /* ---------- the swell ----------
    Long swells rolling in from the open sea, the kind left by wind far away: three long-crested trains on each side of
    the island, at directions about 12 degrees apart and at 0.9, 1 and 1.1 times a base period of 6.8 to 9 s drawn from
@@ -8820,8 +8848,8 @@ function swellBuild(cx,cz,budgetMs){
   swData.set(swBack); SEA.setFieldData(swData,SWS,J.ox,J.oz,SWC); swF.ox=J.ox; swF.oz=J.oz; swF.ready=true; swF.job=null; return true; }
 // the height of the sea surface at (x,z) now, and its slopes: into out {h, sx, sz}, or the height alone from swellH
 const _swo={h:0,sx:0,sz:0}, _sws={h:0,nx:0,ny:1,nz:0}, _swFlat={h:0,sx:0,sz:0};
-function swellAt(x,z,out=_swo){ SEA.sample(x,z,_sws,2); out.h=_sws.h; out.sx=-_sws.nx/_sws.ny; out.sz=-_sws.nz/_sws.ny; return out; }
-const swellH=(x,z)=>SEA.sample(x,z,_sws,3).h;
+function swellAt(x,z,out=_swo){ SEA.sample(x,z,_sws,2); out.h=_sws.h-SEA.level; out.sx=-_sws.nx/_sws.ny; out.sz=-_sws.nz/_sws.ny; return out; }
+const swellH=(x,z)=>SEA.sample(x,z,_sws,3).h-SEA.level;
 // a heavy hull's ride on the sea: the surface is averaged over its length and beam, a plane is fitted to it, and
 // heave, pitch and roll follow that plane through heavily damped springs, so the hull lags the waves and never snaps.
 // P gives the length L and beam B, the samples along (nL) and across (3), the natural periods (Th, Tp, Tr, in seconds),
@@ -8857,11 +8885,11 @@ function updateSwell(dt){
 }
 // the surf rides the sea's surface, and its wash rises and falls with the waves arriving at the shore
 Object.assign(surfMat.uniforms,SEA.uniforms);
-surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; uniform float uTime; varying float vSv; varying vec2 vXZ; varying float vSw;'+SEA.glsl)
+surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; attribute vec4 sh; uniform float uTime; varying float vSv; varying vec2 vXZ; varying float vSw;'+SEA.glsl)
   .replace(/void main\(\)\{ vec3 p=position;[\s\S]*?gl_Position=projectionMatrix\*mvPosition;/,
-    `void main(){ vec3 p=(modelMatrix*vec4(position,1.0)).xyz; vec3 dp, nr; float fo, swl; seaSurf(p.xz+uOff.xz,dp,nr,fo,swl);
+    `void main(){ vec3 p=(modelMatrix*vec4(position,1.0)).xyz; p.xz+=sh.xy*uLevel*(uLevel>0.0?sh.z:sh.w); vec3 dp, nr; float fo, swl; seaSurf(p.xz+uOff.xz,dp,nr,fo,swl);
       float sw=0.5+0.5*clamp(dp.y/0.4,-1.0,1.0); vSw=sw;
-      p.y=max(p.y,dp.y)+0.03+0.2*sw*smoothstep(0.35,1.0,sv); p.xz+=dp.xz; vSv=sv; vXZ=p.xz+uOff.xz;
+      p.y=max(p.y,dp.y)+uLevel+0.03+0.2*sw*smoothstep(0.35,1.0,sv); p.xz+=dp.xz; vSv=sv; vXZ=p.xz+uOff.xz;
       vec4 mvPosition=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mvPosition;`);
 surfMat.fragmentShader=surfMat.fragmentShader.replace('varying float vSv; varying vec2 vXZ;','varying float vSv; varying vec2 vXZ; varying float vSw;')
   .replace('(0.55+0.45*sin(uTime*0.85+vXZ.x*0.045+1.2))','(0.3+0.7*vSw)');
@@ -9375,7 +9403,7 @@ function updateFades(dt){
   for (let i=dying.length-1;i>=0;i--){ const ch=dying[i]; ch.fade-=k;
     if (ch.fade<=0){ disposeChunk(ch); dying.splice(i,1); } else setChunkFade(ch); }
 }
-function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } if (ch.doors){ doorsDirty=true; for (const D of ch.doors) doorsMoving.delete(D); } if (ch.rooms) for (const D of ch.rooms) disposeRoom(D); untile(ch); blockGrp.remove(ch.mesh,ch.ground); ch.geo.dispose(); ch.groundGeo.dispose(); if (ch.surf){ blockGrp.remove(ch.surf); ch.surfGeo.dispose(); } if (ch.glowPts){ blockGrp.remove(ch.glowPts); ch.glowGeo.dispose(); } for (const b of ch.boats) world.remove(b.m);
+function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } if (ch.doors){ doorsDirty=true; for (const D of ch.doors) doorsMoving.delete(D); } if (ch.rooms) for (const D of ch.rooms) disposeRoom(D); untile(ch); blockGrp.remove(ch.mesh,ch.ground); ch.geo.dispose(); ch.groundGeo.dispose(); if (ch.surf){ blockGrp.remove(ch.surf); ch.surfGeo.dispose(); } if (ch.glowPts){ blockGrp.remove(ch.glowPts); ch.glowGeo.dispose(); } for (const b of ch.boats) world.remove(b.m); if (ch.floats) for (const f of ch.floats) world.remove(f.m);
   if (ch.fount){ blockGrp.remove(ch.fount); ch.fountGeo.dispose(); } if (ch.clockFaces) for (const f of ch.clockFaces) clockFaces.delete(f); }
 /* ---------- outline blocks drawn in tiles ---------- */
 // Each block is several draw calls, and with hundreds of blocks in view the cost of issuing them, not their
@@ -9494,7 +9522,7 @@ let camRing=null;
 let skipRing=null;
 function camRingSet(){
   if (mode!=='above'){ camRing=null; ringH=0; return; }
-  const cx=Math.floor(camera.position.x/C), cz=Math.floor(camera.position.z/C), h=Math.floor(Math.max(0,camera.position.y-Math.max(0,heightAt(camera.position.x,camera.position.z)))/C*0.75);
+  const cx=Math.floor(camera.position.x/C), cz=Math.floor(camera.position.z/C), h=Math.floor(Math.max(0,camera.position.y-Math.max(tideY,heightAt(camera.position.x,camera.position.z)))/C*0.75);
   // only the blocks before the camera, towards the point it looks at, the way it faces taken to the nearest sixteenth of
   // a turn
   const s16=Math.round(Math.atan2(player.x-camera.position.x,player.z-camera.position.z)/(Math.PI/8));
@@ -10164,7 +10192,7 @@ function dlKeepOut(x,z){
   return false; }
 // the real depth: the 150 m keep-out from the shore is applied by dlKeepOut, which the pods' steering treats as too
 // shallow, so their depth in the water stays true
-const dlCtx={camera,focus:dlFocus,boats:[],depthAt:(x,z)=>-heightAt(x,z),seaLevel:0,seaAt:(x,z)=>swellH(x,z),bright:1,paused:false,keepOut:dlKeepOut,
+const dlCtx={camera,focus:dlFocus,boats:[],depthAt:(x,z)=>tideY-heightAt(x,z),get seaLevel(){ return tideY; },seaAt:(x,z)=>swellH(x,z),bright:1,paused:false,keepOut:dlKeepOut,
   spawnWeight:(x,z)=>{ const o=-seaDist(x,z); return o<70?0:o<160?0.3:1; }};
 let dlSeed=SEED;
 wrapHooks.push(d=>dolphins.shift(d));
@@ -10937,7 +10965,7 @@ const whales=createWhales(world,{species:'humpback',count:2,diveSeconds:150,brea
   onSound:(kind,x,y,z,st)=>{ const k=whNear(x,z); if (kind==='breach' && k>0) sndPlay('whale_breach','world',[x,0,z],{gain:k}); },
   onSplash:(x,z,st,L,yaw)=>SEA.addRing(x,z,0.077*L*st,0.9*L,30,yaw,0.42*L)});
 const whFocus={x:0,z:0}, whWindO={x:0,z:0}, whWind=[0,0];
-const whCtx={camera,focus:whFocus,depthAt:(x,z)=>-heightAt(x,z),seaLevel:0,seaAt:(x,z)=>swellH(x,z),bright:1,paused:false,keepOut:whKeepOut,wind:whWind};
+const whCtx={camera,focus:whFocus,depthAt:(x,z)=>tideY-heightAt(x,z),get seaLevel(){ return tideY; },seaAt:(x,z)=>swellH(x,z),bright:1,paused:false,keepOut:whKeepOut,wind:whWind};
 let whSeed=SEED;
 wrapHooks.push(d=>whales.shift(d));
 function updateWhales(wdt){
@@ -11433,7 +11461,7 @@ function createDinghy(parent, opts={}){
     // mooring lines
     const M=O.mooring;
     for (let i=0;i<2;i++){ const m=moorLines[i], end=M&&(i?M.bow:M.stern); m.visible=!!(S.moored&&end);
-      if (m.visible){ _a.set(0,shAt(i?0.93:0.08)+0.06,i?zAt(0.93):zAt(0.04)); mesh.updateMatrix(); _a.applyMatrix4(mesh.matrix); _b.set(end.x,end.y,end.z); setSeg(m,_a,_b,0.022); } }
+      if (m.visible){ _a.set(0,shAt(i?0.93:0.08)+0.06,i?zAt(0.93):zAt(0.04)); mesh.updateMatrix(); _a.applyMatrix4(mesh.matrix); _b.set(end.x,end.y+(i&&ctxNow&&ctxNow.surfaceAt?ctxNow.surfaceAt(end.x,end.z):0),end.z); setSeg(m,_a,_b,0.022); } }   // (the bow's buoy floats: its height is above the sea)
     Object.assign(info,{x:S.x,z:S.z,head:S.head,v:S.crewed?S.u:0});
   }
 
@@ -11454,11 +11482,11 @@ function createDinghy(parent, opts={}){
   function board(){ S.crewed=true; S.moored=false; S.u=Math.max(0,S.u); S.inputT=0; S.hist.length=0; S.eyeSide=S.twa>=0?1:-1; S.lastContactT=S.t; }
   // a place on dry land (a quay or a beach) within 3 m of the hull, nearest first
   function landing(ctx=ctxNow){
-    const walk=ctx.walkAt; if (!walk) return null;
+    const walk=ctx.walkAt; if (!walk) return null; const lv=ctx.surfaceAt?ctx.surfaceAt(S.x,S.z):0;
     let best=null;
     for (let k=0;k<48;k++){ const a=k*TAU/48, sx=Math.sin(a), sz=Math.cos(a), re=1/Math.sqrt((sx/0.75)**2+(sz/2.0)**2);
       for (let d=0.15;d<=3;d+=0.15){ if (best && d>=best.d) break; const [wx,wz]=toW(sx*(re+d),sz*(re+d)), y=walk(wx,wz);
-        if (y!==null && y!==undefined && y>0.2 && y<2.6){ best={x:wx,z:wz,y,d,head:Math.atan2(wx-S.x,wz-S.z)}; break; } } }
+        if (y!==null && y!==undefined && y>lv+0.2 && y<lv+2.6){ best={x:wx,z:wz,y,d,head:Math.atan2(wx-S.x,wz-S.z)}; break; } } }
     return best; }
   function leave(ctx=ctxNow){ if (!S.crewed) return null; const L=landing(ctx); if (!L) return null;
     S.crewed=false; S.u=S.v=S.yawRate=0; S.rud=0; return {x:L.x,y:L.y,z:L.z,head:L.head}; }
@@ -11827,7 +11855,7 @@ ${GLSL} uniform float uPx; attribute vec2 aPar; varying float vA;
     const ci=Math.max(Math.sin(el),0.02), ct=cosW, rs=((ci-N_W*ct)/(ci+N_W*ct))**2, rp=((N_W*ci-ct)/(N_W*ci+ct))**2, tr=1-0.5*(rs+rp);
     U.uSunCol.value.copy(ctx.sunColor).multiplyScalar(0.34*tr*Math.max(0,Math.sin(el)));
     U.uSkyCol.value.copy(ctx.skyColor).multiplyScalar(0.3);
-    U.uSurfY.value=O.seaLevel||0;
+    U.uSurfY.value=O.sea&&Number.isFinite(O.sea.level)?O.sea.level:(O.seaLevel||0);   // (the sea's own level, which Coast's tide moves)
     SU.uSkyTop.value.copy(ctx.skyTop); SU.uSkyMid.value.copy(ctx.skyMid); SU.uSkyHor.value.copy(ctx.skyHorizon); SU.uSunAir.value.copy(s); SU.uSunAirCol.value.copy(ctx.sunColor).multiplyScalar(0.4);
     SU.uBrightW.value=ctx.bright??1;
     // the ripples follow the wind
@@ -12554,7 +12582,7 @@ const WIND=createWind({...windBase(),gust:0.45,shift:1,seed:(SEED*31+7)>>>0,shel
 seaGust.uGustTex.value=WIND.uniforms.uGustTex.value; SEA.uniforms.uGustTex.value=WIND.uniforms.uGustTex.value;
 // the height of the sea surface for the boat's pitch and roll: a low swell of three trains, less in shelter
 function dgySea(x,z){ const A=0.5*(0.45+WIND.options.speed/10)*(1-0.7*windShelter(x,z)), t=time;
-  return swellH(x,z)+A*(0.05*Math.sin(0.45*(x*0.8+z*0.6)-1.35*t)+0.035*Math.sin(0.7*(-x*0.3+z*0.95)-1.75*t+1.3)+0.025*Math.sin(1.05*(x*0.95-z*0.31)-2.1*t+2.6)); }
+  return tideY+swellH(x,z)+A*(0.05*Math.sin(0.45*(x*0.8+z*0.6)-1.35*t)+0.035*Math.sin(0.7*(-x*0.3+z*0.95)-1.75*t+1.3)+0.025*Math.sin(1.05*(x*0.95-z*0.31)-2.1*t+2.6)); }
 // where a walker stepping out of the boat would stand: the ground, a quay or a mole; null at a wall or in deep water
 function dgyWalkAt(x,z){
   let g=walkGround(x,z,2.6); const cx=Math.floor(x/C), cz=Math.floor(z/C);
@@ -12588,8 +12616,8 @@ const dgyLook={yaw:0,pitch:-0.1};
 let dgyChase=false, dgyChaseD=11, dgyTrip=0;   // sailing, viewed from astern (0) instead of from the helm
 // aboard a ferry, viewed from astern (0) instead of from the deck, the mouse carrying the camera round her
 let feChase=false, feSnap=false, feChaseD=70; const feLook={yaw:0,pitch:0.3};
-const dgyCtx={wind:WIND,depthAt:(x,z)=>-heightAt(x,z),surfaceAt:dgySea,obstacles:{obbs:[],circles:[]},boats:[],input:{steer:0,trim:0,paddle:0},walkAt:dgyWalkAt,paused:false};
-const dgyIdle={wind:WIND,depthAt:(x,z)=>-heightAt(x,z),surfaceAt:dgySea,obstacles:{obbs:[],circles:[]},boats:[],input:{},walkAt:dgyWalkAt,paused:false};
+const dgyCtx={wind:WIND,depthAt:(x,z)=>tideY-heightAt(x,z),surfaceAt:dgySea,obstacles:{obbs:[],circles:[]},boats:[],input:{steer:0,trim:0,paddle:0},walkAt:dgyWalkAt,paused:false};
+const dgyIdle={wind:WIND,depthAt:(x,z)=>tideY-heightAt(x,z),surfaceAt:dgySea,obstacles:{obbs:[],circles:[]},boats:[],input:{},walkAt:dgyWalkAt,paused:false};
 const dgyKey=H=>H.n*4+H.sd;
 // the sail coming over in a tack or a gybe: a burst of flapping, louder the harder she comes round; the knock of the
 // hull is left silent
@@ -12644,7 +12672,7 @@ function underwaterKey(){
     if (!best) return;
     // facing up the slope of the seabed, towards the shore
     const e=4, gx=heightAt(best.x+e,best.z)-heightAt(best.x-e,best.z), gz=heightAt(best.x,best.z+e)-heightAt(best.x,best.z-e);
-    spot={x:best.x,z:best.z,y:-Math.min(3,best.d*0.45),yaw:Math.atan2(-gx,-gz),pitch:-0.25}; }
+    spot={x:best.x,z:best.z,y:tideY-Math.min(3,best.d*0.45),yaw:Math.atan2(-gx,-gz),pitch:-0.25}; }
   uwReturn={x:player.x,y:player.y,z:player.z,yaw};
   yaw=spot.yaw; fpPitch=spot.pitch;
   player.x=spot.x; player.z=spot.z; mode='swim';
@@ -12716,7 +12744,7 @@ function followStep(dt){
   camPos.y=Math.max(camPos.y,heightAt(camPos.x,camPos.z)+(wet?0.6:1.5));
   camera.position.copy(camPos); camLookAt(camTarget);
   // the player is carried with the creature, so that the world, the flock and the pods are built and kept round it
-  player.x=P.x; player.z=P.z; player.y=Math.max(0,heightAt(P.x,P.z)); player.vy=0; eyeY=player.y;
+  player.x=P.x; player.z=P.z; player.y=Math.max(tideY,heightAt(P.x,P.z)); player.vy=0; eyeY=player.y;
   sky.position.copy(camera.position); }
 // 9: back to where the player first stood on this island, at street level
 function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null; mode='street';
@@ -12745,7 +12773,7 @@ function dinghyToLand(){
   const S=sailD.state, x0=S.x, z0=S.z;
   for (let r=4;r<=60;r+=2){ const n=Math.max(12,Math.round(r*1.5));
     for (let k=0;k<n;k++){ const a=k/n*Math.PI*2, x=x0+Math.cos(a)*r, z=z0+Math.sin(a)*r, g=walkGround(x,z,1e3);
-      if (heightAt(x,z)<0.4 || g<0.4) continue;
+      if (heightAt(x,z)<tideY+0.4 || g<tideY+0.4) continue;
       const o=openSpotNear(x,z), P=o||{x,z,y:surfaceTopAt(x,z)};
       if (Math.hypot(P.x-x0,P.z-z0)>70) continue;
       dinghyAshore(true); player.x=P.x; player.z=P.z; player.y=P.y; player.vy=0; player.holdT=1.5; eyeY=null;
@@ -12767,7 +12795,7 @@ function dinghyKey(){
     player.x=S.x; player.z=S.z; player.y=0; player.vy=0; eyeY=null; descent.t=ascent.t=-1; dinghyBoard(N.e); return; }
   dinghyGo(); }
 // standing in the sea: the feet below the water's level, on ground that lies below it
-function wading(){ return player.y<-0.02 && heightAt(player.x,player.z)<0; }
+function wading(){ return player.y<tideY-0.02 && heightAt(player.x,player.z)<tideY; }
 // swimming, or standing in shallow water: the nearest dinghy within 100 m, or else the dinghy of the nearest harbour,
 // is brought to the player, heading the way they face, and they take her helm. In water shallower than 0.8 m she is
 // brought to the nearest point within 40 m where it is deeper; failing one, 6 does what it does on land
@@ -12775,7 +12803,7 @@ function dinghySummon(N){
   const S=swimmer.state; let x=mode==='swim'?S.x:player.x, z=mode==='swim'?S.z:player.z;
   if (heightAt(x,z)>-0.8){ let f=null;
     for (let r=1;r<=40 && !f;r+=1){ const n=Math.max(12,Math.round(r*4));
-      for (let k=0;k<n;k++){ const a=k/n*Math.PI*2, px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r; if (heightAt(px,pz)<=-0.8){ f={x:px,z:pz}; break; } } }
+      for (let k=0;k<n;k++){ const a=k/n*Math.PI*2, px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r; if (heightAt(px,pz)<=tideY-0.8){ f={x:px,z:pz}; break; } } }
     if (!f) return false; x=f.x; z=f.z; }
   let e=N && N.d<100 ? N.e : null;
   if (!e){ const H=dgyHarbourNear(x,z); e=H&&dgyMake(H); }
@@ -12823,7 +12851,7 @@ function dinghyAshore(force){
     // in a harbour the dinghy is moored again on its stern line and buoy at that harbour's berth; if it came from
     // another harbour, the dinghy that lay here goes to the berth it came from, so that each harbour keeps one
     if (L && inHarbour && dinghyBerth(HB)) dgyBerthIn(D,HB); }
-  if (!L){ if (!force) return false; D.state.crewed=false; L={x:D.state.x,y:Math.max(0,heightAt(D.state.x,D.state.z)),z:D.state.z,head:D.state.head}; }
+  if (!L){ if (!force) return false; D.state.crewed=false; L={x:D.state.x,y:Math.max(tideY,heightAt(D.state.x,D.state.z)),z:D.state.z,head:D.state.head}; }
   // the player stands on the quay or the beach right beside the boat
   { const P=dgyStandNear(D.state.x,D.state.z); if (P){ L={...L,x:P.x,z:P.z,y:P.y}; } }
   sailD=null; dgyChase=false; player.x=L.x; player.z=L.z; player.y=L.y; player.vy=0; player.holdT=1.5; eyeY=null;
@@ -12942,7 +12970,7 @@ function updateDinghies(dt,wdt){
   if (sailD) dgyGather(sailD.state.x,sailD.state.z,dgyCtx.obstacles,dgyCtx.boats);
   for (const e of dinghies.values()){ const S=e.D.state, far=Math.hypot(S.x-player.x,S.z-player.z)>250;
     if (e.D===sailD) e.D.update(dt,dgyCtx); else if (!far) e.D.update(dt,dgyIdle); e.D.mesh.visible=!far||e.D===sailD; }
-  if (sailD){ const S=sailD.state; player.x=S.x; player.z=S.z; player.y=Math.max(0,S.heave)+0.4; player.vy=0; player.grounded=true; eyeY=player.y; }
+  if (sailD){ const S=sailD.state; player.x=S.x; player.z=S.z; player.y=Math.max(tideY,S.heave)+0.4; player.vy=0; player.grounded=true; eyeY=player.y; }
   updateWisps(dt,wdt);
   if (window.__village && !window.__village.dinghyKey){ Object.assign(window.__village,{SEA,dinghyKey,dinghies,WIND,dinghyBerth,dgyHarbourNear,dgyLook,setSwell(h){ swOverride=h; },swellAt:(x,z)=>({...swellAt(x,z)}),swellInfo:()=>({H:swH,day:swDayN,trains:swComp.map(c=>({T:+c.T.toFixed(2),L:+c.L.toFixed(1),dir:+(Math.atan2(c.kx,c.kz)*180/Math.PI).toFixed(1),side:c.si,share:c.a}))}),wispInfo:()=>{ let a=0; for (let i=0;i<wispGeo.instanceCount;i++) a+=wispP[i*4]; return {n:wispGeo.instanceCount,meanAlpha:wispGeo.instanceCount?a/wispGeo.instanceCount:0}; },
     setHandling(m){ dgyHandling=m==='realistic'?'realistic':'assisted'; if (sailD) sailD.setMode(dgyHandling); }});
@@ -13046,7 +13074,7 @@ function updateSailers(dt){
     z=coastZ(s.sd,s.x)-s.sd*s.off;
     const z2=coastZ(s.sd,s.x+s.dir*2)-s.sd*s.off, rot=Math.atan2(s.dir*2,z2-z);
     const W=swellAt(s.x,z);
-    s.m.position.set(s.x,0.05*Math.sin(time*1.2+s.ph)+W.h,z); s.m.rotation.set(0.03*Math.sin(time*0.9+s.ph)-0.8*(W.sx*Math.sin(rot)+W.sz*Math.cos(rot)),rot,0.12*s.dir+0.8*(W.sx*Math.cos(rot)-W.sz*Math.sin(rot)));
+    s.m.position.set(s.x,tideY+0.05*Math.sin(time*1.2+s.ph)+W.h,z); s.m.rotation.set(0.03*Math.sin(time*0.9+s.ph)-0.8*(W.sx*Math.sin(rot)+W.sz*Math.cos(rot)),rot,0.12*s.dir+0.8*(W.sx*Math.cos(rot)-W.sz*Math.sin(rot)));
   }
 }
 
@@ -13881,13 +13909,18 @@ function updateGoods(dt){
 // the seaward face of the harbour's short cross mole, and alongside the T-shaped head of a stone jetty on the
 // island's landward shore. It runs a loop, out on one side and back on the other, so it never has to reverse.
 const FP=1100, FL=26, FB=6.4, fpCache=new Map(), irCache=new Map();
+// The ferry lies alongside a floating pontoon (buildPontoon) whose deck stands level with her own main deck at every
+// tide, reached from the quay's face, 1.6 m above the mean sea, by a ramp hinged there: PON_R long, PON_W wide;
+// the pontoon PON_L long and PON_B across, its deck PON_F above the water. FERRY_OFF is the hull's middle from the
+// line of the mole or jetty head, whose faces are 2 m either side of it
+const PON_R=5, PON_W=1.6, PON_L=12, PON_B=3.2, PON_F=1.48, FERRY_OFF=2+PON_R+PON_B+0.3+FB/2;
 function ferryPortInfo(sd,k){
   const key=sd+':'+k; if (fpCache.has(key)) return fpCache.get(key);
   let P=null, best=1e9; const mid=(k+0.5)*FP;
   for (let n=Math.floor(k*FP/HARB); n<=Math.floor((k+1)*FP/HARB); n++){ const H=harbourInfo(sd,n); if (!H || H.x<k*FP || H.x>=(k+1)*FP) continue;
     const d=Math.abs(H.x-mid); if (d<best){ best=d; const S=sd, ra=H.x+H.side*H.W/2, zAxis=H.zo+S*2, x=ra-H.side*H.W*0.55/2;
       // alongside the mole's seaward face, and wherever the shore bulges, far enough out to keep the whole hull afloat
-      let z=zAxis-S*(2+FB/2+0.5); for (let dx=-FL/2-4; dx<=FL/2+4; dx+=2){ const zc=coastZ(S,x+dx)-S*(FB/2+8); if (S*zc<S*z) z=zc; }
+      let z=zAxis-S*FERRY_OFF; for (let dx=-FL/2-4; dx<=FL/2+4; dx+=2){ const zc=coastZ(S,x+dx)-S*(FB/2+8); if (S*zc<S*z) z=zc; }
       P={sd,k,H,x,z,qx:x,qz:zAxis,name:H.name}; } }
   if (fpCache.size>2000) fpCache.clear(); fpCache.set(key,P); return P;
 }
@@ -13955,12 +13988,12 @@ function islandRoute0(sd,m){
         if (nx*(P.x-sx)+nz*(P.z-sz)<0.2*Math.hypot(P.x-sx,P.z-sz)) continue;     // the jetty must face the crossing
         const hx=sx+nx*22, hz=sz+nz*22;
         let tx=-nz, tz=nx; if (tx*dirx>0){ tx=-tx; tz=-tz; }          // along the jetty head, heading back towards the -dirx side
-        const bx=hx+nx*(2+FB/2+0.5), bz=hz+nz*(2+FB/2+0.5);
+        const bx=hx+nx*FERRY_OFF, bz=hz+nz*FERRY_OFF;
         if (Math.hypot(bx-P.x,bz-P.z)<220) continue;
-        // the widest turns that keep the whole hull in deep water, apart from where it lies alongside
+        // the widest turns that keep the whole hull in deep water at the lowest tide, apart from where it lies alongside
         let loop=null;
         for (const rad of [80,60,45,34]){ const L0=ferryLoop([P.x,P.z],[dirx,0],[bx,bz],[tx,tz],rad,[0,-S],[nx,nz]);
-          let ok=true; for (let j=0;j<L0.pts.length && ok;j+=2){ const [x,z]=L0.pts[j]; for (const [ox,oz] of [[0,0],[4,0],[-4,0],[0,4],[0,-4]]) if (baseH(x+ox,z+oz)>-1.8){ ok=false; break; } }
+          let ok=true; for (let j=0;j<L0.pts.length && ok;j+=2){ const [x,z]=L0.pts[j]; for (const [ox,oz] of [[0,0],[4,0],[-4,0],[0,4],[0,-4]]) if (baseH(x+ox,z+oz)>-1.8-TIDE_A-0.3){ ok=false; break; } }
           if (ok){ loop=L0; break; } }
         if (loop){ R={sd,m,I,P,loop,stops:[loop.L[loop.stopI[0]],loop.L[loop.stopI[1]]],jetty:{sx:sx-nx*5,sz:sz-nz*5,hx,hz,nx,nz,tx,tz,qx:hx,qz:hz},key}; break; }
       }
@@ -13979,12 +14012,53 @@ function buildJetty(gb,ch,R0,J){
   const Hh=mat(J.hx,0,J.hz,1,1,1,rotH);
   gb.add(T.box, mm(Hh,mat(0,-3.5,0,4,top+3.5,24)), stone, -3.5, SS); gb.add(T.box, mm(Hh,mat(0,top,0,4.04,0.06,24.02)), shade(C_.stoneDark,R0,0.02), null, SS);
   ch.obbs.push({x:J.hx,z:J.hz,hw:2,hd:12,rot:rotH,top});
-  for (const dz of [-10,-4,4,10]){ const [bx,bz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,dz); gb.add(T.cyl8, mat(bx+J.nx*1.6,top,bz+J.nz*1.6,0.32,0.5,0.32), hex('#3d3a3a'), null); }
+  for (const dz of [-10,-4,4,10]){ if (Math.abs(dz-FGZ)<1.6) continue; const [bx,bz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,dz); gb.add(T.cyl8, mat(bx+J.nx*1.6,top,bz+J.nz*1.6,0.32,0.5,0.32), hex('#3d3a3a'), null); }
   { const [kx,kz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,7.5), blueK=hex('#2d5f9e');
     gb.add(T.box, mat(kx-J.nx*0.6,top,kz-J.nz*0.6,1.6,2.3,2.2,rotH), C_.white, top, SP); gb.add(T.box, mat(kx-J.nx*0.6,top+2.3,kz-J.nz*0.6,2.0,0.14,2.6,rotH), blueK, null);
     ch.obbs.push({x:kx-J.nx*0.6,z:kz-J.nz*0.6,hw:0.8,hd:1.1,rot:rotH,top:Infinity}); }
   { const [lx,lz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,-10.5); gb.add(T.cyl8, mat(lx,top,lz,0.12,3.6,0.12), hex('#2c2a28'), top);
     gb.add(T.box, mat(lx,top+3.6,lz,0.3,0.4,0.3), BULB, null, 6); glow(ch,lx,top+3.8,lz,3.2); }
+  buildPontoon(ch,J.hx+J.nx*2+J.tx*FGZ,J.hz+J.nz*2+J.tz*FGZ,J.nx,J.nz);   // where the ferry's gangway comes, heading along the head
+}
+/* The ferry's landing: a steel pontoon moored off the quay's face, its deck PON_F above the water, level with the
+   ferry's main deck, and a ramp hinged at the face (hx,hz; 1.6 m up) running out along (ux,uz) to rest on it, steeper
+   as the tide falls (at most about 7 degrees). Both are walked on: the pontoon's deck and the ramp in ten strips,
+   whose heights follow the tide (ch.floats), between rails; the ferry's side of the pontoon is left open for the
+   gangway. The obbs are marked float, so that the townspeople, who keep the heights of their places, leave them be */
+const PON_MAT={hull:new THREE.MeshLambertMaterial({color:0x3e4a55}),deck:new THREE.MeshLambertMaterial({color:0x8b7a62}),rail:new THREE.MeshLambertMaterial({color:0xd8d4cb}),
+  fender:new THREE.MeshLambertMaterial({color:0x1d1d1f}),ramp:new THREE.MeshLambertMaterial({color:0x6f6a62})};
+const PON_BOX=new THREE.BoxGeometry(1,1,1);
+function buildPontoon(ch,hx,hz,ux,uz){
+  if (GEN_LOD>=2) return;
+  const yaw=Math.atan2(ux,uz), tx=uz, tz=-ux, QY=1.6, NS=10;
+  const box=(g,mt,x,y,z,sx,sy,sz)=>{ const m=new THREE.Mesh(PON_BOX,mt); m.position.set(x,y,z); m.scale.set(sx,sy,sz); m.castShadow=true; m.receiveShadow=true; m.layers.enable(1); g.add(m); return m; };
+  // the pontoon: x along the quay, z out from it, y up from the waterline
+  const P=new THREE.Group(), cx=hx+ux*(PON_R+PON_B/2), cz=hz+uz*(PON_R+PON_B/2); P.position.set(cx,tideY,cz); P.rotation.y=yaw;
+  box(P,PON_MAT.hull,0,(PON_F-0.5)/2,0,PON_L,PON_F+0.5,PON_B); box(P,PON_MAT.deck,0,PON_F+0.03,0,PON_L-0.1,0.06,PON_B-0.1);
+  box(P,PON_MAT.fender,0,PON_F-0.35,PON_B/2+0.06,PON_L-0.6,0.35,0.14);
+  const rails=[], gap=PON_W/2+0.15, rz=-PON_B/2+0.06;
+  for (const [x0,x1] of [[-PON_L/2+0.06,-gap],[gap,PON_L/2-0.06]]) rails.push([x0,rz,x1,rz]);
+  for (const sx of [-1,1]) rails.push([sx*(PON_L/2-0.06),rz,sx*(PON_L/2-0.06),PON_B/2-0.3]);
+  for (const [x0,z0,x1,z1] of rails){ const L=Math.hypot(x1-x0,z1-z0), mx=(x0+x1)/2, mz=(z0+z1)/2, along=Math.abs(x1-x0)>Math.abs(z1-z0);
+    for (const yy of [PON_F+1.0,PON_F+0.5]) box(P,PON_MAT.rail,mx,yy,mz,along?L:0.05,0.05,along?0.05:L);
+    const n=Math.max(1,Math.round(L/1.4)); for (let k=0;k<=n;k++){ const t=k/n; box(P,PON_MAT.rail,lerp(x0,x1,t),PON_F+0.5,lerp(z0,z1,t),0.06,1.0,0.06); } }
+  world.add(P);
+  // the ramp, hinged at the quay's face: z out along it, tilted to meet the pontoon's deck
+  const Rm=new THREE.Group(); Rm.position.set(hx,QY,hz); Rm.rotation.order='YXZ'; Rm.rotation.y=yaw;
+  box(Rm,PON_MAT.ramp,0,-0.07,PON_R/2+0.1,PON_W,0.14,PON_R+0.2);
+  for (const sx of [-1,1]){ for (const yy of [1.0,0.5]) box(Rm,PON_MAT.rail,sx*PON_W/2,yy,PON_R/2,0.05,0.05,PON_R);
+    for (let k=0;k<=4;k++) box(Rm,PON_MAT.rail,sx*PON_W/2,0.5,k*PON_R/4,0.06,1.0,0.06); }
+  world.add(Rm);
+  // colliders: the deck, the ramp's strips and the rails of both
+  const W=(lx,lz)=>[cx+tx*lx+ux*lz,cz+tz*lx+uz*lz];
+  const deck={x:cx,z:cz,hw:PON_L/2,hd:PON_B/2,rot:yaw,top:tideY+PON_F,float:true}; ch.obbs.push(deck);
+  for (const [x0,z0,x1,z1] of rails){ const [ax,az]=W((x0+x1)/2,(z0+z1)/2), along=Math.abs(x1-x0)>Math.abs(z1-z0);
+    ch.obbs.push({x:ax,z:az,hw:along?Math.abs(x1-x0)/2:0.06,hd:along?0.06:Math.abs(z1-z0)/2,rot:yaw,top:Infinity,float:true}); }
+  const strips=[]; for (let k=0;k<NS;k++){ const o={x:hx+ux*(k+0.5)*PON_R/NS,z:hz+uz*(k+0.5)*PON_R/NS,hw:PON_W/2,hd:PON_R/NS/2+0.03,rot:yaw,top:QY,float:true}; strips.push(o); ch.obbs.push(o); }
+  for (const sx of [-1,1]) ch.obbs.push({x:hx+ux*PON_R/2+tx*sx*(PON_W/2+0.03),z:hz+uz*PON_R/2+tz*sx*(PON_W/2+0.03),hw:0.05,hd:PON_R/2,rot:yaw,top:Infinity,float:true});
+  const up=()=>{ const dy=tideY+PON_F-QY, a=Math.atan2(-dy,PON_R); P.position.y=tideY; Rm.rotation.x=a; deck.top=tideY+PON_F;
+    for (let k=0;k<NS;k++) strips[k].top=QY+dy*(k+0.5)/NS; };
+  up(); (ch.floats||(ch.floats=[])).push({m:P,up},{m:Rm,up:()=>{}});
 }
 // main deck layout, shared by the model and by walking about on board: hull from FZS to FZE, then a 4.5 m bow;
 // the saloon is narrow enough to leave a 1.3 m side deck all round it
@@ -14410,7 +14484,7 @@ function updateFerries(dt){
     // the ferry is heavy: it answers only the longer waves, averaged over its whole hull, slowly and with much
     // damping; the motion dies away as it slows into a landing, and the harbour's moles have already taken most of it
     const sw=hullRide(F.swell||(F.swell=newRide()),x,z,head,dt,FERRY_RIDE,smooth(F.v/3));
-    F.head=head; F.m.position.set(x,0.03*Math.sin(time*0.6)+sw.h,z);
+    F.head=head; F.m.position.set(x,tideY+0.03*Math.sin(time*0.6)+sw.h,z);
     F.m.rotation.set(0.002*Math.sin(time*0.5)+sw.pitch,head,0.003*Math.sin(time*0.4)+clamp(-turn*F.v*0.02,-0.008,0.008)+sw.roll);
     // the quay lies to one side of the hull; local x points to (cos head, -sin head)
     const [qx,qz]=ferryQuay(F.R,F.wait>0?F.at:F.next); F.side=Math.sign((qx-x)*Math.cos(head)-(qz-z)*Math.sin(head))||1;
@@ -14624,10 +14698,10 @@ function nearbyChunks(){ const pcx=Math.floor(player.x/C), pcz=Math.floor(player
 const JUMP_V=5.8, AIR_SP=6.2, MANTLE_REACH=1.2, MANTLE_T=0.5;
 let mantle=null;
 // the highest surface at (x,z) no higher than yhi, or null where something higher stands there
-function topAt(x,z,yhi){
+function topAt(x,z,yhi,still=false){   // still: leaving out what floats (the ferry landings' pontoons and ramps)
   let g=walkGround(x,z,yhi), blocked=false; const cx=Math.floor(x/C), cz=Math.floor(z/C);
   for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch) continue;
-    for (const o of ch.obbs){ if (Math.abs(o.x-x)>o.hw+o.hd+1||Math.abs(o.z-z)>o.hw+o.hd+1) continue; const lu=obbU(o,x,z), lv=obbV;
+    for (const o of ch.obbs){ if (Math.abs(o.x-x)>o.hw+o.hd+1||Math.abs(o.z-z)>o.hw+o.hd+1 || (still&&o.float)) continue; const lu=obbU(o,x,z), lv=obbV;
       if (o.roof){ const s=roofAt(o.roof,lu,lv); if (s!==null){ if (s<=yhi) g=Math.max(g,s); else blocked=true; } continue; }
       if (Math.abs(lu)>o.hw||Math.abs(lv)>o.hd) continue;
       if (o.top<=yhi) g=Math.max(g,o.top); else if (!(o.bot!==undefined && o.bot>yhi+1.75)) blocked=true; }
@@ -14642,7 +14716,7 @@ function mantleTry(dx,dz){
   // the edge: the first surface ahead, beyond the body, that stands well above the feet
   for (let ahead=0.05; ahead<=1.1; ahead+=0.1){ const ex=player.x+dx*ahead, ez=player.z+dz*ahead, te=topAt(ex,ez,reach);
     if (te===null) return;   // something higher than the reach stands in the way
-    if (te<player.y+0.45 || te<0.3) continue;
+    if (te<player.y+0.45 || te<tideY+0.3) continue;
     // the place to stand, a little beyond the edge: a roof may rise from its eaves, by no more than a step
     // (on a top as narrow as a parapet's coping, the place nearest the edge climbed, whose far edge is furthest off:
     // the first place tried from which the surface carries on 0.3 m ahead is taken, or failing that the last)
@@ -14712,7 +14786,7 @@ function cornerSlip(dt){
   const nx=-uz, nz=ux, x=player.x, z=player.z, y=player.y, r=player.r;
   for (let s=0.1; s<=0.6+1e-6; s+=0.1) for (const sg of [1,-1]){ const sx=x+nx*s*sg, sz=z+nz*s*sg;
     if (!standClear(sx+ux*0.3,sz+uz*0.3,y,r) || !standClear(sx,sz,y,r)) continue;
-    const k=Math.min(s,0.7*L), px=x+nx*k*sg, pz=z+nz*k*sg; if (standableAt(px,pz)<-1.0) continue;
+    const k=Math.min(s,0.7*L), px=x+nx*k*sg, pz=z+nz*k*sg; if (standableAt(px,pz)<tideY-1.0) continue;
     player.x=px; player.z=pz; return; } }
 function collide(){
   // a camp's tent, fire and log are colliders as a block's are
@@ -15897,8 +15971,8 @@ const shore={dirs:24, k:0, hits:[], lap:null, beach:null, rock:null, dist:999};
 function shoreScan(){
   const px=player.x, pz=player.z, h0=heightAt(px,pz);
   for (let n=0;n<4;n++){ const k=shore.k=(shore.k+1)%shore.dirs, a=k/shore.dirs*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a); shore.hits[k]=null;
-    if (h0<-0.3) { shore.hits[k]={x:px,z:pz,d:0,kind:'lap'}; continue; }
-    for (let r=4;r<=170;r+=5){ const x=px+ca*r, z=pz+sa*r; if (heightAt(x,z)<-0.2){
+    if (h0<tideY-0.3) { shore.hits[k]={x:px,z:pz,d:0,kind:'lap'}; continue; }
+    for (let r=4;r<=170;r+=5){ const x=px+ca*r, z=pz+sa*r; if (heightAt(x,z)<tideY-0.2){
       const back=heightAt(x-ca*8,z-sa*8), sd=shoreSide(x,z), harb=!!harbourAt(sd,x);
       shore.hits[k]={x,z,d:r,kind:harb?'harb':back>4?'rock':back<2.2?'beach':'lap'}; break; } } }
   let best={lap:null,beach:null,rock:null}, dmin=999;
@@ -15972,7 +16046,7 @@ function sndUpdate(dt){
   /* ambience */
   const night=nightU.value, day=1-night, dawn=clamp(1-Math.abs(hour-6.2)/1.3,0,1), noon=clamp(1-Math.abs(hour-13.5)/5,0,1);
   SNDS.scan-=dt; if (SNDS.scan<=0){ SNDS.scan=0.1; shoreScan(); }
-  const atSea=mode==='ferry'||heightAt(player.x,player.z)<-0.5, inland=atSea?0:clamp((shore.dist-25)/90,0,1);
+  const atSea=mode==='ferry'||heightAt(player.x,player.z)<tideY-0.5, inland=atSea?0:clamp((shore.dist-25)/90,0,1);
   if (!SNDS.tr || (SNDS.trT=(SNDS.trT??0)-dt)<=0){ SNDS.trT=0.5; SNDS.tr=nearTrees(30); SNDS.src=nearSources(3); SNDS.boats=nearBoats(70); }
   sndVoice(sv('day','amb_day','world',false),dt,easeTo('day',day*(SND.buf.amb_dawn&&SND.buf.amb_dawn.length?1-0.5*dawn:1),dt),0,0,0);
   // at night on an island, or deep inland (from 250 m to 450 m in from the coast), a quieter night without the sea
@@ -16006,7 +16080,7 @@ function sndUpdate(dt){
   { const v=sv('campfire','campfire','world',true), F=CAMP.c;
     sndVoice(v,dt,easeTo('campfire',F&&!paused?0.85+0.15*F.fireLevel():0,dt,4),F?CAMP.x:_sl.x,F?CAMP.y+0.3:_sl.y,F?CAMP.z:_sl.z); }
   // harbour boats: water slapping at the nearest hull, with creaks and rigging now and then
-  const fl=SNDS.boats.filter(o=>o.b.floating);
+  const fl=SNDS.boats.filter(o=>o.b.afloat);
   slotUpdate(slots.hull,'hull_slap',dt,1,fl.slice(0,1).map(o=>({x:o.b.m.position.x,y:o.b.m.position.y+0.3,z:o.b.m.position.z})));
   const T=SNDS.timers; for (const k in T) T[k]-=dt;
   if (T.creak<=0){ T.creak=2.5+Math.random()*5; const o=fl[Math.floor(Math.random()*Math.min(4,fl.length))]; if (o&&o.d<40) sndPlay('boat_creak','world',[o.b.m.position.x,o.b.m.position.y+0.6,o.b.m.position.z],{rate:0.9+Math.random()*0.2}); }
@@ -16381,13 +16455,13 @@ const aer={drag:null,touch:new Map(),one:null,two:null,tapT:0,tapX:0,tapY:0,t0:0
 function aerRay(cx,cy){ const r=canvas.getBoundingClientRect(); _rp.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1); camera.updateMatrixWorld(); _ray.setFromCamera(_rp,camera); _ray.ray.origin.add(ORIGIN); return _ray.ray; }
 // the point of the ground or the sea under a point of the screen, or null where the line of sight passes over the land
 function aerGround(cx,cy){ const R=aerRay(cx,cy), o=R.origin, d=R.direction; if (d.y>-1e-4) return null;
-  const st=Math.max(0.5,dist/200), reach=Math.min(camera.far,dist*12+800), above=t=>o.y+d.y*t-Math.max(0,heightAt(o.x+d.x*t,o.z+d.z*t));
+  const st=Math.max(0.5,dist/200), reach=Math.min(camera.far,dist*12+800), above=t=>o.y+d.y*t-Math.max(tideY,heightAt(o.x+d.x*t,o.z+d.z*t));
   let a=0, b=-1; for (let t=st;t<reach;t+=st) if (above(t)<=0){ a=t-st; b=t; break; }
   if (b<0) return null; for (let k=0;k<10;k++){ const m=(a+b)/2; if (above(m)>0) a=m; else b=m; }
   return {x:o.x+d.x*b,y:o.y+d.y*b,z:o.z+d.z*b}; }
 // where the line of sight through a point of the screen meets the level y
 function aerAtLevel(cx,cy,y){ const R=aerRay(cx,cy), o=R.origin, d=R.direction; if (d.y>-1e-4) return null; const t=(y-o.y)/d.y; return t>0?{x:o.x+d.x*t,z:o.z+d.z*t}:null; }
-function aerShift(dx,dz){ if (!Number.isFinite(dx)||!Number.isFinite(dz)) return; player.x+=dx; player.z+=dz; player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; eyeY=player.y; aerCamera(0,true); }
+function aerShift(dx,dz){ if (!Number.isFinite(dx)||!Number.isFinite(dz)) return; player.x+=dx; player.z+=dz; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; aerCamera(0,true); }
 // the point P is brought back under the screen point (cx,cy)
 function aerHold(P,cx,cy){ if (!P) return;
   // (repeated, as the camera may rise or fall over the ground where the view has moved to)
@@ -16422,7 +16496,7 @@ function aerGoDown(cx,cy){
   const r=canvas.getBoundingClientRect(); _rp.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1); _ray.setFromCamera(_rp,camera); _ray.ray.origin.add(ORIGIN);
   const o=_ray.ray.origin, d=_ray.ray.direction; if (d.y>=0) return;
   // march along the ray to the ground or the sea, then close in on the crossing
-  const st=Math.max(0.5,dist/300), above=t=>o.y+d.y*t-Math.max(0,heightAt(o.x+d.x*t,o.z+d.z*t));
+  const st=Math.max(0.5,dist/300), above=t=>o.y+d.y*t-Math.max(tideY,heightAt(o.x+d.x*t,o.z+d.z*t));
   let a=0, b=-1; for (let t=st;t<camera.far;t+=st) if (above(t)<=0){ a=t-st; b=t; break; }
   if (b<0) return;
   for (let k=0;k<12;k++){ const m=(a+b)/2; if (above(m)>0) a=m; else b=m; }
@@ -16437,11 +16511,11 @@ function goDownAt(x,z,d,dur){
   const leave=()=>{ if (TELE.on) teleLower(); if (sit) sit=null; if (mode!=='above' && mode!=='street') leaveModes(); };
   // on open water at least 1.5 m deep, the nearest harbour's dinghy is brought there, heading the way the view looks,
   // and the player takes the helm
-  if (top<0.1){ if ((sailD && mode==='above') || heightAt(x,z)>-1.5) return;
+  if (top<tideY+0.1){ if ((sailD && mode==='above') || heightAt(x,z)>tideY-1.5) return;
     leave(); if (sailD) return;
     const H=dgyHarbourNear(x,z), e=H&&dgyMake(H); if (!e) return;
     e.D.moor({x,z,head:Math.atan2(d.x,d.z)}); e.D.moor(null);
-    ridden=null; player.x=x; player.z=z; player.y=0; player.vy=0; eyeY=null; startSwoop(camera); dinghyBoard(e); return; }
+    ridden=null; player.x=x; player.z=z; player.y=tideY; player.vy=0; eyeY=null; startSwoop(camera); dinghyBoard(e); return; }
   // never inside a building: the nearest open ground outside its walls, within 25 m
   { const o=openSpotNear(x,z); if (o){ x=o.x; z=o.z; top=o.y; } }
   if (mode!=='above') leave();
@@ -16461,11 +16535,11 @@ function goDownAtRing(x,z,d,dur){
     for (let i=0;i<4 && wrapWorld();i++); x=player.x; z=player.z; };
   // on open water at least 1.5 m deep, the nearest harbour's dinghy is brought there, heading the way the view looks,
   // and the player takes the helm
-  if (S.h<0.1 && (S.k || surfaceTopAt(x,z)<0.1)){ if ((sailD && mode==='above') || S.h>-1.5) return;
+  if (S.h<tideY+0.1 && (S.k || surfaceTopAt(x,z)<tideY+0.1)){ if ((sailD && mode==='above') || S.h>tideY-1.5) return;
     leave(); if (sailD) return; cross();
     const H=dgyHarbourNear(x,z), e=H&&dgyMake(H); if (!e) return;
     e.D.moor({x,z,head:Math.atan2(d.x,d.z)}); e.D.moor(null);
-    ridden=null; player.x=x; player.z=z; player.y=0; player.vy=0; eyeY=null; startSwoop(camera); dinghyBoard(e); return; }
+    ridden=null; player.x=x; player.z=z; player.y=tideY; player.vy=0; eyeY=null; startSwoop(camera); dinghyBoard(e); return; }
   if (mode!=='above') leave();
   cross();
   // (the camera's flight begins where it is once the player has been carried across)
@@ -16498,7 +16572,7 @@ function teleGoThere(){
   const P=camera.position, D=camera.getWorldDirection(new THREE.Vector3()), near={k:Infinity,s:0}; let t=-1;
   COVE_FAST++;
   // the line of sight is followed to the ground, a quay, a terrace or the sea, whichever it meets first
-  const below=m=>P.y+D.y*m<=Math.max(0,walkGround(P.x+D.x*m,P.z+D.z*m,1e4));
+  const below=m=>P.y+D.y*m<=Math.max(tideY,walkGround(P.x+D.x*m,P.z+D.z*m,1e4));
   // where it meets nothing, the land it passes closest over, within a twentieth of the field of view, is taken: a far
   // island is drawn more coarsely than it is
   // out to 20 km, so that an island far off, seen only as a faint shape in the haze, can be gone to as well; the steps
@@ -16676,10 +16750,9 @@ function leaveFerry(to){ feChase=false;
 const ferryLocal=(F,x,z)=>{ const dx=x-F.m.position.x, dz=z-F.m.position.z, c=Math.cos(F.head), sn=Math.sin(F.head); return [dx*c-dz*sn, dx*sn+dz*c]; };
 function gangwayStep(){
   if (mode==='ferry'){ const F=ridden; if (!F.g.visible || fe.lx*F.side<FB/2+FPL-0.35) return;
-    // ashore on the line of the quay, level with the end of the gangway
-    const c=Math.cos(F.head), sn=Math.sin(F.head), [qx,qz]=ferryQuay(F.R,F.at), ax=F.m.position.x+fe.lz*sn, az=F.m.position.z+fe.lz*c;
-    const off=(qx-F.m.position.x)*c-(qz-F.m.position.z)*sn;
-    player.x=ax+off*c; player.z=az-off*sn; player.y=1.6; player.vy=0; player.holdT=3; eyeY=player.y;
+    // off the end of the gangway on to the landing's pontoon, whose deck stands at the tide's level (buildPontoon)
+    const c=Math.cos(F.head), sn=Math.sin(F.head), lx=F.side*(FB/2+FPL+0.25), lz=fe.lz;
+    player.x=F.m.position.x+lx*c+lz*sn; player.z=F.m.position.z-lx*sn+lz*c; player.y=tideY+PON_F; player.vy=0; player.holdT=0.5; eyeY=player.y;
     yaw=F.head+Math.PI+fe.yaw; fpPitch=fe.pitch; ridden=null; mode='street';
     camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); return; }
   if (mode!=='street') return;
@@ -17519,7 +17592,7 @@ function toggleView(){
 const FLY_MAX=5200, FLY_MAC=/Mac/.test(navigator.platform||navigator.userAgent||'');
 const flying=()=>aerFly&&mode==='above';
 // the ground, a roof or the sea under the eye
-const flyGround=(x,z)=>Math.max(0,gullTopAt(x,z));
+const flyGround=(x,z)=>Math.max(tideY,gullTopAt(x,z));
 function flyStart(){
   if (!started || seeding || flying() || PHOTO.on || voy) return;
   const P=camera.position.clone(), D=camera.getWorldDirection(new THREE.Vector3());
@@ -17527,7 +17600,7 @@ function flyStart(){
   if (mode!=='street') leaveModes();
   if (mode!=='street') return;   // (should anything have kept the player from leaving it)
   mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0; aer.drag=null; aer.touch.clear(); aer.one=aer.two=null; crouch=false;
-  player.x=P.x; player.z=P.z; player.y=Math.max(heightAt(P.x,P.z),0); player.vy=0; eyeY=player.y;
+  player.x=P.x; player.z=P.z; player.y=Math.max(heightAt(P.x,P.z),tideY); player.vy=0; eyeY=player.y;
   flyY=clamp(P.y,flyGround(P.x,P.z)+1.6,flyGround(P.x,P.z)+FLY_MAX);
   yaw=Math.atan2(-D.x,-D.z); fpPitch=Math.asin(clamp(D.y,-1,1));
   camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
@@ -17565,7 +17638,7 @@ function flyStep(dt,mx,mz){
   // (in Orbital mode not onto the face of a rim wall too steep to stand on)
   if (flyY<g+clr){ flyY=g+clr; if (vy<-0.5*sp && g>0.1 && !(ORBITAL && wallE(player.z)>=WALL_E_STAND-WALL_PAD)){ flyLand(0.6); return; } }
   flyY=Math.min(flyY,g+FLY_MAX);
-  player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; player.grounded=false; eyeY=player.y;
+  player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; player.grounded=false; eyeY=player.y;
   if (vx||vz) player.face=Math.atan2(vx,vz); }
 /* (Orbital mode) A long flight (voy), begun by a double click through the telescope on land more than 20 km off: the camera flies
    from the eye to the place in one arc, rising and falling with the ring's floor beneath it and climbing in the middle
@@ -17589,7 +17662,7 @@ function voyBegin(X1,Z1,G1){
 // the player is carried across to the strip in which ring place (X, Z) lies, and set there, the camera with them
 function voyPlace(X,Z){
   const k=clamp(Math.round(Z/STRIP_W),-STRIP_MAX,STRIP_MAX); while (STRIP!==k) stripStep(Math.sign(k-STRIP));
-  player.x=ringW(X+STRIP*STRIP_K); player.z=Z-STRIP*STRIP_W; player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; eyeY=player.y; }
+  player.x=ringW(X+STRIP*STRIP_K); player.z=Z-STRIP*STRIP_W; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; }
 function voyStep(dt){
   const V=voy; V.t+=dt; const u=ease(V.t/V.T), R=RING_R;
   const X=V.X0+V.dX*u, Z=V.Z0+V.dZ*u, b=1-Math.pow(2*u-1,4);
@@ -17948,7 +18021,7 @@ function sceneRestore(o){
     aerRestore=l.length>=6 && Number.isFinite(+l[4]) ? {y:+l[4],lift:Math.max(0,N(l,5))} : null; }
   else if (m==='fly'){ walk(); mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0;
     fpPitch=clamp(N(l,1),-1.5,1.5); { const g=flyGround(player.x,player.z); flyY=clamp(N(l,2,g+50),g+1.6,g+FLY_MAX); }
-    player.y=Math.max(heightAt(player.x,player.z),0); eyeY=player.y; camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); }
+    player.y=Math.max(heightAt(player.x,player.z),tideY); eyeY=player.y; camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); }
   else if (m==='swim'){ walk(); mode='swim'; swimmer.enter({x:player.x,y:player.y+1.62,z:player.z,yaw,pitch:fpPitch});
     if (N(l,2)){ const S=swimmer.state; S.mode='under'; S.under=true; S.underT=2; diveQuiet=true; }
     uwReturn=Array.isArray(o.r)?{x:N(o.r,0),y:N(o.r,1),z:N(o.r,2),yaw:N(o.r,3)}:null; }
@@ -18217,8 +18290,8 @@ const _seaSun=new THREE.Color(), _sz2=new THREE.Vector2();
 const _wn={k:'',v:false};
 function waterNear(x,z){
   const k=Math.floor(x/4)+','+Math.floor(z/4); if (k===_wn.k) return _wn.v;
-  let v=heightAt(x,z)<0;
-  for (let r=8;r<=40 && !v;r+=8) for (let a=0;a<16 && !v;a++){ const t=a*Math.PI/8+r*0.37; if (heightAt(x+r*Math.cos(t),z+r*Math.sin(t))<0) v=true; }
+  let v=heightAt(x,z)<TIDE_A;   // (water at the highest tide, so that what is remembered holds at every hour)
+  for (let r=8;r<=40 && !v;r+=8) for (let a=0;a<16 && !v;a++){ const t=a*Math.PI/8+r*0.37; if (heightAt(x+r*Math.cos(t),z+r*Math.sin(t))<TIDE_A) v=true; }
   _wn.k=k; _wn.v=v; return v; }
 function seaFrame(wdt){
   // the full sea, with its depth pass, only on the water: in the dinghy, aboard a ferry, or with the eye a few metres
@@ -18231,7 +18304,7 @@ function seaFrame(wdt){
   // in the bird's-eye view the disc of the sea grows with the zoom, so that it reaches the fog
   const scale=mode==='above'?Math.max(1,scene.fog.far*1.15/3000):1;
   _seaSun.copy(sun.color).multiplyScalar(clamp(sun.intensity/2.6,0,1));
-  SEA.update(wdt,{centre:C,eye:C,qorigin:QORIGIN,offset:origU.value,scale,sunDir:LIGHT_DIR,sunColor:_seaSun,skyTop:skyU.uMid.value,skyHorizon:skyU.uHor.value,
+  SEA.setLevel(tideY); SEA.update(wdt,{centre:C,eye:C,qorigin:QORIGIN,offset:origU.value,scale,sunDir:LIGHT_DIR,sunColor:_seaSun,skyTop:skyU.uMid.value,skyHorizon:skyU.uHor.value,
     bright:surfMat.uniforms.uBright.value,paused,detail:onWater?1:0,camera:seaDepth.cam,behind:seaDepth.on?seaDepth.behind:null,gustU:seaGust});
 }
 /* ---------- the sea's reflection ----------
@@ -18265,7 +18338,7 @@ let reflLvl=2;
 try{ const v=localStorage.getItem('borgo-refl'); if (v!==null) reflLvl=Math.min(3,Math.max(0,parseInt(v)||0)); }catch(_){}
 function setRefl(l){ reflLvl=((l%4)+4)%4; try{ localStorage.setItem('borgo-refl',String(reflLvl)); }catch(_){} }
 function seaReflPass(){
-  const R=seaRefl, U=SEA.uniforms, L=0, C=camera;
+  const R=seaRefl, U=SEA.uniforms, L=tideY, C=camera;
   C.updateMatrixWorld(); const cp=R._p.setFromMatrixPosition(C.matrixWorld);
   seaSeenPoll();
   R.on=reflLvl>0 && !seaHidden && cp.y>L+0.3 && tunnelK<0.5 && !(wetView&&wetView()) && SEA.mesh.visible && seaSeen.hid<3;
@@ -18445,9 +18518,10 @@ function swimCollide(p,r){ let moved=false; const cx=Math.floor(p.x/C), cz=Math.
   if (seabedLife && seabedLife.collide(p,r)) moved=true;
   return moved; }
 // where a swimmer could climb out: the topmost walkable surface, if it stands above the water
-function swimStandAt(x,z){ const h=surfaceTopAt(x,z); return h>0.15?h:null; }
+function swimStandAt(x,z){ const h=surfaceTopAt(x,z); return h>tideY+0.15?h:null; }
 const swimmer=createSwimmer({groundAt:(x,z)=>heightAt(x,z),surfaceAt:(x,z)=>SEA.heightAt(x,z),normalAt:(x,z,o)=>SEA.normalAt(x,z,o),standAt:swimStandAt,
-  collide:swimCollide,exits:[],seaLevel:0,eye:1.62,breath:75,onSound:swimSound,waveAmp:()=>SEA.info().hs*0.5+swH*0.5});
+  collide:swimCollide,exits:[],seaLevel:tideY,eye:1.62,breath:75,onSound:swimSound,waveAmp:()=>SEA.info().hs*0.5+swH*0.5});
+tideHooks.push(y=>{ swimmer.options.seaLevel=y; });
 const swimIn={fwd:0,strafe:0,rise:0,sprint:false,yaw:0,pitch:0};
 let diveOn=false, swimExitT=0, diveQuiet=false;
 // the water's passes run for the swimmer, and for the camera following a dolphin, which goes under with it
@@ -18462,7 +18536,7 @@ function swimToStreet(out){
   mode='street'; player.x=out.x; player.z=out.z; player.y=out.y; player.vy=0; player.grounded=true; player.holdT=0.5; eyeY=null;
   fpPitch=clamp(fpPitch,-1.2,1.2); swimmer.state.mode='out'; swimmer.state.under=false; }
 // leaving the water at once, for a key that takes the player elsewhere (a train, a ferry, a dinghy, a new island)
-function swimLeaveHere(){ const S=swimmer.state; swimToStreet({x:S.x,y:Math.max(0,heightAt(S.x,S.z)),z:S.z}); }
+function swimLeaveHere(){ const S=swimmer.state; swimToStreet({x:S.x,y:Math.max(tideY,heightAt(S.x,S.z)),z:S.z}); }
 function swimStep(dt){
   const I=swimIn;
   I.fwd=clamp((keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y-pad.y,-1,1); I.strafe=clamp((keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x+pad.x,-1,1);
@@ -18487,18 +18561,18 @@ function jumpKey(){
     const vx=Math.sin(F.head)*F.v, vz=Math.cos(F.head)*F.v, c=camera.position;
     ridden=null; yaw=Math.atan2(-_swv.x,-_swv.z); fpPitch=-0.2;
     swimJump({x:c.x+_swv.x*1.2,y:c.y+0.3,z:c.z+_swv.z*1.2,vx:vx+_swv.x*2.0,vy:2.0,vz:vz+_swv.z*2.0}); return; }
-  if (mode!=='street' || !player.grounded || player.y<0.3) return;
+  if (mode!=='street' || !player.grounded || player.y<tideY+0.3) return;
   const fx=-Math.sin(yaw), fz=-Math.cos(yaw);
   // the edge must lie within 2.5 m ahead, with water at least 1.5 m deep beyond it
-  let edge=false; for (const d of [0.8,1.4,2.0,2.5]) if (standableAt(player.x+fx*d,player.z+fz*d)<-1.0){ edge=true; break; }
-  if (!edge || -heightAt(player.x+fx*2.8,player.z+fz*2.8)<1.5) return;
+  let edge=false; for (const d of [0.8,1.4,2.0,2.5]) if (standableAt(player.x+fx*d,player.z+fz*d)<tideY-1.0){ edge=true; break; }
+  if (!edge || tideY-heightAt(player.x+fx*2.8,player.z+fz*2.8)<1.5) return;
   swimJump({x:player.x,y:(eyeY??player.y)+1.62,z:player.z,vx:fx*2.4,vy:2.6,vz:fz*2.4}); }
 // a step off an edge into deep water is taken only deliberately: forward, without sidestep, from a raised surface,
 // towards water that lies straight ahead, or in the air
 function swimStepOffOk(mx,mz){ if (!player.grounded) return true;
-  if (mz<0.5 || Math.abs(mx)>0.35 || player.y<0.3) return false;
+  if (mz<0.5 || Math.abs(mx)>0.35 || player.y<tideY+0.3) return false;
   const fx=-Math.sin(yaw), fz=-Math.cos(yaw), ax=player.x+fx*1.2, az=player.z+fz*1.2;
-  return standableAt(ax,az)<-1.0 && -heightAt(ax,az)>0.75; }
+  return standableAt(ax,az)<tideY-1.0 && tideY-heightAt(ax,az)>0.75; }
 let uwWarmT=3, uwWarmMs=0;
 const _dvSun=new THREE.Color(), _dvSky=new THREE.Color(), _dvEye={x:0,y:0,z:0};
 function diveFrame(dt,wdt){
@@ -18603,7 +18677,7 @@ function teleFieldUpdate(Z){
     if (dh>TELE_RANGE || dh<C) continue; const m=Math.atan(C*0.75/dh);
     // across the view, then up and down it, to the ground in the middle of the block
     const ah=Math.acos(clamp((x*hx+z*hz)/dh,-1,1)); if (ah>half+m) continue;
-    const y=Math.max(0,heightAt((cx+0.5)*C,(cz+0.5)*C))+4-P.y, d3=Math.hypot(dh,y), cs=(x*D.x+y*D.y+z*D.z)/d3;
+    const y=Math.max(tideY,heightAt((cx+0.5)*C,(cz+0.5)*C))+4-P.y, d3=Math.hypot(dh,y), cs=(x*D.x+y*D.y+z*D.z)/d3;
     if (Math.acos(clamp(cs,-1,1))>half+m+Math.atan(12/dh)) continue;
     L.push([dh,cx,cz]); }
   L.sort((a,b)=>a[0]-b[0]); if (L.length>320) L.length=320;
@@ -18678,7 +18752,7 @@ canvas.addEventListener('wheel',e=>{ if (!TELE.on) return; e.preventDefault(); e
    The townspeople (people/people.js): in the streets and squares, waiting on the platforms and at the ferry landings,
    and passengers on the trains and the ferries. K raises the population level and Shift+K lowers it, from 0 (no
    one, the level at first) to 9. */
-const PEOPLE=createPeople({ world, origin:ORIGIN, camera, C, topAt, heightAt,
+const PEOPLE=createPeople({ world, origin:ORIGIN, camera, C, topAt:(x,z,y)=>topAt(x,z,y,true), heightAt,
   block:(cx,cz)=>chunks.get(key(cx,cz))||null,
   // a place comes to life once its block is built in full and the blocks round it are built
   ready:(cx,cz)=>{ for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch||(!i&&!j&&ch.lod!==0)) return false; } return true; },
@@ -18740,22 +18814,22 @@ function frame0(now){
     const fx=-Math.sin(yaw), fz=-Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
     const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, ox=player.x, oz=player.z;
     slipStep={ox,oz,dx:vx*dt,dz:vz*dt};
-    if (fly){ player.x+=vx*dt; player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),0); player.vy=0; eyeY=player.y; }
+    if (fly){ player.x+=vx*dt; player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; }
     else if (coveAtXZ(ox,oz)){
       // in a cove the whole step is tried first; where it is refused (the foot of a cliff, the edge of the path, a
       // wall) the step is turned towards the edge, a little more each time and shortened as it turns, so that the
       // walker slides along the edge rather than stopping at it
       const g0=standableAt(ox,oz);
       for (const a of [0,0.3,-0.3,0.6,-0.6,0.9,-0.9,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a), sn=Math.sin(a), k=c*dt, nx=ox+(vx*c-vz*sn)*k, nz=oz+(vx*sn+vz*c)*k, g=standableAt(nx,nz);
-        if (g>=-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g)){ player.x=nx; player.z=nz; break; } } }
+        if (g>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g)){ player.x=nx; player.z=nz; break; } } }
     else { const g0=standableAt(ox,oz); player.x+=vx*dt; const g1=standableAt(player.x,player.z);
       // deep water stops a walker, unless they step off an edge into it deliberately, or are in the air over it
       let offK=null; const offOk=()=>offK??(offK=mode==='street'&&swimStepOffOk(mx,mz));
-      if ((g1<-1.0&&!offOk()) || !coveMoveOk(ox,oz,player.y,g0,player.x,player.z,g1) || steepClimb(ox,oz,player.x,player.z,g1)) player.x=ox;
+      if ((g1<tideY-1.0&&!offOk()) || !coveMoveOk(ox,oz,player.y,g0,player.x,player.z,g1) || steepClimb(ox,oz,player.x,player.z,g1)) player.x=ox;
       const g2=player.x===ox?g0:g1; player.z+=vz*dt; const g3=standableAt(player.x,player.z);
-      if ((g3<-1.0&&!offOk()) || !coveMoveOk(player.x,oz,player.y,g2,player.x,player.z,g3) || steepClimb(player.x,oz,player.x,player.z,g3)) player.z=oz;
+      if ((g3<tideY-1.0&&!offOk()) || !coveMoveOk(player.x,oz,player.y,g2,player.x,player.z,g3) || steepClimb(player.x,oz,player.x,player.z,g3)) player.z=oz;
       // on a narrow path each step along one axis alone may leave it while the step along both stays on it
-      if (player.x===ox && player.z===oz){ const nx=ox+vx*dt, nz=oz+vz*dt, g4=standableAt(nx,nz); if (g4>=-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g4) && !steepClimb(ox,oz,nx,nz,g4)){ player.x=nx; player.z=nz; } }
+      if (player.x===ox && player.z===oz){ const nx=ox+vx*dt, nz=oz+vz*dt, g4=standableAt(nx,nz); if (g4>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g4) && !steepClimb(ox,oz,nx,nz,g4)){ player.x=nx; player.z=nz; } }
       // held on a ledge just climbed, the step is not taken over its far edge: the part of it along the edge is kept
       if (ledgeHold && mode==='street' && !ledgeOk(player.x,player.z)){
         if (ledgeOk(player.x,oz)) player.z=oz; else if (ledgeOk(ox,player.z)) player.x=ox; else { player.x=ox; player.z=oz; } } }
@@ -18793,8 +18867,8 @@ function frame0(now){
   // into the sea: in the air over deep water, the swimmer takes the fall; wading on the seabed, it takes over once the
   // water reaches the thigh
   if (mode==='street' && started){
-    if (!player.grounded && ground<-0.75 && player.holdT<=0) swimJump({x:player.x,y:player.y+1.62,z:player.z,vx:(player.x-player.ox)/Math.max(dt,1e-3),vy:player.vy,vz:(player.z-player.oz)/Math.max(dt,1e-3)});
-    else if (player.grounded && ground<0 && Math.abs(ground-heightAt(player.x,player.z))<0.05 && swimmer.wants(player.x,player.z)) swimEnter(dt); }
+    if (!player.grounded && ground<tideY-0.75 && player.holdT<=0) swimJump({x:player.x,y:player.y+1.62,z:player.z,vx:(player.x-player.ox)/Math.max(dt,1e-3),vy:player.vy,vz:(player.z-player.oz)/Math.max(dt,1e-3)});
+    else if (player.grounded && ground<tideY && Math.abs(ground-heightAt(player.x,player.z))<0.05 && swimmer.wants(player.x,player.z)) swimEnter(dt); }
   }
   // climbing onto a ledge in reach while jumping at it, and sliding off a roof too steep to stand on
   if (!mantleStep(dt) && mode==='street'){ if (moving && ml>0.3) mantleTry(-Math.sin(yaw)*mz+Math.cos(yaw)*mx,-Math.cos(yaw)*mz-Math.sin(yaw)*mx); roofSlide(dt); }
@@ -18890,9 +18964,15 @@ function frame0(now){
   seaFrame(wdt);
   diveFrame(dt,wdt);
   seaUniforms.uTime.value=time;
-  for (const ch of chunks.values()) for (const b of ch.boats){ if (!b.floating) continue;
+  // A boat drawn up on the beach (tidal) rests on the sand, heeled, until the tide has risen round her far enough to
+  // lift her, and comes upright as she floats; she settles again as it falls
+  for (const ch of chunks.values()) for (const b of ch.boats){ if (!b.floating && !b.tidal) continue;
     const p=b.m.position, r=b.m.rotation.y, near=Math.abs(p.x-camera.position.x)<300&&Math.abs(p.z-camera.position.z)<300, W=near?swellAt(p.x,p.z):_swFlat;   // the sea, much reduced inside the harbour, under the gentle bobbing; boats far off only bob
-    p.y=b.y+0.07*Math.sin(time*1.4+b.ph)+W.h; b.m.rotation.z=0.035*Math.sin(time*1.1+b.ph)+0.4*(W.sx*Math.cos(r)-W.sz*Math.sin(r)); b.m.rotation.x=0.022*Math.sin(time*0.8+b.ph*1.7)-0.4*(W.sx*Math.sin(r)+W.sz*Math.cos(r)); }
+    const fy=tideY+0.07*Math.sin(time*1.4+b.ph)+W.h, rz=0.035*Math.sin(time*1.1+b.ph)+0.4*(W.sx*Math.cos(r)-W.sz*Math.sin(r)), rx=0.022*Math.sin(time*0.8+b.ph*1.7)-0.4*(W.sx*Math.sin(r)+W.sz*Math.cos(r));
+    if (!b.tidal){ p.y=b.y+fy; b.m.rotation.z=rz; b.m.rotation.x=rx; continue; }
+    b.lift=smooth((fy-b.y)/0.3); b.afloat=b.lift>0.5;
+    p.y=Math.max(b.y,fy); b.m.rotation.z=lerp(b.roll,rz,b.lift); b.m.rotation.x=rx*b.lift; }
+  for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) f.up();
   updateSailers(wdt); updateTrain(wdt); updateGoods(wdt); updateFerries(wdt); updateFerrySmoke(wdt); gangwayStep(); coachStep(wdt,turn);
   const tx=Math.round(player.x/2)*2, tz=Math.round(player.z/2)*2, ty=Math.round(player.y);
   // T runs the clock forty times as fast; with Shift it runs back at that rate, and the bells do not strike the hours
@@ -19674,7 +19754,7 @@ function gullTopAt(x,z){ let g=walkGround(x,z,1e3); const cx=Math.floor(x/C), cz
       const top=o.roof?o.roof.y0+(o.roof.rise||0)+(o.roof.kind==='spire'?Math.max(o.roof.w,o.roof.d)*1.6:0):o.top; if (top===Infinity||top<=g) continue;
       const lu=obbU(o,x,z); if (Math.abs(lu)<=o.hw+2&&Math.abs(obbV)<=o.hd+2) g=top; } }
   return g; }
-const gullCtx={player,daylight:1,wind:undefined,groundHeight:gullTopAt,seaLevel:0,seaAt:(x,z)=>swellH(x,z),shoreDist:seaDist,boats:gullBoatList,perches:[],paused:false,origin:ORIGIN};
+const gullCtx={player,daylight:1,wind:undefined,groundHeight:gullTopAt,get seaLevel(){ return tideY; },seaAt:(x,z)=>swellH(x,z),shoreDist:seaDist,boats:gullBoatList,perches:[],paused:false,origin:ORIGIN};
 let gullSeed=SEED;
 let gullsOn=true;
 function updateGulls(dt){
@@ -19717,7 +19797,7 @@ function fishBoats(H){
     { const bx=boatBox(idx,x,z,rot,BOAT_GAP/2); if (L.some(f=>obbOverlap(bx,boatBox(f.idx,f.bx,f.bz,f.brot,BOAT_GAP/2),0))) continue; }
     // the hull, with 15 cm to spare, clear of the quay and the shore, as placeBoat requires
     const hw=Bt.half+0.15, va=-Bt.aft-0.15, vf=Bt.fore+0.15, vm=(va+vf)/2; let ok=true;
-    for (const [u,v] of [[-hw,va],[hw,va],[-hw,vf],[hw,vf],[0,va],[0,vf],[-hw,vm],[hw,vm]]) if (heightAtExact(x+c*u+s*v,z-s*u+c*v)>-0.2){ ok=false; break; }
+    for (const [u,v] of [[-hw,va],[hw,va],[-hw,vf],[hw,vf],[0,va],[0,vf],[-hw,vm],[hw,vm]]) if (heightAtExact(x+c*u+s*v,z-s*u+c*v)>-1.0-TIDE_A){ ok=false; break; }
     if (!ok) continue;
     L.push({key:key+':'+sl.q,H,q:sl.q,idx,L:BOATS[idx].L,bx:x,bz:z,brot:rot,ph:hash(H.n,sl.q,4814)*6.28,plan:null,x,z,heading:rot,speed:0,phase:'moored',dz:0,rec:null});
   }
@@ -19857,7 +19937,7 @@ function updateFleet(dt){
     // the boats rise and fall on the sea as the moored ones do, and sit a little by the stern under way
     // a lighter hull than the ferry's, but still averaged over its length and beam and damped
     const hd=f.heading, R=f.ride||(f.ride=newRide()); if (dc<400) hullRide(R,f.x,z,hd,dt,FISH_RIDE);
-    m.position.set(f.x,0.03*Math.sin(time*1.0+f.ph)+R.h,z);
+    m.position.set(f.x,tideY+0.03*Math.sin(time*1.0+f.ph)+R.h,z);
     m.rotation.set(0.012*Math.sin(time*0.8+f.ph)-Math.min(0.03,f.speed*0.006)+R.pitch,hd,0.015*Math.sin(time*0.6+f.ph)+R.roll);
     if (f.speed>0.3 && d<nd){ nd=d; near=f; }
   }
@@ -19989,7 +20069,7 @@ window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
-  sea,farMesh,scene,setTilt,setAO,AO,get aoOn(){ return aoOn; },render,audioState:()=>({ctx:audioCtx&&audioCtx.state,muted,ready:SND.ready,loaded:Object.keys(SND.buf)}),SND,SNDV,SNDS,shore,surfaceAt,startAudio,updateChunks:(x,z)=>updateChunks(x,z,1e9),disposeChunk,farPoint(gi,gj){ COVE_FAST++; try{ return farPoint(gi,gj); } finally{ COVE_FAST--; } },FS,findCitadels(n=3){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK), out=[]; for (let r=0;r<30 && out.length<n;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ if (Math.max(Math.abs(i),Math.abs(j))!==r) continue; const P=peakInfo(i0+i,j0+j); const c=P&&citadelOf(P); if (c){ citHeights(c); out.push({x:P.x,z:P.z,H:P.H,R:P.R,f:c.f,n:c.N,stairs:c.stairs.map(S=>S.length),ring:c.pts.filter((p,i)=>i%15===0).map(p=>({x:p.x,z:p.z,walk:p.walk,ux:p.ux,uz:p.uz,nx:p.nx,nz:p.nz})),stairList:c.stairs.map(S=>({top:S[0],foot:S[S.length-1],n:S.length,steps:S})),gates:c.gates.map(g=>({x:g.x,z:g.z,rot:g.rot,yR:g.yR,top:g.top,main:!!g.main,r:g.r}))}); } } return out; },citadelOf,vRoadX,hRoadZ,findPeak(){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK); for (let r=0;r<30;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const P=peakInfo(i0+i,j0+j); if (P) return P; } return null; },toggleTrain,get tsk(){ return TSK; },get camObj(){ return camera; },get skipRing(){ return skipRing; },get tunVis(){ return tunV.vis; },get tunnelK(){return tunnelK;},get chase(){return chase;},cats,railPerp,railZ,railY,railState,findStation(){ const n0=Math.floor(player.x/ST_SP); for (let k=0;k<200;k++) for (const sg of [1,-1]){ const S=stationInfo(n0+sg*k); if (S) return S; } return null; },findBridge(){ const i0=Math.round(player.x/C); for (let k=0;k<300;k++) for (const sg of [1,-1]){ const X=railCross(i0+sg*k); if (X) return X; } return null; },get view(){return VIEW;},findRail(kind){ for (let x=player.x; x<player.x+6000; x+=8){ if (railState(x)===kind) return {x,z:railZ(x),y:railY(x)}; } return null; },findCountry(kind){ for (let r=0;r<20;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const cx=Math.floor(player.x/C)+i, cz=Math.floor(player.z/C)+j; if (chunkKind(cx,cz)===kind) return {x:cx*C+C/2,z:cz*C+C/2}; } return null; },train,setHour:v=>{hour=v;}, get hour(){ return hour; }, lightHour(h){ hour=h; updateDaylight(); updateShadowFrame(); },
+  sea,farMesh,scene,setTilt,setAO,AO,get aoOn(){ return aoOn; },render,audioState:()=>({ctx:audioCtx&&audioCtx.state,muted,ready:SND.ready,loaded:Object.keys(SND.buf)}),SND,SNDV,SNDS,shore,surfaceAt,startAudio,updateChunks:(x,z)=>updateChunks(x,z,1e9),disposeChunk,farPoint(gi,gj){ COVE_FAST++; try{ return farPoint(gi,gj); } finally{ COVE_FAST--; } },FS,findCitadels(n=3){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK), out=[]; for (let r=0;r<30 && out.length<n;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ if (Math.max(Math.abs(i),Math.abs(j))!==r) continue; const P=peakInfo(i0+i,j0+j); const c=P&&citadelOf(P); if (c){ citHeights(c); out.push({x:P.x,z:P.z,H:P.H,R:P.R,f:c.f,n:c.N,stairs:c.stairs.map(S=>S.length),ring:c.pts.filter((p,i)=>i%15===0).map(p=>({x:p.x,z:p.z,walk:p.walk,ux:p.ux,uz:p.uz,nx:p.nx,nz:p.nz})),stairList:c.stairs.map(S=>({top:S[0],foot:S[S.length-1],n:S.length,steps:S})),gates:c.gates.map(g=>({x:g.x,z:g.z,rot:g.rot,yR:g.yR,top:g.top,main:!!g.main,r:g.r}))}); } } return out; },citadelOf,vRoadX,hRoadZ,findPeak(){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK); for (let r=0;r<30;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const P=peakInfo(i0+i,j0+j); if (P) return P; } return null; },toggleTrain,get tsk(){ return TSK; },get camObj(){ return camera; },get skipRing(){ return skipRing; },get tunVis(){ return tunV.vis; },get tunnelK(){return tunnelK;},get chase(){return chase;},cats,railPerp,railZ,railY,railState,findStation(){ const n0=Math.floor(player.x/ST_SP); for (let k=0;k<200;k++) for (const sg of [1,-1]){ const S=stationInfo(n0+sg*k); if (S) return S; } return null; },findBridge(){ const i0=Math.round(player.x/C); for (let k=0;k<300;k++) for (const sg of [1,-1]){ const X=railCross(i0+sg*k); if (X) return X; } return null; },get view(){return VIEW;},findRail(kind){ for (let x=player.x; x<player.x+6000; x+=8){ if (railState(x)===kind) return {x,z:railZ(x),y:railY(x)}; } return null; },findCountry(kind){ for (let r=0;r<20;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const cx=Math.floor(player.x/C)+i, cz=Math.floor(player.z/C)+j; if (chunkKind(cx,cz)===kind) return {x:cx*C+C/2,z:cz*C+C/2}; } return null; },train,setHour:v=>{hour=v;}, get hour(){ return hour; }, get tide(){ return tideY; }, setTide(y){ tideForce=y; }, tidalBoats(){ const o=[]; for (const ch of chunks.values()) for (const b of ch.boats) if (b.tidal) o.push({x:b.m.position.x,y:b.m.position.y,z:b.m.position.z,rest:b.y,lift:b.lift,roll:b.m.rotation.z,rot:b.m.rotation.y}); return o; }, pontoons(){ const o=[]; for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) if (f.m.isGroup && f.m.children.length>6) o.push({x:f.m.position.x,y:f.m.position.y,z:f.m.position.z}); return o; }, lightHour(h){ hour=h; updateDaylight(); updateShadowFrame(); },
   boatCam(){ for (const ch of chunks.values()) for (const b of ch.boats) if (b.floating) return {x:b.m.position.x,z:b.m.position.z,rot:b.m.rotation.y}; return null; },
   ferries,islandRoute,coastZ,harbourInfo,ferryLanding,ferryPortInfo,hbS,sailers,harbourAt,
   // whether a walker starting at (x0,z0,y0) can reach a point where goal(x,z) holds, under the player's own rules:
