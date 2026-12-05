@@ -3894,10 +3894,19 @@ function addSeat(ch,M,oy,lx,ly,lz,h,kind,back,dir){ if (GEN_LOD===0) (ch.seats||
 // benches round the edge of a square, facing its middle: slats on iron ends, with a back. They draw on their own random
 // sequence and go only where nothing else stands, so the rest of the square is laid out as before
 // the ground kept clear before the doors of the houses of a block and of the blocks round it that stand already
-function doorKeeps(ch){ const out=ch.place.filter(q=>q.door);
-  for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++){ if (!i && !j) continue; const n=chunks.get(key(ch.cx+i,ch.cz+j)); if (n && n!==ch && n.place) for (const q of n.place) if (q.door) out.push(q); }
+// (with the ground before the doors of a church and an art gallery, kept in ch.doorKeep, apart from ch.place so that
+// nothing else of the block is laid out differently)
+function doorKeeps(ch){ const out=[...ch.place.filter(q=>q.door),...(ch.doorKeep||[])];
+  for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++){ if (!i && !j) continue; const n=chunks.get(key(ch.cx+i,ch.cz+j)); if (n && n!==ch && n.place){ for (const q of n.place) if (q.door) out.push(q); if (n.doorKeep) out.push(...n.doorKeep); } }
   return out; }
+// the ground kept clear before a door in the middle of the front of o (half its depth hd), from the front out to
+// depth out, w wide
+function keepFront(ch,o,hd,w,out){ const [x,z]=localToWorld(o,0,hd+out/2); (ch.doorKeep||(ch.doorKeep=[])).push({x,z,hw:w/2,hd:out/2,rot:o.rot}); }
 function addPiazzaBenches(gb,ch,P){
+  // (they are built once the rest of the block is, when the block's height is no longer the square's: it is set to
+  // the square's level while they are, and put back after)
+  const oy=gb.oy; gb.oy=P.level; try{ piazzaBenches(gb,ch,P); } finally { gb.oy=oy; } }
+function piazzaBenches(gb,ch,P){
   const RB=rng(Math.floor(hash(Math.round(P.x*4),Math.round(P.z*4),5507)*4294967296)), wood=hex('#7a5a3a'), iron=hex('#2e2f31');
   const want=P.small?1+Math.floor(RB()*2):2+Math.floor(RB()*3); let n=0;
   for (let t=0;t<24 && n<want;t++){
@@ -6114,6 +6123,7 @@ function genChunk(cx,cz,lod=0){
         ch.obbs.push({x:cxp,z:czp,hw:W/2,hd:L/2,rot,top:Infinity,room:CR||undefined}); ch.place.push(ob); ch.churchOb=ob; ch.churchFoot=tower?[ob,tower]:[ob];
         // the church's walls and the steps before its door, which the square's balustrade must not cross
         ch.churchBody={x:cxp+Math.sin(rot)*0.85,z:czp+Math.cos(rot)*0.85,hw:W/2,hd:L/2+0.85,rot};
+        keepFront(ch,{x:cxp,z:czp,rot},L/2,4.2,2.8);   // the steps, and 1.1 m before them
         if (!CR) ch.circles.push({x:cxp+dx*(L/2),z:czp+dz*(L/2),r:W*0.35,top:Infinity});   // the apse, behind the altar end
         if (tower){ const th=17+R()*6, top=R(); (ch.snd||(ch.snd=[])).push({id:'church_bell',x:tower.x,y:heightAt(tower.x,tower.z)+th-2,z:tower.z});
           house({x:tower.x,z:tower.z,rot,w:S,d:S,h:th,wall:shade(C_.stone,R,0.04),stoneWalls:true,roof:'spire',crenel:false,flag:false,
@@ -6128,7 +6138,8 @@ function genChunk(cx,cz,lod=0){
       const open=GAL_ON;
       for (const ob of gallerySites(cx,cz)){ const {W,L}=ob;
           if (canPlace(ob,0.04,{ignorePiazza:true,maxRange:6})){ const CR=addGallery(gb,ch,ob,P.level,open);
-            ch.obbs.push({x:ob.x,z:ob.z,hw:W/2,hd:L/2,rot:ob.rot,top:Infinity,roof:{kind:'front',y0:P.level+GAL.h,rise:W/2*Math.tan(GAL.pitch),w:W,d:L},room:CR||undefined}); ch.place.push(ob); ch.galleryOb=ob; break; } } }
+            ch.obbs.push({x:ob.x,z:ob.z,hw:W/2,hd:L/2,rot:ob.rot,top:Infinity,roof:{kind:'front',y0:P.level+GAL.h,rise:W/2*Math.tan(GAL.pitch),w:W,d:L},room:CR||undefined}); ch.place.push(ob); ch.galleryOb=ob;
+            keepFront(ch,ob,L/2,2.2,1.6); break; } } }
     // a summit whose village has its church on a higher one keeps a plain square with a market cross
     const feat = P.peak ? (ch.kind==='church'?'none':'cross') : P.small ? pick(R,['small','small','small','well','tree'])
       : ch.kind==='church' ? (R()<0.5?'well':(R()<0.5?'tree':'cross')) : pick(R,['clock','clock','fountain','fountain','pillar','well','cross','tree']);
