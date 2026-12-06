@@ -2895,7 +2895,10 @@ function hgSample(x,z){
   const tx=Math.floor(x/C), tz=Math.floor(z/C), k=tx*1e6+tz; let t=hgTiles.get(k);
   if (!t){ t=new Float32Array(C*C).fill(NaN); hgTiles.set(k,t); if (hgTiles.size>3000) hgTiles.delete(hgTiles.keys().next().value); }
   const o=(z-tz*C)*C+(x-tx*C); let h=t[o];
-  if (h!==h){ h=heightAtExact(x,z); t[o]=h; }
+  // (the value returned is the one kept, at single precision, also the first time: returning the exact height then
+  // made a sample read first by one block differ from the same sample read later by another, so that a stepped
+  // street's treads came out a little differently with the order in which the blocks were built)
+  if (h!==h){ t[o]=heightAtExact(x,z); h=t[o]; }
   return h;
 }
 function heightAtExact(x,z){
