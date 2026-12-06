@@ -1978,13 +1978,12 @@ function gbQuad(gb,P,N,Cl,ia,ib,ic,id,f,surf){ const a=P[ia], b=P[ib], c=P[ic];
   else { gbTri(gb,P[ia],P[ic],P[ib],N[ia],N[ic],N[ib],Cl[ia],Cl[ic],Cl[ib],surf); gbTri(gb,P[ia],P[id],P[ic],N[ia],N[id],N[ic],Cl[ia],Cl[id],Cl[ic],surf); } }
 // the colour of the rock: beds of slightly different tints, streaks of rust below the ledges, darker in the joints and
 // recesses, wet and dark at the waterline
-// a quad with a winding fixed by the caller, so that a strip folded under an overhang keeps one orientation
-// a triangle so thin that it would show only as a shard is left out (its neighbours cover the place)
-function cvSliver(A,B,Cc){ const e=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]), a=e(A,B), b=e(B,Cc), c=e(Cc,A), m=Math.max(a,b,c);
-  const ux=B[0]-A[0], uy=B[1]-A[1], uz=B[2]-A[2], vx=Cc[0]-A[0], vy=Cc[1]-A[1], vz=Cc[2]-A[2], ar=Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx);
-  return m>0.8 && ar/(m*m)<0.02; }
+// a quad with a winding fixed by the caller, so that a strip folded under an overhang keeps one orientation. Every
+// triangle is kept, however thin: where the tops of two neighbouring columns differ by several metres, as at the tip of
+// a narrow arm, the rows of the strip between them are sheared, every triangle of it is long and thin, and leaving such
+// triangles out opened a slit through the face
 function gbQuadW(gb,P,N,Cl,ia,ib,ic,id,flip,surf){
-  const t=(i,j,k)=>{ if (!cvSliver(P[i],P[j],P[k])) gbTri(gb,P[i],P[j],P[k],N[i],N[j],N[k],Cl[i],Cl[j],Cl[k],surf); };
+  const t=(i,j,k)=>gbTri(gb,P[i],P[j],P[k],N[i],N[j],N[k],Cl[i],Cl[j],Cl[k],surf);
   if (!flip){ t(ia,ib,ic); t(ia,ic,id); } else { t(ia,ic,ib); t(ia,id,ic); } }
 function cvRockCol(cv,arc,y,foot,dark){
   const c=new THREE.Color(), bedN=Math.floor((y+arc*cv.dip*0.3+1.6*vnoise(arc*0.05,3,cv.seed+23))/cv.bed), bh=hash(bedN,cv.n,2301);
