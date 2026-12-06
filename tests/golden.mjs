@@ -33,6 +33,7 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`;
    the same arguments. Distances in metres; x runs along the island, z across it; blocks are 40 m. */
 const SETS = {
   seedStrings: ['COAST', 'coast', '  lantern ', '8BO29PK7', '12345', '000000123', '1234567890', 'A', '', 'ÉTÉ', 'A VERY LONG SEED TEXT OF MORE THAN THIRTY-TWO CHARACTERS'],
+  mathPts: { n: 20000, seed: 3 },          // Math's functions, as the browser computes them
   hashArgs: { n: 4000, seed: 1 },          // pseudo-random integer triples, small and large, negative and positive
   rngSeeds: [0, 1, 2, 12345, 4294967295, 2147483648, 987654321], rngLen: 64,
   noisePts: { n: 4000, seed: 2 },          // pseudo-random points, with fbm at 1 to 6 octaves
@@ -50,6 +51,15 @@ function sample(S, dir) {
   // a small generator of its own for the arguments, independent of the game's
   const mk = s => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const put = (key, n, f) => { const a = new Array(n); for (const i of seq(n)) a[i] = f(i); out[key] = a; };
+  // Math's functions as this browser computes them, over arguments of the ranges the generator gives them
+  { const R = mk(S.mathPts.seed), n = S.mathPts.n, m = {};
+    const one = { sin: () => (R() - 0.5) * 2e4, cos: () => (R() - 0.5) * 2e4, tan: () => (R() - 0.5) * 10, asin: () => (R() - 0.5) * 2, atan: () => (R() - 0.5) * 100,
+      exp: () => (R() - 0.5) * 40, log: () => R() * 1000, log1p: () => R() * 50, tanh: () => (R() - 0.5) * 10, sqrt: () => R() * 1e4, round: () => (R() - 0.5) * 20 };
+    for (const k in one) { const a = [], r = []; for (let i = 0; i < n; i++) { const x = one[k](); a.push(x); r.push(Math[k](x)); } m[k] = { a, r }; }
+    { const a = [], r = []; for (let i = 0; i < n; i++) { const x = (R() - 0.5) * 100, y = (R() - 0.5) * 100; a.push([x, y]); r.push(Math.atan2(x, y)); } m.atan2 = { a, r }; }
+    { const a = [], r = []; for (let i = 0; i < n; i++) { const x = R() * 3, y = R() * 4 - 1; a.push([x, y]); r.push(Math.pow(x, y)); } m.pow = { a, r }; }
+    { const a = [], r = []; for (let i = 0; i < n; i++) { const x = (R() - 0.5) * 1e4, y = (R() - 0.5) * 1e4, z = (R() - 0.5) * 1e3; a.push([x, y, z]); r.push(i & 1 ? Math.hypot(x, y, z) : Math.hypot(x, y)); } m.hypot = { a, r }; }
+    out.math = m; }
   out.seedText = S.seedStrings.map(G.seedText); out.seedNumber = S.seedStrings.map(G.seedNumber);
   { const R = mk(S.hashArgs.seed), args = [];
     for (let i = 0; i < S.hashArgs.n; i++) { const sc = [10, 1000, 1e6, 3e9][i & 3]; args.push([Math.floor((R() - 0.5) * 2 * sc), Math.floor((R() - 0.5) * 2 * sc), Math.floor(R() * 5000)]); }
