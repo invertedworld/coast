@@ -953,6 +953,10 @@ node --check /tmp/m.mjs
 
 Setting `window.__freeCam = {p: Vector3, t: Vector3}` places the camera at `p` looking at `t`, overriding the normal camera. Setting it to `null` releases it.
 
+### Golden data
+
+`tests/golden.mjs` (`cd tests && node golden.mjs [--seeds A,B] [--check]`) loads the game in headless Chrome for each seed and writes to `tests/out/golden` what the generator's pure functions return over fixed sets of arguments: `seedText`, `seedNumber`, `hash`, `rng`, `vnoise` and `fbm`, the coast and the railway along the island, `heightAt`, `baseH` and `seaDist` on a 20 m grid, `isVillage`, `highGround` and `kind0` for each block, and the records of the islands and the peaks. It reads them through `window.__village.__gen`. With `--check` each seed is sampled a second time in the reverse order and any value that differs is reported, since a value that depends on the order of the calls would make the data useless as a reference. The data is the reference against which the Unreal edition's generator is tested.
+
 ### Testing notes
 
 - Background browser tabs are throttled to about nine frames per second, which slows anything that depends on the frame loop.
