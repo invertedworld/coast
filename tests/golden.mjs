@@ -25,12 +25,35 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const server = http.createServer((q, r) => {
   const p = path.join(ROOT, decodeURIComponent(new URL(q.url, 'http://x').pathname));
   if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { r.writeHead(404); r.end(); return; }
+  // the page is served with a probe that evaluates an expression in the module's own scope, so that any function of the
+  // generator, not only those the debug hooks carry, can be sampled; the game in the repository is not changed
+  if (path.basename(p) === 'index.html') { const t = fs.readFileSync(p, 'utf8'), k = 'window.__village={';
+    if (!t.includes(k)) { r.writeHead(500); r.end('no hook'); return; }
+    r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(t.replace(k, 'window.__gx=s=>eval(s); ' + k)); return; }
   r.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 
 /* The sets sampled. Kept here, outside the page, so that the manifest records them and the port's tests can rebuild
    the same arguments. Distances in metres; x runs along the island, z across it; blocks are 40 m. */
+/* Probes: further functions of the generator, each sampled over one of the sets of arguments below, through the
+   probe in the page's scope. fn is the source of a function of those arguments. Values that are objects are written
+   without their functions and without the records they link back to. Arguments: x (xLine), xz (the grid), sxz (each
+   shore and the grid at 40 m), cxz (blocks), n:A:B (the integers A to B), sn:A:B (each shore and the integers A to B). */
+const PROBES = [
+  { name: 'ridgeZ', fn: 'ridgeZ', args: 'x' }, { name: 'halfW', fn: 'halfW', args: 'x' },
+  { name: 'mtLevel', fn: 'mtLevel', args: 'x' }, { name: 'mtCrest', fn: 'mtCrest', args: 'x' }, { name: 'mtSpine', fn: 'mtSpine', args: 'x' },
+  { name: 'mtnH', fn: '(x,z)=>mtnH(x,z)', args: 'xz' }, { name: 'peakAdd', fn: 'peakAdd', args: 'xz' },
+  { name: 'islandH', fn: 'islandH', args: 'sxz' }, { name: 'seaRockH', fn: 'seaRockH', args: 'sxz' },
+  { name: 'seaRockInfo', fn: 'seaRockInfo', args: 'sn:-3:3' }, { name: 'ferryPortInfo', fn: 'ferryPortInfo', args: 'sn:-12:12' },
+  { name: 'basinInfo', fn: 'basinInfo', args: 'n:-3:3' }, { name: 'basinLevel', fn: 'basinLevel', args: 'x' },
+  { name: 'baseHnoCove', fn: '(x,z)=>{ NO_COVE++; try{ return baseHr(x,z); } finally{ NO_COVE--; } }', args: 'xz' },
+  { name: 'coastRoadZS', fn: 'x=>coastRoadZ(1,x)', args: 'x' }, { name: 'coastRoadZN', fn: 'x=>coastRoadZ(-1,x)', args: 'x' },
+  { name: 'coastRoadHS', fn: 'x=>coastRoadH(1,x)', args: 'x' }, { name: 'coastRoadHN', fn: 'x=>coastRoadH(-1,x)', args: 'x' },
+  { name: 'harbourInfo', fn: 'harbourInfo', args: 'sn:-12:12' }, { name: 'stationInfo', fn: 'stationInfo', args: 'n:-6:6' },
+  { name: 'railState', fn: 'railState', args: 'x' }, { name: 'coveInfo', fn: 'coveInfo', args: 'sn:-12:12' },
+];
+
 const SETS = {
   seedStrings: ['COAST', 'coast', '  lantern ', '8BO29PK7', '12345', '000000123', '1234567890', 'A', '', 'ÉTÉ', 'A VERY LONG SEED TEXT OF MORE THAN THIRTY-TWO CHARACTERS'],
   mathPts: { n: 20000, seed: 3 },          // Math's functions, as the browser computes them
@@ -45,7 +68,7 @@ const SETS = {
 };
 
 // runs in the page: every value for one seed, in the order given (1) or reversed (-1)
-function sample(S, dir) {
+function sample(S, dir, PR) {
   const G = window.__village.__gen, out = {};
   const seq = n => { const a = [...Array(n).keys()]; return dir < 0 ? a.reverse() : a; };
   // a small generator of its own for the arguments, independent of the game's
@@ -87,6 +110,20 @@ function sample(S, dir) {
   { const P = S.peaks; out.peakInfo = {}; const ij = [];
     for (let i = P.i0; i <= P.i1; i++) for (let j = P.j0; j <= P.j1; j++) ij.push([i, j]); if (dir < 0) ij.reverse();
     for (const [i, j] of ij) out.peakInfo[`${i},${j}`] = plain(G.peakInfo(i, j)); }
+  out.state = { HG: window.__gx('HG'), KO: window.__gx('KO'), NO_COVE: window.__gx('NO_COVE') };
+  out.probes = {};
+  for (const P of PR) {
+    const f = window.__gx('(' + P.fn + ')'), a = P.args, r = [];
+    const val = v => typeof v === 'boolean' ? (v ? 1 : 0) : v && typeof v === 'object' ? plain(v) : v;
+    if (a === 'x') { const L = S.xLine, n = Math.round((L.x1 - L.x0) / L.dx) + 1; for (const i of seq(n)) r[i] = val(f(L.x0 + i * L.dx)); }
+    else if (a === 'xz') { const g = S.grid, nx = Math.round((g.x1 - g.x0) / g.d) + 1, nz = Math.round((g.z1 - g.z0) / g.d) + 1; for (const i of seq(nx * nz)) r[i] = val(f(g.x0 + (i % nx) * g.d, g.z0 + Math.floor(i / nx) * g.d)); }
+    else if (a === 'sxz') { const g = S.grid, d = g.d * 2, nx = Math.round((g.x1 - g.x0) / d) + 1, nz = Math.round((g.z1 - g.z0) / d) + 1, n = nx * nz;
+      for (const i of seq(2 * n)) { const j = i % n; r[i] = val(f(i < n ? 1 : -1, g.x0 + (j % nx) * d, g.z0 + Math.floor(j / nx) * d)); } }
+    else if (a === 'cxz') { const b = S.blocks, nx = b.cx1 - b.cx0 + 1, nz = b.cz1 - b.cz0 + 1; for (const i of seq(nx * nz)) r[i] = val(f(b.cx0 + (i % nx), b.cz0 + Math.floor(i / nx))); }
+    else { const [k, A, B] = a.split(':'), lo = +A, n = +B - lo + 1;
+      if (k === 'n') for (const i of seq(n)) r[i] = val(f(lo + i)) ?? null;
+      else for (const i of seq(2 * n)) r[i] = val(f(i < n ? 1 : -1, lo + i % n)) ?? null; }
+    out.probes[P.name] = r; }
   return out;
 }
 
@@ -106,9 +143,9 @@ async function run(seed, dir) {
   const p = await browser.newPage(); await p.setViewport({ width: 640, height: 360 });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(`${ORIGIN}/index.html?seed=${encodeURIComponent(seed)}`);
-  await p.waitForFunction(() => window.__village && window.__village.__gen && window.__village.__gen.hash, { timeout: 180000 });
+  await p.waitForFunction(() => window.__village && window.__village.__gen && window.__gx, { timeout: 180000 });
   const got = await p.evaluate(s => window.__village.seed, seed);
-  const d = await p.evaluate(sample, SETS, dir); await p.close();
+  const d = await p.evaluate(sample, SETS, dir, PROBES); await p.close();
   if (errs.length) console.warn(`  page errors on ${seed}:`, errs.slice(0, 3));
   return { pageSeed: got, ...d };
 }
@@ -119,6 +156,6 @@ for (const seed of SEEDS) {
   if (CHECK) { const e = await run(seed, -1), D = diff(d, e); if (D.length) { bad++; console.log(`  differs in reverse order:\n   ${D.join('\n   ')}`); } else console.log('  same in reverse order'); }
 }
 const html = fs.readFileSync(path.join(ROOT, 'index.html'));
-fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify({ seeds: SEEDS, sets: SETS, indexSha256: crypto.createHash('sha256').update(html).digest('hex'), made: new Date().toISOString() }, null, 1));
+fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify({ seeds: SEEDS, sets: SETS, probes: PROBES, indexSha256: crypto.createHash('sha256').update(html).digest('hex'), made: new Date().toISOString() }, null, 1));
 await browser.close(); server.close();
 process.exit(bad ? 1 : 0);
