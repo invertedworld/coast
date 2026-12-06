@@ -52,6 +52,13 @@ const PROBES = [
   { name: 'coastRoadHS', fn: 'x=>coastRoadH(1,x)', args: 'x' }, { name: 'coastRoadHN', fn: 'x=>coastRoadH(-1,x)', args: 'x' },
   { name: 'harbourInfo', fn: 'harbourInfo', args: 'sn:-12:12' }, { name: 'stationInfo', fn: 'stationInfo', args: 'n:-6:6' },
   { name: 'railState', fn: 'railState', args: 'x' }, { name: 'coveInfo', fn: 'coveInfo', args: 'sn:-12:12' },
+  { name: 'cutW', fn: 'cutW', args: 'x' }, { name: 'portalDist', fn: 'portalDist', args: 'x' }, { name: 'roadDist', fn: 'roadDist', args: 'xz' },
+  { name: 'headlandLight', fn: 'headlandLight', args: 'sn:-6:6' }, { name: 'islandLight', fn: 'islandLight', args: 'sn:-8:8' }, { name: 'rockLight', fn: 'rockLight', args: 'sn:-3:3' },
+  { name: 'islandRoute', fn: '(sd,m)=>{ const R=islandRoute(sd,m), p=R&&R.loop.pts; return R&&{stops:R.stops,jetty:R.jetty,len:R.loop.len,n:p.length,stopI:R.loop.stopI,p0:p[0],pm:p[p.length>>1]}; }', args: 'sn:-8:8' },
+  { name: 'chunkKind', fn: 'chunkKind', args: 'cxz' }, { name: 'piazzaInfo', fn: 'piazzaInfo', args: 'cxz' },
+  { name: 'alleyInfo', fn: '(cx,cz)=>alleyInfo(cx,cz).map(A=>({dir:A.dir,hw:A.hw,f0:A.f(cx*C),f1:A.f(cx*C+17)}))', args: 'cxz' },
+  { name: 'citadel', fn: 'i=>{ const r=[]; for (let j=-9;j<=9;j++){ const P=peakInfo(i,j), c=P&&citadelOf(P); r.push(c&&{N:c.N,f:c.f,x0:c.x0,x1:c.x1,z0:c.z0,z1:c.z1,gates:c.gates.map(g=>[g.k,g.x,g.z,g.r,g.rot,g.main?1:0]),foot:c.foot.map(o=>[o.x,o.z,o.hw,o.hd,o.rot]),tops:c.pts.map(p=>p.top),stairs:c.stairs.map(S=>S.length)}); } return r; }', args: 'n:-14:14' },
+  { name: 'heightAtWide', fn: '(x,z)=>heightAt(x*4+7,z*1.5+3)', args: 'xz' },
 ];
 
 const SETS = {
