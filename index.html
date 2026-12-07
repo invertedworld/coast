@@ -382,6 +382,7 @@ import { Cat, catRimUniforms } from './cat/cat.js';
 import { createPhoto } from './photo/camera.js';
 import { pickPictures, pictureGlow } from './photo/artgallery.js';
 import { createPeople } from './people/people.js';
+import { createFauna } from './fauna/fauna.js';
 
 /* ================= random & noise ================= */
 // The island grows from a seed, which may be any text of up to SEED_MAX characters, kept in capitals. A seed of digits
@@ -3870,7 +3871,10 @@ function winBuried(H,oy,x,ys,z,ry,w){
 }
 // a window pane, drawn without its inner face, so that from inside a room the window can be seen out of but from
 // the street it cannot be seen into; a house that can be entered records its windows for its rooms
+// the openings of the house being built, in its own frame, for the creatures that climb its walls (HOUSE_OPEN, see addHouse)
+let HOUSE_OPEN=null;
 function addWin(gb,H,x,y,z,ry,w=0.5,h=0.78,shut=null,room=null){
+  if (HOUSE_OPEN) HOUSE_OPEN.push({x,y,z,ry,w,h});
   if (winBuried(H,gb.oy,x,y-h/2,z,ry,w)) return;
   gb.add(T.boxC5, mm(H,mat(x,y,z,w,h,0.12,ry)), C_.win, null, Math.random()<0.5?5:10);
   if (room) room.wins.push({x,y,z,ry,w,h});
@@ -4526,8 +4530,13 @@ const FL_LEAF={ zonal:hex('#4d7a32'), zone:hex('#3a3a1e'), ivy:hex('#3f7a2c'), p
   valerian:hex('#7a9682'), lavender:hex('#8a9c84'), poppy:hex('#6f8f3c'), daisy:hex('#5f8a36') };
 const FL_V=(x,y,z)=>new THREE.Vector3(x,y,z), FL_UP=new THREE.Vector3(0,1,0);
 // the builder for one plant: local points carried by M into the block
+// the heads of the flowers of a block built at full detail are recorded in ch.flowers as {kind,x,y,z} in world
+// coordinates (y their height), for the butterflies and bees (fauna/fauna.js); FL_CAP is that list while the block
+// is built and FL_KIND the kind of plant being drawn. Recording draws nothing and takes nothing from R.
+let FL_CAP=null, FL_KIND='flower';
 function flB(gb,M,R){
   const V=FL_V, w=v=>v.clone().applyMatrix4(M);
+  const cap=p=>{ if (FL_CAP && gb.lod===0){ const q=w(p); FL_CAP.push({kind:FL_KIND,x:q.x,y:q.y+gb.oy,z:q.z}); } };
   const tri=(a,b,c,col,both=true)=>gb.tri2(w(a),w(b),w(c),col,both);
   const quad=(a,b,c,d,col,both=true)=>{ const A=w(a), B=w(b), Cq=w(c), D=w(d); gb.tri2(A,B,Cq,col,both); gb.tri2(A,Cq,D,col,both); };
   // a stalk of three sides from p to q, t thick
@@ -4537,14 +4546,14 @@ function flB(gb,M,R){
     for (let i=0;i<3;i++){ const a=c[i], b=c[(i+1)%3]; quad(V().addVectors(p,a),V().addVectors(q,a),V().addVectors(q,b),V().addVectors(p,b),col,false); } };
   const across=n=>{ const u=Math.abs(n.y)<0.9?FL_UP:V(1,0,0), a=V().crossVectors(n,u).normalize(); return [a,V().crossVectors(n,a).normalize()]; };
   // a flower of k petals facing n, each petal a diamond cupped up by cup, round an eye of another colour
-  const flower=(c,n,size,k,col,eye,cup=0.15,thin=0.42,both=true)=>{ n=n.clone().normalize(); const [a,b]=across(n), a0=R()*6.283;
+  const flower=(c,n,size,k,col,eye,cup=0.15,thin=0.42,both=true)=>{ cap(c); n=n.clone().normalize(); const [a,b]=across(n), a0=R()*6.283;
     for (let i=0;i<k;i++){ const t=a0+i*6.283/k, d=V().addScaledVector(a,Math.cos(t)).addScaledVector(b,Math.sin(t)), s=V().crossVectors(n,d);
       const tip=V().copy(c).addScaledVector(d,size).addScaledVector(n,size*cup), mid=V().copy(c).addScaledVector(d,size*0.5).addScaledVector(n,size*cup*0.3);
       quad(c,V().copy(mid).addScaledVector(s,-size*thin*0.5),tip,V().copy(mid).addScaledVector(s,size*thin*0.5),shade(col,R,0.06),both); }
     if (eye){ const e=size*0.28, p=V().copy(c).addScaledVector(n,size*0.05); for (let i=0;i<4;i++){ const t0=i*1.5708, t1=t0+1.5708;
       tri(p,V().copy(p).addScaledVector(a,Math.cos(t0)*e).addScaledVector(b,Math.sin(t0)*e),V().copy(p).addScaledVector(a,Math.cos(t1)*e).addScaledVector(b,Math.sin(t1)*e),eye,false); } } };
   // a round head of small flowers, each of four triangular petals, facing up
-  const head=(c,r,n,col,size)=>{ for (let i=0;i<n;i++){ const u=R()*2-1, t=R()*6.283, s=Math.sqrt(1-u*u)*0.9, d=V(Math.cos(t)*s,Math.abs(u)*0.8+0.35,Math.sin(t)*s).normalize(), p=V().copy(c).addScaledVector(d,r);
+  const head=(c,r,n,col,size)=>{ cap(V().copy(c).add(V(0,r,0))); for (let i=0;i<n;i++){ const u=R()*2-1, t=R()*6.283, s=Math.sqrt(1-u*u)*0.9, d=V(Math.cos(t)*s,Math.abs(u)*0.8+0.35,Math.sin(t)*s).normalize(), p=V().copy(c).addScaledVector(d,r);
     const [a,b]=across(d), a0=R()*6.283, col2=shade(col,R,0.08), sz=size*(0.8+R()*0.4);
     for (let k=0;k<4;k++){ const t0=a0+k*1.5708; tri(p,V().copy(p).addScaledVector(a,Math.cos(t0-0.45)*sz).addScaledVector(b,Math.sin(t0-0.45)*sz),V().copy(p).addScaledVector(a,Math.cos(t0+0.45)*sz).addScaledVector(b,Math.sin(t0+0.45)*sz),col2,false); } } };
   const frame=(d,up)=>{ d=d.clone().normalize(); const s=V().crossVectors(d,up).normalize(); return [d,s,V().crossVectors(s,d).normalize()]; };
@@ -4567,7 +4576,7 @@ function flB(gb,M,R){
   const disc=(y,r,n,col,down=false)=>{ const o=V(0,y,0); for (let i=0;i<n;i++){ const t0=i/n*6.283, t1=(i+1)/n*6.283, a=V(Math.cos(t1)*r,y,Math.sin(t1)*r), b=V(Math.cos(t0)*r,y,Math.sin(t0)*r); if (down) tri(o,b,a,col,false); else tri(o,a,b,col,false); } };
   // a low mass of leaves, standing in for a plant beyond full detail
   const mass=(x,y,z,r,h,col)=>{ const f=gb.force; gb.force=true; try { gb.add(T.ico, M.clone().multiply(mat(x,y,z,r*2,h*2,r*2)), col, null); } finally { gb.force=f; } };
-  return {V,tri,quad,rod,flower,head,blade,round,ring,disc,mass};
+  return {V,tri,quad,rod,flower,head,blade,round,ring,disc,mass,cap};
 }
 const FL_W={ ovate:u=>0.32*Math.sin(Math.PI*Math.pow(u,0.75)), lance:u=>0.15*Math.sin(Math.PI*Math.pow(u,0.85)), linear:u=>0.11*Math.sin(Math.PI*Math.pow(u,0.4)),
   spoon:u=>0.26*Math.sin(Math.PI*Math.pow(u,1.9)), cut:u=>0.24*Math.sin(Math.PI*u)*(0.35+0.65*Math.abs(Math.sin(4.5*Math.PI*u))) };
@@ -4587,7 +4596,7 @@ function flZonal(F,base,rad,hgt,col,nL,nH,R,both,lk=1){ const {V}=F;
 // a hanging basket on its bracket, in the frame of a wall: the fixing at the origin, the wall the plane z = 0, the
 // basket hanging out along +z. kind: geranium, petunia or ivy (ivy-leaved geraniums)
 function flBasket(gb,M,R,kind){
-  const F=flB(gb,M,R), {V}=F, lod=gb.lod;
+  FL_KIND=kind; const F=flB(gb,M,R), {V}=F, lod=gb.lod;
   const cols=(kind==='geranium'?pick(R,[FL_GER.red,FL_GER.pink,FL_GER.coral]):kind==='ivy'?['#e46aa4','#d9579a','#ef8bbb','#c43a78']:pick(R,[['#7a3a9c','#a23f9e','#f3eef2','#c63a8c'],['#c63a8c','#e05a9a','#f3eef2']])).map(hex);
   // the bracket: a plate on the wall, an arm out to a hook, a stay under it
   segBoxM(gb,M,[0,-0.16,0.01],[0,0.14,0.01],0.05,0.02,FL_IRON); segBoxM(gb,M,[0,0,0.02],[0,0,0.44],0.022,0.022,FL_IRON); segBoxM(gb,M,[0,-0.14,0.02],[0,-0.005,0.26],0.016,0.016,FL_IRON);
@@ -4634,7 +4643,7 @@ const FL_POT_COL={ terra:['#c8714a','#b5603d','#d48a5e','#c06848','#d9a080'], gl
   wash:['#f2efe8','#e9e4da'], tin:['#3f6f9a','#5a8a4a','#c9473a','#d9b040','#e8e4dc'] };
 const FL_POT_SHAPES=['pot','pot','pot','tom','bowl','jar','square','tin'];
 function flPot(gb,M,R,s=1){
-  const F=flB(gb,M,R), {V}=F, shape=pick(R,FL_POT_SHAPES), q=R(), lod=gb.lod;
+  FL_KIND='pot'; const F=flB(gb,M,R), {V}=F, shape=pick(R,FL_POT_SHAPES), q=R(), lod=gb.lod;
   const fin=shape==='tin'?'tin':q<0.62?'terra':q<0.85?'glaze':'wash', col=shade(hex(pick(R,FL_POT_COL[fin])),R,0.04), rim=col.clone().multiplyScalar(1.07), n=lod>0?6:shape==='square'?4:10;
   let top=0.3*s, r=0.16*s;
   if (shape==='pot'){ F.ring(0.12*s,0,0.16*s,0.25*s,n,col); F.ring(0.175*s,0.25*s,0.175*s,0.3*s,n,rim); F.ring(0.16*s,0.25*s,0.175*s,0.25*s,n,rim); F.ring(0.175*s,0.3*s,0.155*s,0.3*s,n,rim); }
@@ -4656,22 +4665,22 @@ function flPot(gb,M,R,s=1){
   return {top,r};
 }
 // lavender of scale k at base: short shoots of narrow leaves make the cushion, and the spikes rise out of it
-function flLavender(F,base,k,R){ const {V}=F, r=0.34*k, spike=['#7b62b5','#8a6fc2','#6d55a6','#9479cc'].map(hex), stalk=hex('#8e9a74');
+function flLavender(F,base,k,R){ FL_KIND='lavender'; const {V}=F, r=0.34*k, spike=['#7b62b5','#8a6fc2','#6d55a6','#9479cc'].map(hex), stalk=hex('#8e9a74');
   for (let i=0;i<Math.round(48*k*k+8);i++){ const t=R()*6.283, q=Math.sqrt(R())*r*0.5, p0=V(base.x+Math.cos(t)*q,base.y,base.z+Math.sin(t)*q), lean=0.35+0.9*q/r;
     const d=V(Math.cos(t)*lean,1,Math.sin(t)*lean).normalize(), L=(0.1+R()*0.08)*k, a0=R()*6.283; F.rod(p0,V().copy(p0).addScaledVector(d,L),0.006,stalk);
     for (let j=1;j<=2;j++){ const p=V().copy(p0).addScaledVector(d,L*j/2); for (let m=0;m<3;m++){ const a=a0+m*2.094+j; F.blade(p,V(Math.cos(a),0,Math.sin(a)).addScaledVector(d,0.7),d,0.085*k,u=>0.15*Math.sin(Math.PI*Math.pow(u,0.4)),shade(FL_LEAF.lavender,R,0.07),{seg:2,fold:0.2,droop:0.2}); } } }
   for (let i=0;i<Math.round(40*k*k+4);i++){ const t=R()*6.283, q=Math.sqrt(R())*r*0.7, p=V(base.x+Math.cos(t)*q,base.y+0.1*k,base.z+Math.sin(t)*q), lean=0.15+0.9*q/r, L=0.36*k*(0.8+R()*0.4);
     const d=V(Math.cos(t)*lean,1,Math.sin(t)*lean).normalize(), s0=V().copy(p).addScaledVector(d,L*0.6), top=V().copy(p).addScaledVector(d,L);
-    F.rod(p,s0,0.005,stalk); F.rod(s0,top,0.026,shade(pick(R,spike),R,0.08)); } }
+    F.rod(p,s0,0.005,stalk); F.rod(s0,top,0.026,shade(pick(R,spike),R,0.08)); if (i%3===0) F.cap(top); } }
 // red valerian at a point on the ground
-function flValerian(gb,M,R){ const F=flB(gb,M,R), {V}=F, col=hex(pick(R,['#c8344a','#d24058','#d6607a','#b8304a'])), lf=FL_LEAF.valerian;
+function flValerian(gb,M,R){ FL_KIND='valerian'; const F=flB(gb,M,R), {V}=F, col=hex(pick(R,['#c8344a','#d24058','#d6607a','#b8304a'])), lf=FL_LEAF.valerian;
   if (gb.lod>0){ F.mass(0,0.12,0,0.15,0.12,lf); F.mass(0,0.4,0,0.14,0.08,col); return; }
   for (let i=0;i<6;i++){ const t=i/6*6.283+R()*0.4; F.blade(V(Math.cos(t)*0.03,0.01,Math.sin(t)*0.03),V(Math.cos(t),0.55,Math.sin(t)),FL_UP,0.09+R()*0.04,FL_W.lance,lf,{fold:0.3,droop:0.5}); }
   for (let i=0;i<6;i++){ const t=R()*6.283, r=R()*0.1, L=0.3+R()*0.25, lean=0.1+R()*0.3, p=V(Math.cos(t)*r,0.02,Math.sin(t)*r), at=u=>V(p.x+Math.cos(t)*lean*L*u*u,p.y+L*u,p.z+Math.sin(t)*lean*L*u*u);
     let p0=p, rot=R()*3; for (let k=1;k<=3;k++){ const p1=at(k/3); F.rod(p0,p1,0.007,lf); if (k<3) for (const sd of [0,Math.PI]) F.blade(p1,V(Math.cos(rot+sd),0.4,Math.sin(rot+sd)),FL_UP,0.08,FL_W.lance,lf,{seg:2,fold:0.3,droop:0.3}); rot+=Math.PI/2; p0=p1; }
     F.head(at(1),0.03,9,col,0.018); } }
 // a patch of wild flowers r metres across at a point on the ground: poppies, white and yellow daisies, borage, grass
-function flWild(gb,M,R,r,hAt){ const F=flB(gb,M,R), {V}=F, grass=[hex('#7f9445'),hex('#8f9a53'),hex('#6f8a3c')];
+function flWild(gb,M,R,r,hAt){ FL_KIND='wild'; const F=flB(gb,M,R), {V}=F, grass=[hex('#7f9445'),hex('#8f9a53'),hex('#6f8a3c')];
   const at=()=>{ const t=R()*6.283, q=Math.sqrt(R())*r, x=Math.cos(t)*q, z=Math.sin(t)*q; return [x,hAt(x,z),z,q/r]; };
   if (gb.lod>0) return;
   for (let i=0;i<Math.round(r*r*12);i++){ const [x,y,z]=at(), col=pick(R,grass); for (let k=0;k<4;k++){ const a=R()*6.283, l=0.08+R()*0.14, lean=0.3+R()*0.5, w=0.012, s=V(-Math.sin(a)*w,0,Math.cos(a)*w);
@@ -4798,6 +4807,7 @@ function streetTread(x,z,m=0){ let t=null; const cx=Math.floor(x/C), cz=Math.flo
 // the tall windows of a station's ticket hall, along its front either side of the door and along its back
 const ST_WIN_F=[-2.1,2.1], ST_WIN_B=[-4.6,-1.6,1.6,4.6];
 function addHouse(gb,ch,R,o){
+  const opens=[]; HOUSE_OPEN=gb.lod===0?opens:null;
   const w=o.w, d=o.d, h=o.h;
   let base=o.base;
   if (base===undefined){
@@ -4917,6 +4927,10 @@ function addHouse(gb,ch,R,o){
       for (let k=0;k<n;k+=2){ const xx=-span/2+0.25+(k+0.5)*(span-0.5)/n, a=o.rot+s*Math.PI/2, [mx,mz]=localToWorld({x:o.x,z:o.z,rot:a},xx,off);
         ch.obbs.push({x:mx,z:mz,hw:0.21,hd:0.15,rot:a,top:base+h+1.0,bot:base+h}); } } }   // too high to step onto
   ch.obbs.push(ob); ch.place.push(ob);
+  // its walls as the creatures see them (fauna/fauna.js): the box, the height of its floor and eaves, the door and
+  // the windows; kept apart from the colliders
+  if (gb.lod===0) (ch.faces||(ch.faces=[])).push({x:o.x,z:o.z,hw:w/2,hd:d/2,rot:o.rot,base,h,doorX,open:opens,tower:!!o.tower,kind:o.kind||'house'});
+  HOUSE_OPEN=null;
   return ob;
 }
 // the masonry over an arch and the smooth vault beneath it: M stands at the middle of the springing line, the span (2
@@ -6010,7 +6024,8 @@ function genChunk(cx,cz,lod=0){
   // a basin's floor holds a village: low houses of one or two storeys with gardens and gaps between them, no towers
   // and no raised terraces
   const sparse=basinFloor(cx,cz);
-  const ch={lod,field:null,cx,cz,obbs:[],circles:[],place:[],placeCircles:[],kind:chunkKind(cx,cz),piazza:null,alleys:[],garden:null,checker:null,boats:[],glow:[]};
+  const ch={lod,field:null,cx,cz,obbs:[],circles:[],place:[],placeCircles:[],kind:chunkKind(cx,cz),piazza:null,alleys:[],garden:null,checker:null,boats:[],glow:[],flowers:[]};
+  FL_CAP=lod===0?ch.flowers:null;
   const gb=new GB(lod), saint=pick(R,SAINTS), MR=peakNear(xc,zc,1.15)?7.5:4.6;
   if (lod>=2) gb.glow=ch.glow;
   // a bridge carrying a street over the railway is straight while the street may curve, so its footprint (deck,
@@ -6608,9 +6623,9 @@ function genChunk(cx,cz,lod=0){
 
   /* --- wild flowers and lavender in open country, on their own random sequence --- */
   if (COUNTRY.has(ch.kind) && ch.kind!=='farm' && gb.lod===0){
-    const RF=rng(Math.floor(hash(cx,cz,9301)*4294967296)), want=ch.kind==='olives'?1:ch.kind==='mount'?2:3;
+    const RF=rng(Math.floor(hash(cx,cz,9301)*4294967296)), want=ch.kind==='olives'?2:ch.kind==='mount'?4:6;
     let made=0;
-    for (let t=0;t<14 && made<want;t++){ const lav=RF()<0.35, r=lav?0.45:0.9+RF()*0.9, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
+    for (let t=0;t<30 && made<want;t++){ const lav=RF()<0.35, r=lav?0.45:0.9+RF()*0.9, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
       if (h<1.2 || (ch.kind==='mount' && h>320) || coveShaped(x,z) || roadDist(x,z)<r+0.8 || railPerp(x,z)<r+8) continue;
       if (Math.abs(heightAt(x+r,z)-heightAt(x-r,z))>r*0.9 || Math.abs(heightAt(x,z+r)-heightAt(x,z-r))>r*0.9) continue;
       if (ch.place.some(o=>obbCircleDist(o,x,z)<r+0.2) || ch.obbs.some(o=>obbCircleDist(o,x,z)<r+0.3) || ch.circles.some(c=>Math.hypot(c.x-x,c.z-z)<c.r+r)) continue;
@@ -7023,6 +7038,7 @@ function genChunk(cx,cz,lod=0){
     for (const o of ch.obbs){ const e=Math.hypot(o.hw,o.hd); r=Math.max(r,x0b-(o.x-e),(o.x+e)-(x0b+C),z0b-(o.z-e),(o.z+e)-(z0b+C)); }
     for (const c of ch.circles) r=Math.max(r,x0b-(c.x-c.r),(c.x+c.r)-(x0b+C),z0b-(c.z-c.r),(c.z+c.r)-(z0b+C));
     ch.reach=r; }
+  FL_CAP=null;
   return ch;
 }
 
@@ -11560,7 +11576,7 @@ function createDinghy(parent, opts={}){
           for Snell's window), bright (0..1), shadow {map, matrix} (the sun's shadow map texture and matrix, for the
           shafts and the caustics; optional), offset (Vector3: the world less the drawn positions, Coast's floating
           origin; optional), scene or parent (the group the surface, the specks and the spray hang in: in Coast,
-          world), low (0..1: how near the swimmer is to the end of a breath), paused
+          world), paused
    UW.render(renderer, scene, camera, drawAbove) -> true when it drew the frame (the lens is under the water, or
           the waterline crosses it), false when the host should draw it as usual. drawAbove(target) is the host's own
           frame above the water drawn to the screen (target null) exactly as it draws it otherwise, for the split
@@ -11582,8 +11598,8 @@ function createDinghy(parent, opts={}){
    ripples, giving the shafts. A last pass reconstructs each pixel's position from the depth and applies the
    water: the light that reaches its depth (red absorbed first), caustics from the ripples' Jacobian, the
    extinction along the line of sight and the light scattered into it (sampled one mean free path from the eye),
-   then a white balance that the eye's adaptation would give, fading with range, and the narrowing and
-   darkening of the view as breath runs out. The surface is drawn from below by its own mesh, riding the same
+   then a white balance that the eye's adaptation would give, fading with range, and a slight darkening of the
+   view towards its edges. The surface is drawn from below by its own mesh, riding the same
    Gerstner waves as the sea: inside the critical angle of 48.6 degrees (asin 1/1.333) the sky is refracted into Snell's window,
    and outside it the surface is a mirror of the water beneath, with the exact Fresnel term giving the edge.
    Drifting particles are drawn round the eye. A material may draw its own caustics (the seabed's does, on its
@@ -11673,9 +11689,9 @@ function createUnderwater(renderer, opts={}){
         gl_FragColor=vec4(acc,dist); }`});
 
   const compMat=new THREE.ShaderMaterial({uniforms:Object.assign({tCol:{value:sceneRT.texture},tRay:{value:rayRT.texture},uRayTex:{value:new THREE.Vector2(1,1)},uRayOn:{value:1},
-      uWB:{value:new THREE.Vector3(1,1,1)},uExpo:{value:1},uLow:{value:0},uPulse:{value:0},uImm:{value:0},uAspect:{value:1},uCausOn:{value:1}},PU,U),vertexShader:PV,depthTest:false,depthWrite:false,
+      uWB:{value:new THREE.Vector3(1,1,1)},uExpo:{value:1},uImm:{value:0},uAspect:{value:1},uCausOn:{value:1}},PU,U),vertexShader:PV,depthTest:false,depthWrite:false,
     fragmentShader:`#include <packing>
-      ${GLSL} ${RECON} uniform sampler2D tCol, tRay; uniform vec2 uRayTex; uniform vec3 uWB; uniform float uRayOn, uExpo, uLow, uPulse, uImm, uAspect, uCausOn; varying vec2 vUv;
+      ${GLSL} ${RECON} uniform sampler2D tCol, tRay; uniform vec2 uRayTex; uniform vec3 uWB; uniform float uRayOn, uExpo, uImm, uAspect, uCausOn; varying vec2 vUv;
       void main(){
         float d=texture2D(tDepth,vUv).x; vec4 c4=texture2D(tCol,vUv); vec3 col=c4.rgb;
         bool own=c4.a<0.75;   // the seabed draws its own caustics
@@ -11703,13 +11719,10 @@ function createUnderwater(renderer, opts={}){
         // the eye adapts to the water's colour and to the dark, most for what is near
         float wbW=0.3+0.7*exp(-min(dist,200.0)/13.0);
         col*=mix(vec3(1.0),uWB,wbW)*uExpo;
-        // breath: the view narrows and darkens at its edges, with each beat of the heart
+        // the view darkens a little towards its edges
         vec2 q=(vUv-0.5)*vec2(uAspect,1.0); float r=length(q);
-        float r0=mix(0.95,0.26,uLow)-uPulse*0.05*uLow;
-        float vig=smoothstep(r0,r0+0.42+0.2*(1.0-uLow),r);
-        float lum=dot(col,vec3(0.3,0.5,0.2));
-        col=mix(col,vec3(lum)*0.6,vig*uLow*0.7)*(1.0-vig*(0.15+0.62*uLow))*(1.0-0.08*uLow);
-        col*=1.0-0.16*smoothstep(0.35,1.0,r);
+        float vig=smoothstep(0.95,1.37,r);
+        col*=(1.0-vig*0.15)*(1.0-0.16*smoothstep(0.35,1.0,r));
         // going under: the frame fades in from the colour of the surface just broken
         col=mix(col,uwWater(vec3(0.0,0.6,0.0),uSurfY)*1.25,uImm*0.4);
         gl_FragColor=vec4(col,1.0);
@@ -11917,7 +11930,7 @@ ${GLSL} uniform float uPx; attribute vec2 aPar; varying float vA;
     compMat.uniforms.uExpo.value=Math.min(3,1/Math.pow(Math.max(Math.sqrt(tr3[1]*tr3[2]),0.02),0.5));
     // and to the light of the hour: the sun low or gone, the eye opens up
     { const lum=U.uSunCol.value.g*Math.max(_sw.y,0)*3+U.uSkyCol.value.g; compMat.uniforms.uExpo.value*=cl(Math.pow(1.25/Math.max(lum,0.05),0.6),1,3.5); }
-    compMat.uniforms.uLow.value=cl(ctx.low||0,0,1); compMat.uniforms.uPulse.value=ctx.pulse||0; compMat.uniforms.uImm.value=st.imm*st.imm*(3-2*st.imm);
+    compMat.uniforms.uImm.value=st.imm*st.imm*(3-2*st.imm);
     compMat.uniforms.uRayOn.value=O.rays&&O.shafts>0?1:0; rayMat.uniforms.uRayAmt.value=O.shafts; compMat.uniforms.uCausOn.value=O.caustics?1:0;
     // the surface and the specks are drawn round the eye; they join the scene only while the eye is under the water
     const host=ctx.parent||ctx.scene; if (host && st.attached!==host){ host.add(surf,parts,spray); st.attached=host; }
@@ -12416,7 +12429,7 @@ function createSeabedLife(parent, opts={}){
 /* ================= end of seabed life ================= */
 
 /* ================= swimmer =================
-   A swimmer for Coast: wading, swimming at the surface, diving, breath, and getting in and out of the sea.
+   A swimmer for Coast: wading, swimming at the surface, diving, and getting in and out of the sea.
    Everything below this line and above the matching closing line is self-contained and needs only THREE.
 
    const S=createSwimmer(opts)
@@ -12427,8 +12440,7 @@ function createSeabedLife(parent, opts={}){
            radius r), exits [{x, z, top, ox, oz, dir}] (ladders: the foot at x,z, the top at height top, the place
            stepped out to ox,oz, and dir the heading from the water towards the ladder), waveAmp() (the height of the
            waves' crests above the mean, for how deep a dive goes before control returns), seaLevel (0), eye (1.62:
-           the walker's eye height), breath (s, 75), onSound(kind, value): 'dive', 'surface', 'gasp', 'splash',
-           'beat' (value: how low the breath is), 'climb'; for 'splash' the value is the strength of the
+           the walker's eye height), onSound(kind, value): 'dive', 'surface', 'splash', 'climb'; for 'splash' the value is the strength of the
            entry from its speed, 0 for a step off a low quay to 1 for a jump from a ferry's deck
    S.wants(x,z)               true where a walker has waded deep enough to start swimming (the water at the
                               thigh, 0.75 m); the host then calls S.enter
@@ -12438,38 +12450,37 @@ function createSeabedLife(parent, opts={}){
                               walker takes over there (y is the ground)
      input: fwd (-1..1), strafe (-1..1, right positive), rise (+1 Space, -1 the dive key), sprint, yaw, pitch (the
             view, as the camera's: forward is (-sin yaw, -cos yaw))
-   S.eye(camera)              places the camera      S.setOptions({breath, breathOn})
+   S.eye(camera)              places the camera      S.setOptions(o)
    S.state  {under (true while the view should be the underwater one: set when the eye first goes below the surface
              on a dive and held until the swimmer surfaces), mode ('out', 'surface', 'under', 'fall', 'climb'), x, y, z, depth (of the eye under the surface),
-             water (depth of water), air (0..1), low (0..1: how near the breath is to its end), pulse (0..1, the
-             heartbeat), exhausted}
+             water (depth of water)}
 
    One body of rules carries the swimmer from the shallows to the bottom. At the surface the feet find the bottom
    as the water shoals: between 1.5 m and 1.05 m of water the eye rises from just over the surface to standing
    height and the pace changes from swimming to wading, and below 0.6 m the walker takes over, so that walking in
    and walking out are the same movement. Diving is by looking down while swimming forward, or by the dive key, and is decisive: the swimmer goes down to
    1.35 m below the trough of the waves before the controls return, and is under until surfacing, which is by
-   rising to within 0.3 m of the surface (Space, swimming up, or the breath running out); the head then comes out
+   rising to within 0.3 m of the surface (Space, or swimming up); the head then comes out
    and rides the waves a few centimetres above a smoothed surface, so that the steeper crests wash up across the
    lower part of the view (the host's view splits at the waterline) while the eye itself stays above the water.
    Under the water the swimmer moves along the view against a drag that grows with the square of the speed,
    with a lag on the thrust for the water carried along, so that letting go coasts gently to rest; a free diver
-   is buoyant near the surface and a little heavy at depth. A breath lasts about 75 s; at its end the swimmer is
-   carried gently up to the surface, never further. */
+   is buoyant near the surface and a little heavy at depth. The swimmer may stay under the water for as long as
+   the player wishes. */
 function createSwimmer(opts={}){
-  const O=Object.assign({groundAt:null,surfaceAt:null,normalAt:null,standAt:null,collide:null,exits:[],seaLevel:0,eye:1.62,breath:75,breathOn:true,onSound:null,waveAmp:null},opts);
+  const O=Object.assign({groundAt:null,surfaceAt:null,normalAt:null,standAt:null,collide:null,exits:[],seaLevel:0,eye:1.62,onSound:null,waveAmp:null},opts);
   const cl=(v,a,b)=>Math.max(a,Math.min(b,v)), sm=(a,b,x)=>{ const t=cl((x-a)/(b-a),0,1); return t*t*(3-2*t); }, lp=(a,b,t)=>a+(b-a)*t;
   const sound=(k,v)=>{ if (O.onSound) try { O.onSound(k,v); } catch(e){} };
   const ENTER=0.75, LEAVE=0.6, HEAD=0.05, CEIL=0.3, CLEAR=0.45, BODY=0.35, COMMIT=1.35;
   const DRAG_Q=0.92, DRAG_L=0.28, CRUISE=1.05, SPRINT=1.9, MASS=3.0;
   const thrust=v=>DRAG_Q*v*v+DRAG_L*v;
-  const S={under:false,commit:null,mode:'out',x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,pitch:0,air:1,low:0,pulse:0,depth:0,water:0,feet:1,t:0,cool:0,underT:0,exhausted:false,climb:null,roll:0,beat:0,dx:0,dy:0,dz:0};
+  const S={under:false,commit:null,mode:'out',x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,pitch:0,depth:0,water:0,feet:1,t:0,cool:0,underT:0,climb:null,roll:0,dx:0,dy:0,dz:0};
   const P=new THREE.Vector3(), _n={x:0,y:1,z:0};
   const water=(x,z)=>O.seaLevel-O.groundAt(x,z);
   function wants(x,z){ return water(x,z)>ENTER; }
   function enter(o){ S.ascend=false; S.under=false; S.commit=null; S.emerge=false; S.sm=undefined; S.mode='surface'; S.x=o.x; S.y=o.y; S.z=o.z; S.yaw=o.yaw||0; S.pitch=o.pitch||0; S.vx=o.vx||0; S.vz=o.vz||0; S.vy=0; S.cool=0.6; S.dx=S.dy=S.dz=0; }
   function jumpIn(o){ enter(o); S.mode='fall'; S.underT=0; S.vx=o.vx||0; S.vy=o.vy||0; S.vz=o.vz||0; }
-  function setOptions(o){ Object.assign(O,o); if (!O.breathOn){ S.air=1; S.exhausted=false; } }
+  function setOptions(o){ Object.assign(O,o); }
   function pushOut(r){ if (!O.collide) return; P.set(S.x,S.y-0.25,S.z); if (O.collide(P,r)){ S.x=P.x; S.z=P.z; S.y=P.y+0.25; } }
 
   function surfaceMode(dt,inp){
@@ -12507,12 +12518,10 @@ function createSwimmer(opts={}){
     // under: by looking down while swimming forward, or by the dive key
     S.cool-=dt;
     const dive=inp.rise<-0.5 || (inp.fwd>0.3 && S.pitch<-0.42);
-    if (dive && S.feet<0.2 && d>1.7 && S.cool<=0 && !S.exhausted){
+    if (dive && S.feet<0.2 && d>1.7 && S.cool<=0){
       // a dive is a commitment: the head goes under on the instant, never straddling the surface, and the swimmer goes down to below the trough of the waves before the controls return
       const amp=O.waveAmp?O.waveAmp():0.3;
       S.mode='under'; S.under=true; S.underT=0; S.commit=Math.max(O.seaLevel-amp-COMMIT,g+CLEAR+0.1); S.vy=-1.6-(inp.sprint?0.4:0); S.dx=S.vx*0.6; S.dz=S.vz*0.6; S.dy=0; sound('dive',1); }
-    if (O.breathOn) S.air=Math.min(1,S.air+dt/14); else S.air=1;
-    if (S.exhausted && S.air>0.3) S.exhausted=false;
     return null; }
 
   function underMode(dt,inp){
@@ -12522,9 +12531,8 @@ function createSwimmer(opts={}){
     if (S.ascend){ if (S.underT>1.2 && (inp.fwd>0.2 || inp.rise<0 || Math.abs(inp.strafe)>0.2)) S.ascend=false; else if (S.underT>0.7 && S.vy<0.75) S.vy+=1.8*dt; }
     const fx=-Math.sin(S.yaw)*cp, fy=Math.sin(S.pitch), fz=-Math.cos(S.yaw)*cp, rx=Math.cos(S.yaw), rz=-Math.sin(S.yaw);
     let wx=fx*inp.fwd+rx*inp.strafe, wy=fy*inp.fwd+inp.rise, wz=fz*inp.fwd+rz*inp.strafe;
-    if (S.exhausted){ wx*=0.3; wz*=0.3; wy=1; }
     const wl=Math.hypot(wx,wy,wz); if (wl>1){ wx/=wl; wy/=wl; wz/=wl; }
-    const T=thrust(S.exhausted?0.75:inp.sprint?SPRINT:CRUISE), k=1-Math.exp(-dt*MASS);
+    const T=thrust(inp.sprint?SPRINT:CRUISE), k=1-Math.exp(-dt*MASS);
     S.dx+=(wx*T-S.dx)*k; S.dy+=(wy*T-S.dy)*k; S.dz+=(wz*T-S.dz)*k;
     const ed=Math.max(0,sy-S.y);
     // buoyant near the surface, neutral at about 10 m and a little heavy below
@@ -12544,11 +12552,10 @@ function createSwimmer(opts={}){
     if (S.commit!==null){ if (S.underT<0.3){ S.vy=-0.4; if (S.y>sy+0.05) S.y=sy+0.05; } else if (S.vy>-1.5) S.vy=-1.5; if (S.y<=S.commit || S.underT>3.5 || S.y<g+CLEAR+0.15){ S.commit=null; S.vy*=0.4; } }
     else if (S.y>sy-CEIL && S.underT>0.5){
       // surfacing is a commitment too: the head comes out and stays out, riding the waves
-      if (S.vy>0.02 || inp.rise>0 || S.exhausted || S.water<1.5){ S.mode='surface'; S.under=false; S.emerge=true; S.ascend=false; S.sm=sy; S.cool=0.9; S.vy=0; S.dx=S.dy=S.dz=0; sound('surface',1); if (S.low>0.35) sound('gasp',S.low); }
+      if (S.vy>0.02 || inp.rise>0 || S.water<1.5){ S.mode='surface'; S.under=false; S.emerge=true; S.ascend=false; S.sm=sy; S.cool=0.9; S.vy=0; S.dx=S.dy=S.dz=0; sound('surface',1); }
       else { S.y=sy-CEIL; if (S.vy>0) S.vy=0; } }
     // while under, the eye never rises into a passing trough of the surface above it
     if (S.mode==='under' && S.under && (S.commit===null || S.underT>=0.3) && S.y>sy-0.06) S.y=sy-0.06;
-    if (O.breathOn){ S.air-=dt/O.breath*(inp.sprint?1.35:1)*(S.exhausted?0:1); if (S.air<=0){ S.air=0; S.exhausted=true; } }
     S.roll*=Math.exp(-dt*3);
     return null; }
 
@@ -12565,7 +12572,6 @@ function createSwimmer(opts={}){
   function climbMode(dt){
     const C=S.climb; C.t+=dt; const n=C.path.length-1, u=cl(C.t/C.dur,0,1)*n, i=Math.min(n-1,Math.floor(u)), f=sm(0,1,u-i), a=C.path[i], b=C.path[i+1];
     S.x=lp(a[0],b[0],f); S.y=lp(a[1],b[1],f); S.z=lp(a[2],b[2],f);
-    if (O.breathOn) S.air=Math.min(1,S.air+dt/14);
     if (C.t>=C.dur){ S.mode='out'; const L=C.path[n]; return {x:L[0],y:C.top,z:L[2],yaw:S.yaw,pitch:S.pitch,vx:0,vz:0}; }
     return null; }
 
@@ -12582,10 +12588,6 @@ function createSwimmer(opts={}){
     // the state the view follows: under from the moment the eye first passes below the surface on a dive, and so until
     // the swimmer surfaces; it never follows the eye's height against the passing waves
     if (S.mode==='under'){ if (!S.under && S.y<O.surfaceAt(S.x,S.z)) S.under=true; } else S.under=false;
-    S.low=O.breathOn?1-sm(0,0.4,S.air):0;
-    // the heart: slow and quiet with breath to spare, and louder and quicker as it runs out
-    if (S.low>0.01 && S.mode==='under'){ const bpm=52+34*S.low; S.beat+=dt*bpm/60; if (S.beat>=1){ S.beat-=1; sound('beat',S.low); } S.pulse=Math.exp(-((S.beat%1)*7)); }
-    else { S.pulse*=0.9; S.beat=0; }
     return out; }
 
   function eye(camera){
@@ -18664,8 +18666,8 @@ function renderPost(src,tilt,ao){
 /* ================= swimming and diving in Coast =================
    The sea may be entered by walking into it from any shore that shelves, by stepping or jumping off a quay, a mole or
    a moored boat, and by J from the edge of a quay or mole, from the dinghy and from the rail of a ferry. In the water
-   the mode is 'swim' and the swimmer (createSwimmer) has the player: wading, swimming at the surface, diving and
-   breath. The view follows where the camera's lens stands against the waves (createUnderwater): above the water the
+   the mode is 'swim' and the swimmer (createSwimmer) has the player: wading, swimming at the surface and
+   diving. The view follows where the camera's lens stands against the waves (createUnderwater): above the water the
    frame is drawn as before; wholly under it, through the underwater passes; and where the waterline crosses the lens,
    split along it. The seabed's life (createSeabedLife) is made round the swimmer from the seed while in the water,
    with a wreck now and then on the sand offshore, and the ground's shader paints the seabed by habitat (sbHab) while
@@ -18717,7 +18719,7 @@ function swimCollide(p,r){ let moved=false; const cx=Math.floor(p.x/C), cz=Math.
 // where a swimmer could climb out: the topmost walkable surface, if it stands above the water
 function swimStandAt(x,z){ const h=surfaceTopAt(x,z); return h>tideY+0.15?h:null; }
 const swimmer=createSwimmer({groundAt:(x,z)=>heightAt(x,z),surfaceAt:(x,z)=>SEA.heightAt(x,z),normalAt:(x,z,o)=>SEA.normalAt(x,z,o),standAt:swimStandAt,
-  collide:swimCollide,exits:[],seaLevel:tideY,eye:1.62,breath:75,onSound:swimSound,waveAmp:()=>SEA.info().hs*0.5+swH*0.5});
+  collide:swimCollide,exits:[],seaLevel:tideY,eye:1.62,onSound:swimSound,waveAmp:()=>SEA.info().hs*0.5+swH*0.5});
 tideHooks.push(y=>{ swimmer.options.seaLevel=y; });
 const swimIn={fwd:0,strafe:0,rise:0,sprint:false,yaw:0,pitch:0};
 let diveOn=false, swimExitT=0, diveQuiet=false;
@@ -18783,7 +18785,7 @@ function diveFrame(dt,wdt){
   const quiet=sw && diveQuiet; if (sw && S.under) diveQuiet=false;
   UW.update(dt,{under:sw?S.under:false,quiet,camera,parent:world,sunDir:LIGHT_DIR,sunColor:_dvSun.copy(sun.color).multiplyScalar(sun.intensity),skyColor:_dvSky.copy(hemi.color).multiplyScalar(hemi.intensity),
     skyTop:skyU.uTop.value,skyMid:skyU.uMid.value,skyHorizon:skyU.uHor.value,bright:surfMat.uniforms.uBright.value,
-    shadow:sun.shadow.map?{map:sun.shadow.map.texture,matrix:sun.shadow.matrix}:null,offset:ORIGIN,low:sw?S.low:0,pulse:sw?S.pulse:0,paused});
+    shadow:sun.shadow.map?{map:sun.shadow.map.texture,matrix:sun.shadow.matrix}:null,offset:ORIGIN,paused});
   torch.intensity=torchOn && sw && UW.lens!=='above' ? 90 : 0;
   // wholly under the water the sea's depth pass has nothing to show
   if (UW.lens==='under') seaDepth.on=false;
@@ -18792,7 +18794,7 @@ function diveFrame(dt,wdt){
   L.update(dt,{eye:_dvEye,active:true,fish:sw,paused,surge:clamp(SEA.info().hs*0.8+0.4,0,1)}); }
 // the frame above the water, into a target, for the view split at the waterline; the shadows are already drawn
 function diveAbove(target){ const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; renderer.setRenderTarget(target); renderer.render(scene,camera); renderer.shadowMap.autoUpdate=au; }
-// the heart as breath runs low, the dive and the surfacing, and a gasp; made here, since they have no recordings.
+// the dive and the surfacing; made here, since they have no recordings.
 // They go through the player's group, which is not muffled under the water
 let swimNoise=null;
 // the plunge of a jump into the water (dive_in), heard with the splash: the player's own sound, through the player's
@@ -18809,12 +18811,8 @@ function swimSound(k,v){
     diveIn(0.55+0.45*v); return; }
   if (!SND.ready || !audioCtx) return; const ac=audioCtx, t=ac.currentTime, out=SND.bus.player.in;
   if (!swimNoise){ swimNoise=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate); const d=swimNoise.getChannelData(0); let b=0; for (let i=0;i<d.length;i++){ b=(b+0.02*(Math.random()*2-1))/1.02; d[i]=b*3.5; } }
-  if (k==='beat'){ const amp=0.12+0.6*Math.pow(v,1.3);
-    for (const [dl,a] of [[0,1],[0.17,0.6]]){ const o=ac.createOscillator(), g=ac.createGain(); o.frequency.setValueAtTime(62,t+dl); o.frequency.exponentialRampToValueAtTime(34,t+dl+0.16);
-      g.gain.setValueAtTime(0,t+dl); g.gain.linearRampToValueAtTime(amp*a,t+dl+0.012); g.gain.exponentialRampToValueAtTime(0.001,t+dl+0.22); o.connect(g); g.connect(out); o.start(t+dl); o.stop(t+dl+0.25); } return; }
   const src=ac.createBufferSource(); src.buffer=swimNoise; const f=ac.createBiquadFilter(), g=ac.createGain(); src.connect(f); f.connect(g); g.connect(out);
   if (k==='dive'||k==='surface'){ f.type='bandpass'; f.frequency.value=k==='dive'?500:1300; f.Q.value=0.8; g.gain.setValueAtTime(0.3,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.45); }
-  else if (k==='gasp'){ f.type='bandpass'; f.frequency.value=1700; f.Q.value=1.2; g.gain.setValueAtTime(0.001,t); g.gain.linearRampToValueAtTime(0.3*v,t+0.12); g.gain.exponentialRampToValueAtTime(0.001,t+0.7); }
   else return;
   src.start(t,Math.random()*2); src.stop(t+1.0); }
 wrapHooks.push(d=>{ if (mode==='swim') swimmer.state.z+=d; }); xWrapHooks.push(d=>{ if (mode==='swim') swimmer.state.x+=d; });
@@ -18965,6 +18963,29 @@ const PEOPLE=createPeople({ world, origin:ORIGIN, camera, C, topAt:(x,z,y)=>topA
 function setPeopleLevel(v){ PEOPLE.setLevel(v); try{ localStorage.setItem('coast.people',String(PEOPLE.level)); }catch(_){} toast('Population level',`${PEOPLE.level}`); }
 try{ const v=parseInt(localStorage.getItem('coast.people'),10); if (v>0 && v<=9) PEOPLE.setLevel(v); }catch(_){}
 wrapHooks.push(()=>PEOPLE.reset()); xWrapHooks.push(()=>PEOPLE.reset());
+// the small creatures about the player: butterflies, bees and moths, swifts, wall lizards and rock crabs (fauna/fauna.js,
+// developed in testbench/fauna.html), fed with the flowers, walls, lamps, boulders and rocky waterline of the blocks
+// built at full detail round the player
+// whether the ground at (x,z), of height h, is drawn as rock: a sea rock, or in a cove its faces, the shelf at its head
+// and along its side, and the rocky coast either side of it (by the branches of coveGroundCol), but not its sand or shingle
+function faunaRocky(x,z,h){ const ch=chunks.get(key(Math.floor(x/C),Math.floor(z/C)));
+  if (ch && ch.kind==='isle' && h>-1 && !islandNear(x,z)) return true;
+  const cv=coveAtXZ(x,z); if (!cv || !cv.geo) return false; const G=cv.geo, u=cvU(cv,x,z), s=cvS(cv,x,z);
+  if (!cvSdf(G,u,s)) return false; const d=_cd;
+  if (d>=0) return true;
+  if (s>=cv.Bh && Math.abs(u-cvGAxis(cv,s))<cv.Ag0+3) return true;
+  if (h>-0.2 && s>-cv.R && Math.abs(u-cvAxis(cv,s))<cv.Amax+2) return (u<cvAxis(cv,s)?-1:1)===G.caveSide && s>G.shA-2 && s<G.shB+2 && -d<G.shW*1.3 && h>0.35 || cv.Bw===0 || -d<2.4&&h>0.5;
+  return cvExtF(cv,u)>0.05 && (h>0.05 || vnoise(x*0.45,z*0.45,cv.seed+58)>0.55); }
+// the ground in front of a cove's face, at its foot, where walkGround gives the face's top for a height below its
+// middle: heightAt there, more than 0.1 m out from the face, and null elsewhere
+function faunaFoot(x,z){ const cv=coveAtXZ(x,z); if (!cv || !cv.geo) return null; const G=cv.geo, u=cvU(cv,x,z), s=cvS(cv,x,z);
+  if (!cvSdf(G,u,s) || _ci<0) return null; return _cd<-0.1?heightAt(x,z):null; }
+const faunaWindO={x:0,z:0,speed:0,dir:0,gust:0};
+const FAUNA=createFauna({ world, C, block:(cx,cz)=>chunks.get(key(cx,cz))||null, walkGround, topAt:(x,z,y)=>topAt(x,z,y,true), seaDist,
+  harbourAt:(x,z)=>SIDES.some(sd=>harbourAt(sd,x) && Math.abs(z-coastZ(sd,x))<80), rocky:faunaRocky, foot:faunaFoot, offshore:(x,z)=>{ const ch=chunks.get(key(Math.floor(x/C),Math.floor(z/C))); return !!ch && ch.kind==='isle'; }, tide:()=>tideY, swell:(x,z)=>swellH(x,z),
+  player:()=>player, hour:()=>hour, night:()=>nightU.value, sunDir:SUN_DIR, camera, chunkVer:()=>chunkVer,
+  wind:out=>{ WIND.at(player.x,player.z,null,faunaWindO); return out.set(faunaWindO.x,0,faunaWindO.z); } });
+wrapHooks.push(()=>FAUNA.reset()); xWrapHooks.push(()=>FAUNA.reset());
 const mobPerf={t:0,n:0,sum:0,good:0};
 let paused=false, last=performance.now(), time=0, firstCam=true, eyeY=null, aboveY=null; const perf={t:0,n:0,sum:0,good:0};
 // a frame that fails part way is reported once and the next frame still comes, so that one fault does not stop the
@@ -19292,7 +19313,7 @@ function frame0(now){
   updateDolphins(wdt);
   updateWhales(wdt);
   updateCats(wdt);
-  dgySailor(); PEOPLE.update(wdt);
+  dgySailor(); PEOPLE.update(wdt); FAUNA.update(wdt);
   updateFleet(dt);
   updateGulls(dt);
   updateShadowFrame(); shadowDue(); headShadow();
@@ -20262,7 +20283,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ FAUNA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
@@ -20303,7 +20324,7 @@ window.__village={ get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get
   swimAt(x,z,y,under){ if (sailD) dinghyAshore(true); if (riding()) leaveTrain('street'); if (mode==='ferry'||ridden) leaveFerry('street'); if (mode==='above') toggleView();
     player.x=x; player.z=z; mode='swim'; swimmer.enter({x,y:y??0.2,z,yaw,pitch:fpPitch}); const S=swimmer.state; if (under){ S.mode='under'; S.under=true; S.underT=2; } },
   photo:PHOTO.api,
-  get swimDebug(){ const S=swimmer.state; return {mode,swim:S.mode,under:S.under,lens:UW.lens,wet:UW.wet,x:S.x,y:S.y,z:S.z,water:S.water,air:S.air,surface:SEA.heightAt(S.x,S.z)}; }};
+  get swimDebug(){ const S=swimmer.state; return {mode,swim:S.mode,under:S.under,lens:UW.lens,wet:UW.wet,x:S.x,y:S.y,z:S.z,water:S.water,surface:SEA.heightAt(S.x,S.z)}; }};
 
 /* ================= the help panel's tabs and buttons =================
    The help panel (H) is in five tabs: Scene, Environment, Graphics, Pictures and Controls. Each button does what its

@@ -96,7 +96,7 @@ The player wades into the sea from any shore that shelves, and swims once the wa
 
 **9** takes the player under the water, beside the nearest wreck on the seabed offshore, or where no wreck lies within reach, to the nearest open water between 4.5 m and 9 m deep, facing the shore. **9** again returns the player to where they were before.
 
-In the water, **W A S D** swim in the direction of the view. At the surface the head rides the waves. Looking down while swimming forward dives; **C** held also dives, and **Space** held rises. **Shift** swims faster at the cost of more breath. Under the water the light dims and colours with depth, and wrecks, amphorae and the life of the sea bed may be found. **Y** turns a torch on or off, under the water or on foot; it lights what lies ahead.
+In the water, **W A S D** swim in the direction of the view. At the surface the head rides the waves. Looking down while swimming forward dives; **C** held also dives, and **Space** held rises. **Shift** swims faster. There is no limit on breath, and the swimmer may stay under the water for as long as is wished. Under the water the light dims and colours with depth, and wrecks, amphorae and the life of the sea bed may be found. **Y** turns a torch on or off, under the water or on foot; it lights what lies ahead.
 
 The swimmer leaves the water by swimming to a beach and wading ashore, by climbing a quay's ladder, or by climbing onto any ledge less than about 1 m above the water.
 
@@ -123,6 +123,12 @@ At night the stars turn slowly across the sky, and while sailing the dinghy or s
 A change of level takes effect at once: people appear or leave wherever they are. Otherwise people arrive and leave out of the player's sight, so that no one appears or vanishes in view. Passengers sit in the coaches of the train and the saloon of the ferry. When the train stands at a station, some passengers walk out through the doors on the platform side and people waiting on the platform walk aboard; when a ferry lies at a landing, passengers come down the gangway and those waiting on the quay go up it. A seat on which a person is sitting cannot be taken with **X**.
 
 > **Example:** To watch passengers boarding, raise the population level with **K**, wait on a station platform and stand clear of the doors when the train comes to rest.
+
+## Small creatures
+
+Butterflies and bees visit the flowers in the hanging baskets, the pots, the lavender, the valerian and the wild flowers of the villages, and swifts race in screaming parties over the roofs, high by day and low over them in the evening. Wall lizards bask on the sunny faces of the houses and on the larger boulders, and dart back into the gaps at the foot of the walls when the player comes near. At night moths gather about the door and street lamps and rest on the walls beside them. On the rocky shores of the coves, and on the islands and sea rocks, rock crabs pick their way along the water's edge, and run sideways for the water when approached.
+
+> **Example:** To watch the crabs, walk down the path into a cove at low water and approach the rocks beside the sea slowly; the crabs that have run for the water come out again once the player has stepped a few metres back.
 
 ## The island
 

@@ -30,7 +30,7 @@ build="$(mktemp -d)"; trap 'rm -rf "$build" "$build.tar"' EXIT
 chmod 755 "$build"
 # written to a file first: bsdtar stops reading at the end-of-archive marker, and git archive, still writing its
 # padding, would then be stopped by SIGPIPE and fail the script without a word
-git archive -o "$build.tar" "$REV" -- index.html sounds.json sounds cat photo people
+git archive -o "$build.tar" "$REV" -- index.html sounds.json sounds cat photo people fauna
 tar -x -C "$build" -f "$build.tar"; rm -f "$build.tar"
 cp -R "$SITE/vendor" "$SITE/fonts" "$build/"
 
