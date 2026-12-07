@@ -14777,9 +14777,11 @@ function spawnPlayer0(){
   const sq=spawnSquares(), t0=performance.now();
   // the first square with a direct walk to the shore, that shore in view and room beside it for the town's gallery
   // (looking no more than five squares beyond the first with the walk); failing that, the first with the walk and the
-  // gallery, then the first with the walk and the view, then the first with the walk
+  // gallery, then the first with the walk and the view, then the first with the walk. Where none of the squares within
+  // those five has room for the gallery, the search goes on until one has, so that the start has its gallery wherever
+  // the town has a square that will take it
   const cands=[]; let lim=14;
-  for (let t=0;t<Math.min(sq.length,lim);t++){ const S=sq[t], W=shoreWalk(S.x,S.z,S.y,1);
+  for (let t=0;t<sq.length && (t<lim || cands.length && !cands.some(c=>c.gal));t++){ const S=sq[t], W=shoreWalk(S.x,S.z,S.y,1);
     if (!W) continue;
     const D=Math.hypot(W.x-S.x,W.z-S.z);
     if (W.L>SPAWN_DETOUR*D) continue;
