@@ -250,6 +250,7 @@ function goThereShow(src,fov,aspect){
       <button type="button" class="hb" data-act="gWaves" data-t><span>Breaking waves</span></button>
       <button type="button" class="hb" data-act="gRocks" data-t><span>Detailed rocks</span></button>
       <button type="button" class="hb" data-act="gTrees" data-t><span>Detailed trees</span></button>
+      <button type="button" class="hb" data-act="gAurora" data-t><span>Aurora</span></button>
     </div></div>
     <div class="sec"><h3>Draw distance</h3><div class="btns">
       <button type="button" class="hb" data-act="nearer"><span>Nearer</span><span class="k"><kbd>Page Down</kbd></span></button>
@@ -642,7 +643,7 @@ const T={
 // and relief of the ground (ground), the tufts and stones round the player (tufts), the waves that break on the shore
 // (waves), the rounded shapes of the rocks (rocks) and the leaves and bark of the trees (trees). A change to the rocks
 // or the trees builds the blocks near by again.
-const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true};
+const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true,aurora:true};
 try{ const o=JSON.parse(localStorage.getItem('coast.gfx')||'{}'); for (const k in GFX) if (typeof o[k]==='boolean') GFX[k]=o[k]; }catch(_){}
 const gfxGroundU={value:GFX.ground?1:0};
 function setGfx(k,on){ if (!(k in GFX) || GFX[k]===!!on) return; GFX[k]=!!on; try{ localStorage.setItem('coast.gfx',JSON.stringify(GFX)); }catch(_){}
@@ -7614,7 +7615,17 @@ const NIGHT_SKY_GLSL=`
       }
       return a; }
 `;
-const skyU={uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uNight:{value:0},uDay:{value:1},uRot:{value:0},uCres:{value:0},uMetA:{value:new THREE.Vector3(0,1,0)},uMetB:{value:new THREE.Vector3(0,1,0)},uMet:{value:new THREE.Vector3()},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU};
+// the aurora, read by the sky and by the sea's reflection from a picture of the northern sky (AURORA, below): across
+// it the bearing from north (-x; east is -z), AUR_AZ radians from edge to edge, and up it the height above the
+// horizon from AUR_E0 to AUR_E1; the picture fades to nothing at its edges, so that the rest of the sky reads its rim
+const AUR_AZ=2.6, AUR_E0=-0.03, AUR_E1=1.05, aurU={uAurTex:{value:null},uAurK:{value:0}};
+const AURORA_GLSL=`
+    uniform sampler2D uAurTex; uniform float uAurK;
+    // (four readings a pixel and a third of the picture apart, which smooth the grain its marching leaves)
+    vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0017,0.0042);
+      return (texture2D(uAurTex,uv+px*vec2(1.0,0.3)).rgb+texture2D(uAurTex,uv-px*vec2(1.0,0.3)).rgb+texture2D(uAurTex,uv+px*vec2(-0.3,1.0)).rgb+texture2D(uAurTex,uv-px*vec2(-0.3,1.0)).rgb)*(0.25*uAurK); }
+`;
+const skyU={...aurU,uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uNight:{value:0},uDay:{value:1},uRot:{value:0},uCres:{value:0},uMetA:{value:new THREE.Vector3(0,1,0)},uMetB:{value:new THREE.Vector3(0,1,0)},uMet:{value:new THREE.Vector3()},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU};
 if (ORBITAL) Object.assign(skyU,ORB.uniforms);
 /* ---------- glass ----------
    Window panes and glass reflect the sky in the direction of the reflection, the ground below the horizon and a
@@ -7634,13 +7645,14 @@ const GLASS_GLSL=`
 const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.SphereGeometry(500,48,24),new THREE.ShaderMaterial({uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
   vertexShader:`varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
   fragmentShader:ORBITAL?ORB.skyFrag:`uniform vec3 uTop,uMid,uHor,uSun,uSunCol,uMetA,uMetB,uMet; uniform float uNight,uDay,uRot,uCres; varying vec3 vDir;
-    ${CLOUD_GLSL}${CLOUD_SKY_GLSL}${NIGHT_SKY_GLSL}
+    ${CLOUD_GLSL}${CLOUD_SKY_GLSL}${NIGHT_SKY_GLSL}${AURORA_GLSL}
     void main(){
       vec3 d=normalize(vDir); float y=d.y;
       vec3 c = y>0.12 ? mix(uMid,uTop,clamp((y-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((y+0.04)/0.16,0.0,1.0));
       float sd=max(dot(d,uSun),0.0);
       c += uSunCol*(pow(sd,900.0)*6.0 + pow(sd,12.0)*0.35 + pow(sd,3.0)*0.12*(1.0-uDay));
       c += nightSky(d,uSun,uNight,uRot,uCres,1.0);
+      if (uAurK>0.0) c += auroraSky(d);
       // a shooting star (uMet: how far along its path its head is, the length of its tail, its brightness): a streak
       // along the great circle from uMetA to uMetB, brightest at its head and fading to nothing along its tail
       if (uMet.z>0.0){
@@ -7657,6 +7669,100 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
       #include <colorspace_fragment>
     }`}));
 sky.renderOrder=-1; world.add(sky);
+
+/* ---------- the aurora ----------
+   Late at night an aurora stands in the northern sky: from 22:45 it comes up over an hour, and from 03:15 it fades over
+   an hour. It is a volume of folded curtains with rays, 85 to 360 km up over a curved Earth and some hundreds of
+   kilometres to the north, coloured by height (green from oxygen, red above it, pink and blue from nitrogen at the
+   lower border), and it brightens, folds and fades through a substorm every 150 s; how strong it is differs from night
+   to night. So that it costs the same at any size of screen, it is not marched for each pixel of the screen but drawn
+   into a picture of the northern sky of AUR_W by AUR_H pixels, a strip of an eighth of it each frame: 32 steps along
+   the part of each line of sight that passes over the band where the curtains can stand, set off differently each time and blended into what the picture held, so that the steps
+   average out. The sky and the sea then read the picture four times for each of their pixels. Nothing is made or drawn until the first
+   night it is wanted (GFX.aurora, the Aurora switch), nor in Orbital mode */
+const AURORA=(()=>{
+  const AUR_W=768, AUR_H=320, STRIPS=8, PERIOD=150;
+  let rt=null, mat=null, sc=null, cam=null, T=PERIOD*0.3, strip=0, fresh=true, frame=0, force=null, last=null;
+  function noiseTex(N=256){ const data=new Uint8Array(N*N*4);
+    [[4,5,11],[4,5,23],[24,4,37],[6,4,41]].forEach(([f0,oct,seed],c)=>{ const rnd=rng(seed), buf=new Float32Array(N*N); let amp=1;
+      for (let o=0;o<oct;o++){ const f=f0<<o, g=new Float32Array(f*f); for (let i=0;i<f*f;i++) g[i]=rnd();
+        for (let y=0;y<N;y++){ const fy=y/N*f, yi=Math.floor(fy), y1=(yi+1)%f; let v=fy-yi; v=v*v*(3-2*v);
+          for (let x=0;x<N;x++){ const fx=x/N*f, xi=Math.floor(fx), x1=(xi+1)%f; let u=fx-xi; u=u*u*(3-2*u);
+            const a=g[yi*f+xi], b=g[yi*f+x1], cc=g[y1*f+xi], d=g[y1*f+x1]; buf[y*N+x]+=amp*(a+(b-a)*u+(cc-a)*v+(a-b-cc+d)*u*v); } }
+        amp*=0.55; }
+      let mn=1e9, mx=-1e9; for (let i=0;i<N*N;i++){ mn=Math.min(mn,buf[i]); mx=Math.max(mx,buf[i]); }
+      for (let i=0;i<N*N;i++) data[i*4+c]=Math.round(255*(buf[i]-mn)/(mx-mn)); });
+    const t=new THREE.DataTexture(data,N,N,THREE.RGBAFormat); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.magFilter=THREE.LinearFilter; t.minFilter=THREE.LinearMipmapLinearFilter; t.generateMipmaps=true; t.needsUpdate=true; return t; }
+  function make(){
+    rt=new THREE.WebGLRenderTarget(AUR_W,AUR_H,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,generateMipmaps:false});
+    rt.texture.wrapS=rt.texture.wrapT=THREE.ClampToEdgeWrapping; rt.scissorTest=true; aurU.uAurTex.value=rt.texture;
+    mat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,transparent:true,
+      uniforms:{uNoise:{value:noiseTex()},uT:{value:0},uAct:{value:1},uFold:{value:1},uShift:{value:-300},uSpread:{value:120},uRed:{value:0.3},uLow:{value:0.1},uRaySpeed:{value:0.004},
+        uCurt:{value:new THREE.Vector4(1,1,1,1)},uZ:{value:new THREE.Vector2(-1000,100)},uRay:{value:1},uBlend:{value:1},uFrame:{value:0}},
+      vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`,
+      fragmentShader:`precision highp float;
+        uniform sampler2D uNoise; uniform float uT,uAct,uFold,uShift,uSpread,uRed,uLow,uRaySpeed,uBlend,uFrame,uRay; uniform vec4 uCurt; uniform vec2 uZ; varying vec2 vUv;
+        const float RE=6371.0; const int STEPS=32;
+        const vec3 C_GREEN=vec3(0.10,1.00,0.30), C_RED=vec3(1.00,0.05,0.09), C_PINK=vec3(0.95,0.10,0.55), C_BLUE=vec3(0.30,0.22,1.00);
+        // how far along a line of sight (the sine of its height dy) the height h above a curved Earth is reached
+        float shellT(float dy,float a,float h){ return 2.0*h/(dy+sqrt(dy*dy+4.0*a*h)); }
+        void main(){
+          float az=(vUv.x-0.5)*${AUR_AZ.toFixed(2)}, el=${AUR_E0.toFixed(3)}+vUv.y*${(AUR_E1-AUR_E0).toFixed(3)};
+          float edge=smoothstep(${(AUR_AZ/2-0.04).toFixed(3)},0.6,abs(az))*   // (whole within 34 degrees of due north, and gone at 72)
+            smoothstep(${AUR_E1.toFixed(3)},${(AUR_E1-0.2).toFixed(3)},el);
+          if (edge<=0.0){ gl_FragColor=vec4(0.0,0.0,0.0,1.0); return; }
+          float ce=cos(el), dy=sin(el), a=(1.0-dy*dy)/(2.0*RE); vec3 dir=vec3(sin(az)*ce,dy,-cos(az)*ce);   // (x east, -z north)
+          float t0=shellT(dy,a,85.0), t1=shellT(dy,a,360.0);
+          // only the stretch of it over the band of ground, uZ.x to uZ.y north to south, above which the curtains can stand
+          if (dir.z<-1e-4){ t0=max(t0,uZ.y/dir.z); t1=min(t1,uZ.x/dir.z); } else if (dir.z>1e-4) t1=min(t1,uZ.y/dir.z); else if (uZ.y<0.0) t1=t0;
+          if (t1<=t0){ gl_FragColor=vec4(0.0,0.0,0.0,uBlend); return; }
+          float dt=(t1-t0)/float(STEPS);
+          float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+uFrame*0.61803);   // (an even pattern, which the four readings smooth away)
+          float wMin=dt*0.85, pix=${((AUR_E1-AUR_E0)/AUR_H).toFixed(5)}; vec3 acc=vec3(0.0);
+          for (int i=0;i<STEPS;i++){
+            float t=t0+(float(i)+jit)*dt; vec3 p=dir*t; float h=p.y+dot(p.xz,p.xz)/(2.0*RE), dh=dt*(dy+t/RE);   // (dh: the height gained in a step, to which the lower border is widened)
+            // down the sloping line of the field to where it stands at 110 km
+            vec2 q=vec2(p.x,p.z-(h-110.0)*0.23);
+            vec4 wa=textureLod(uNoise,q/2600.0+vec2(uT*0.0011,uT*0.0004),0.0), wb=textureLod(uNoise,q/650.0+vec2(-uT*0.0032,uT*0.0019),0.0);
+            q+=((wa.rg-0.5)*vec2(300.0,460.0)+(wb.rg-0.5)*vec2(70.0,120.0))*uFold;
+            float g=0.0, r=0.0, l=0.0, slant=abs(dir.x)/max(abs(dir.z),0.15);   // (slant: how far along a curtain the line of sight runs for each kilometre through it)
+            for (int k=0;k<4;k++){ float fk=float(k);
+              float zc=uShift-(fk-1.0)*uSpread+70.0*sin(q.x/1100.0+fk*1.9+uT*0.015), d=q.y-zc, wid=max(1.4+fk*0.6,wMin), prof=exp(-d*d/(wid*wid))/wid;
+              if (prof<1e-4 || uCurt[k]<0.02) continue;
+              float along=smoothstep(0.30,0.72,textureLod(uNoise,vec2(q.x/5200.0+uT*0.0012,fk*0.29+0.1),0.0).a)*uCurt[k];
+              if (along<=0.0) continue;
+              // (the rays are read no finer than a pixel of the picture, nor than the length of curtain the line of sight crosses)
+              vec4 rn=textureLod(uNoise,vec2(q.x/130.0-uT*uRaySpeed*2.3*(1.0+0.3*fk),fk*0.23+0.05),log2(max(1.0,max(t*pix,wid*slant)/0.51)));
+              float rs=rn.b*0.65+rn.a*0.35, ray=mix(0.9+0.3*rs,0.22+2.4*pow(rs,2.6),uRay);
+              float h0=103.0+16.0*(wa.b-0.5)-5.0*uLow-4.0*rs, H=18.0+(12.0+60.0*uRay)*rs*rs;
+              float bw=max(1.0,dh*0.4), vg=smoothstep(h0-2.0*bw,h0+3.5*bw,h)*exp(-max(h-h0,0.0)/H), I=prof*along;
+              g+=I*ray*vg; float hr=h0+95.0+40.0*rs, e1=(h-hr)/(55.0+45.0*rs), lw=max(2.6,dh*0.85), e2=(h-h0+1.0)/lw;
+              r+=I*(0.5+0.5*ray)*exp(-e1*e1); l+=I*ray*exp(-e2*e2)*2.6/lw; }
+            acc+=(C_GREEN*g+C_BLUE*(0.06*g+uRed*r*0.22)+C_RED*(uRed*r*0.6)+C_PINK*(uLow*l*0.8))*dt; }
+          // the air dims it towards the horizon, the blue more than the green and the red
+          float am=1.0/(max(dy,0.0)+0.50572*pow(max(degrees(el),0.0)+6.07995,-1.6364)); acc*=exp(-vec3(0.05,0.08,0.17)*am);
+          gl_FragColor=vec4(acc*uAct*edge,uBlend); }`});
+    sc=new THREE.Scene(); const m=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat); m.frustumCulled=false; sc.add(m); cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1); }
+  // the substorm at time t for a night of strength k (0 to 1): growth, breakup, expansion and recovery
+  function substorm(t,k){ const ph=(t/PERIOD)%1; let s;
+    if (ph<0.45) s=0.25+0.12*ph/0.45; else if (ph<0.5) s=0.37+0.98*smooth((ph-0.45)/0.05); else if (ph<0.72) s=1.35-0.5*(ph-0.5)/0.22; else s=0.85-0.6*smooth((ph-0.72)/0.28);
+    const wob=0.9+0.2*Math.sin(t*0.37)*Math.sin(t*0.13), grow=ph<0.45?ph/0.45:0;
+    return {act:(0.3+1.2*k)*(0.45+0.75*s)*wob, fold:0.35+1.0*s*(0.5+k), shift:-700+780*k+90*grow-160*Math.max(0,s-0.4), spread:70+80*k+70*s, red:0.04+0.45*k*k+0.2*s*k,
+      low:0.04+0.7*Math.max(0,s-0.55)*(0.4+k), raySpeed:0.0015+0.006*s, ray:Math.min(1,0.15+0.9*Math.max(0,s-0.3)+0.3*k), curt:[0.55+0.35*s,1.0,0.25+0.75*s*k,0.1+0.8*s*k*k]}; }
+  // how much of it is seen now: late at night only
+  function level(){ if (force!==null) return force; if (ORBITAL || !GFX.aurora) return 0; const h=hour<12?hour+24:hour;
+    return smooth(h-22.75)*(1-smooth(h-27.25))*skyU.uNight.value; }
+  function update(dt){ const k=level(); aurU.uAurK.value=k*AURORA.gain; if (k<=0){ fresh=true; return; }
+    if (!rt) make(); T+=dt;
+    const night=swDayN+(hour<12?0:1), S=substorm(T,AURORA.kp??(0.24+0.2*hash(SEED,night,5521))), U=mat.uniforms; last=S;
+    U.uT.value=T; U.uAct.value=S.act; U.uFold.value=S.fold; U.uShift.value=S.shift; U.uSpread.value=S.spread; U.uRed.value=S.red; U.uLow.value=S.low; U.uRaySpeed.value=S.raySpeed; U.uRay.value=S.ray; U.uCurt.value.set(...S.curt);
+    { const w=(290*S.fold+130), sp=S.spread; U.uZ.value.set(S.shift-2*sp-w,S.shift+sp+w); }
+    U.uFrame.value=Math.floor(frame++/STRIPS)%64;   // (the set-off changes once for each pass over the picture, so that a strip's own visits differ) U.uBlend.value=fresh?1:0.15;
+    // the whole picture the first time, then a strip of it a frame
+    if (fresh) rt.scissor.set(0,0,AUR_W,AUR_H); else { const w=AUR_W/STRIPS; rt.scissor.set(strip*w,0,w,AUR_H); strip=(strip+1)%STRIPS; }
+    const r=renderer, rt0=r.getRenderTarget(), ac=r.autoClear; r.autoClear=false; r.setRenderTarget(rt); r.render(sc,cam); r.setRenderTarget(rt0); r.autoClear=ac; fresh=false; }
+  return {update, gain:0.2, kp:null, get rt(){ return rt; }, get last(){ return last; }, get level(){ return level(); }, set force(v){ force=v; }, set T(v){ T=v; fresh=true; }, get T(){ return T; }};
+})();
 // (in Orbital mode the sky, with the ring it draws, is seen in the sea's reflection: it alone carries layer REFL_SKY)
 const REFL_SKY=4; if (ORBITAL) sky.layers.enable(REFL_SKY);
 // the top of the cloud layer, seen from above it: a dome about the eye drawn over the scene, all of which lies below the
@@ -9050,7 +9156,7 @@ function createSea(parent, opts={}){
       uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uDeep, uMid, uThin, uShallow, uFoam; uniform float uTime, uWind, uWhite, uBright, uSwellA;
       uniform vec2 uWindDir, uDrift, uStep; uniform sampler2D uGustTex; uniform vec4 uGust; uniform float uGustAmt;
       uniform sampler2D uScene, uSceneDepth; uniform vec2 uRes; uniform mat4 uProjInv, uCamWorld; uniform float uClarity, uHasScene, uPassFar, uDetail; uniform sampler2D uRefl, uReflD; uniform mat4 uReflM, uReflPI; uniform float uReflOn, uReflK; uniform vec3 uSkySun; uniform float uSkyNight, uSkyRot, uSkyCres;
-      ${NIGHT_SKY_GLSL}
+      ${NIGHT_SKY_GLSL}${AURORA_GLSL}
       varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ;
       uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside; uniform float uLevel;
       // the shore field again, read for each pixel, so that the edges of the shallows follow the sea bed and not the mesh
@@ -9132,6 +9238,7 @@ function createSea(parent, opts={}){
         // the water rather than showing for a frame at a time as the ripples swing the reflected ray across it)
         if (uSkyNight>0.0){ vec3 Rs=reflect(-V,normalize(mix(vec3(0.0,1.0,0.0),N,0.06))); Rs.y=abs(Rs.y);
           ns=nightSky(Rs,uSkySun,uSkyNight,uSkyRot,uSkyCres,3.0)*0.75;
+          if (uAurK>0.0) ns+=auroraSky(Rs)*0.75;
           if (uReflOn>0.0){ vec4 rp2=uReflM*vec4(vP.x,0.0,vP.z,1.0); ns*=1.0-texture2D(uRefl,clamp(rp2.xy/rp2.w+N.xz*0.06,0.001,0.999)).a; } }
         // the water itself: the light scattered back out of its body, darker in the troughs and where the faces turn to
         // the eye, and a lighter green-blue in the thin tops of the crests with the light behind them
@@ -9203,7 +9310,7 @@ function createSea(parent, opts={}){
         #include <colorspace_fragment>
         #include <fog_fragment>${ORB_FADE}
       }`});
-  Object.assign(mat.uniforms,U,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:skyU.uSun,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
+  Object.assign(mat.uniforms,U,aurU,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:skyU.uSun,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
   const mesh=new THREE.Mesh(geo,mat); mesh.frustumCulled=false; mesh.renderOrder=1; parent.add(mesh);
   if (O.gust){ U.uGustTex.value=O.gust.uniforms.uGustTex.value; }
 
@@ -19989,7 +20096,7 @@ function frame0(now){
   updateDolphins(wdt);
   updateWhales(wdt);
   updateCats(wdt);
-  dgySailor(); PEOPLE.update(wdt); FAUNA.update(wdt); SWARD.update(dt,wdt); LEAF.update(wdt);
+  dgySailor(); PEOPLE.update(wdt); FAUNA.update(wdt); SWARD.update(dt,wdt); LEAF.update(wdt); AURORA.update(wdt);
   // the waves on the shore are drawn while there is water within 60 m of the eye, looked for twice a second
   if ((sfScanT-=dt)<=0){ sfScanT=0.5; const ex=camera.position.x+ORIGIN.x, ez=camera.position.z+ORIGIN.z; sfNear=GFX.waves && camera.position.y+ORIGIN.y<40 && heightAt(ex,ez)<tideY+0.3;
     for (let r=15;GFX.waves && r<=60 && !sfNear;r+=15) for (let k=0;k<12 && !sfNear;k++){ const a=k*Math.PI/6+r; if (heightAt(ex+Math.cos(a)*r,ez+Math.sin(a)*r)<tideY-0.1) sfNear=camera.position.y+ORIGIN.y<40; } }
@@ -20963,7 +21070,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, LEAF, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
@@ -21031,13 +21138,13 @@ window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, LEAF, get seed(){ r
     island:open(()=>openIsland()), share:open(()=>openShare()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
     full:set(toggleFullScreen), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
-    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)),
+    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)), gAurora:set(()=>setGfx('aurora',!GFX.aurora)),
     nearer:set(()=>setDrawLvl(-1)), further:set(()=>setDrawLvl(1)), auto:set(()=>setDrawLvl(0)),
     camera:open(()=>PHOTO.api.toggle()), snap:open(()=>setTimeout(()=>PHOTO.api.quick(),250)), copy:open(()=>setTimeout(()=>PHOTO.api.copy(),250)),
     gallery:open(()=>PHOTO.api.openGallery()), tele:go(()=>{ if (TELE.on) teleLower(); else teleRaise(); })};
   const ON={fly:()=>flying(), camp:()=>!!CAMP.c, torch:()=>torchOn, night:()=>nightU.value>0.5, moon:()=>skyU.uCres.value>0.5, pause:()=>paused,
     clouds:()=>cloudsOn, sound:()=>!muted, full:()=>!!document.fullscreenElement, perf:()=>!statsEl.hidden, tilt:()=>tiltShift, ao:()=>aoOn,
-    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks, gTrees:()=>GFX.trees,
+    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks, gTrees:()=>GFX.trees, gAurora:()=>GFX.aurora,
     auto:()=>drawLvl<0, tele:()=>TELE.on};
   const btns=[...H.querySelectorAll('[data-act]')], refl=[...H.querySelectorAll('[data-refl]')];
   const tod=document.getElementById('todIn'), todO=document.getElementById('todOut'), ppl=document.getElementById('pplIn'), pplO=document.getElementById('pplOut');
@@ -21109,7 +21216,7 @@ if (TOUCH){
   item(viewG,'Ambient occlusion',()=>setAO(!aoOn),{toggle:()=>aoOn});
   item(viewG,'Reflections',()=>{ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); },{toggle:()=>reflLvl>0,stay:true});
   item(viewG,'Ground detail',()=>setGfx('ground',!GFX.ground),{toggle:()=>GFX.ground}); item(viewG,'Grass tufts',()=>setGfx('tufts',!GFX.tufts),{toggle:()=>GFX.tufts});
-  item(viewG,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(viewG,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks}); item(viewG,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees});
+  item(viewG,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(viewG,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks}); item(viewG,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees}); item(viewG,'Aurora',()=>setGfx('aurora',!GFX.aurora),{toggle:()=>GFX.aurora});
   item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement});
   const nudge=code=>{ keys[code]=true; setTimeout(()=>{ keys[code]=false; },350); };
   item(viewG,'Camera nearer',()=>nudge('Equal'),{stay:true}); item(viewG,'Camera further',()=>nudge('Minus'),{stay:true});
