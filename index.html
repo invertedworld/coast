@@ -5123,6 +5123,7 @@ function archFill(gb,M,half,rise,depth,top,fillC,fillS,vaultC,vaultS){
 function addArch(gb,ch,R,a,build=true){
   const {x,z,S,rot,D}=a, r=S/2, ob={x,z,hw:r+0.9,hd:D/2,rot};
   ch.place.push({...ob,hd:D/2+0.3});
+  (ch.archObs||(ch.archObs=[])).push(ob);   // every archway that stands in the block, a neighbour's included
   for (const s of [-1,1]){ const [px,pz]=localToWorld(ob,s*(r+0.45),0); ch.obbs.push({x:px,z:pz,hw:0.45,hd:D/2,rot,top:Infinity}); }
   if (!build) return;
   (ch.archs||(ch.archs=[])).push(a);
@@ -6546,7 +6547,10 @@ function genChunk(cx,cz,lod=0){
               steps.push({x:x2,z:z2,top:t2,g:Math.min(baseH(x2,z2),ga)}); }
             if (!met) ok=false;
             if (ok){ const n=steps.length, fd=P.r+0.95+n*go+1.5;
-              ok=insideCell(cx,cz,P.x+dx*fd,P.z+dz*fd,0.1) && railPerp(P.x+dx*fd,P.z+dz*fd)>=5; }
+              ok=insideCell(cx,cz,P.x+dx*fd,P.z+dz*fd,0.1) && railPerp(P.x+dx*fd,P.z+dz*fd)>=5;
+              // nor does the flight, its parapets or the landing at its foot meet an archway
+              if (ok && ch.archObs){ const d0=P.r+0.95, len=n*go+1.5, fo={x:P.x+dx*(d0+len/2),z:P.z+dz*(d0+len/2),hw:1.35,hd:len/2,rot:Math.atan2(dx,dz)};
+                if (ch.archObs.some(q=>obbOverlap(fo,q,0.3))) ok=false; } }
             break; }
           if (roadDist(x,z)<0 || railPerp(x,z)<5) break;   // nor onto a street, nor the railway's bed (5 m from the line)
           if (heightAt(x,z)<0.6) break;   // no stair runs down into a harbour's basin or the sea, nor to the water's edge
