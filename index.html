@@ -15454,6 +15454,33 @@ function shoreInView(x0,z0,y0,x1,z1,y1){
       if (Math.abs(lu)>o.hw||Math.abs(lv)>o.hd) continue;
       if (o.top!==Infinity && o.top>h && !(o.bot!==undefined && o.bot>h)) return false; } }
   return true; }
+// the place on the shore where the player starts: on the east shore as near as may be to x0 (within 300 m of it), up the
+// beach where the ground first stands SHORE_UP m above the mean sea, 5 to 40 m back from the water's edge on a slope a
+// walker can stand on, clear of harbours, coves, walls and buildings, and with the sea in view to the north-east (at
+// least three of five sight lines within 10 degrees of it, to the water 80 m off) and no tree, rock or post standing
+// in it within 18 m; null where there is none
+const SHORE_UP=2.2, SHORE_YAW=Math.PI/4;   // (north is -x and east -z: the way faced is half way between them)
+function shoreStart(x0){
+  for (let k=0;k<=75;k++) for (const sg of (k?[-1,1]:[1])){ const x=x0+sg*k*4, zc=coastZ(1,x);
+    if (harbourAt(1,x)) continue;
+    let s=-1; for (let t=2;t<=40;t+=0.5) if (heightAt(x,zc+t)>=SHORE_UP){ s=t; break; }
+    if (s<5) continue;
+    const z=zc+s, y=heightAt(x,z);
+    if (y>SHORE_UP+0.8 || heightAt(x,z+2)-heightAt(x,z-2)>2.4 || heightAt(x,zc+1)>1.2 || coveAtXZ(x,z) || coveAtXZ(x,zc)) continue;
+    let ok=true; for (const [dx,dz] of [[-12,-12],[-25,-25],[-8,-16],[-16,-8]]) if (heightAt(x+dx,z+dz)>y-0.6){ ok=false; break; }   // (the ground falls away to the water the way faced)
+    if (!ok) continue;
+    const ch=spawnBlock(Math.floor(x/C),Math.floor(z/C));
+    if (ch.obbs.some(o=>{ if (Math.abs(o.x-x)>o.hw+o.hd+2||Math.abs(o.z-z)>o.hw+o.hd+2) return false; const [lu,lv]=obbLocal(o,x,z); return Math.abs(lu)<o.hw+1.5 && Math.abs(lv)<o.hd+1.5; })) continue;
+    // no tree, rock or post within 2 m, nor within 18 m in the quarter of the view either side of the way faced
+    const near=new Set([ch,spawnBlock(Math.floor((x-13)/C),Math.floor((z-13)/C)),spawnBlock(Math.floor((x-13)/C),Math.floor(z/C)),spawnBlock(Math.floor(x/C),Math.floor((z-13)/C))]);
+    let hid=false; for (const c of near){ for (const o of c.circles){ const dx=o.x-x, dz=o.z-z, d=Math.hypot(dx,dz); if (d<2+o.r || (d<18 && (-dx-dz)*0.7071>d*0.7)){ hid=true; break; } } if (hid) break; }
+    // nor a beached boat, a wall or a building within 7 m ahead
+    for (const c of near){ for (const o of c.obbs){ const dx=o.x-x, dz=o.z-z, d=Math.hypot(dx,dz)-Math.max(o.hw,o.hd); if (d<7 && (-dx-dz)*0.7071>Math.hypot(dx,dz)*0.3){ hid=true; break; } } if (hid) break; }
+    if (hid) continue;
+    let seen=0; for (let j=-2;j<=2;j++){ const a=SHORE_YAW+Math.PI+j*5*Math.PI/180; if (shoreInView(x,z,y,x+Math.sin(a)*80,z+Math.cos(a)*80,0)) seen++; }
+    if (seen<3) continue;
+    return {x,z,y,off:sg*k*4,back:s}; }
+  return null; }
 let spawnInfo=null;   // the start chosen and its walk to the shore, for tests
 // The start of an island is looked for once and remembered (spawnMemo) until the world is reset: looked for again at
 // each return to it (1), away from the start, the search built the blocks of its squares afresh at full detail, some
@@ -15484,9 +15511,13 @@ function spawnPlayer0(){
     if (C1.view && C1.gal) break; }
   const first=cands.find(c=>c.view&&c.gal)||cands.find(c=>c.gal)||cands.find(c=>c.view)||cands[0];
   if (first){ const {S,W,D,t,view,gal}=first;
-    player.x=S.x; player.z=S.z; player.y=S.y; yaw=Math.atan2(-(W.x-S.x),-(W.z-S.z)); fpPitch=-0.1;
+    // the player starts down on the shore below that square, looking north-east along it and out to sea; the square
+    // keeps the town's gallery, and is the start itself where the shore near it has no such place
+    const B=shoreStart(W.x);
+    if (B){ player.x=B.x; player.z=B.z; player.y=B.y; yaw=SHORE_YAW; fpPitch=-0.04; }
+    else { player.x=S.x; player.z=S.z; player.y=S.y; yaw=Math.atan2(-(W.x-S.x),-(W.z-S.z)); fpPitch=-0.1; }
     setGalSpawn({cx:S.cx,cz:S.cz,dx:(W.x-S.x)/(D||1),dz:(W.z-S.z)/(D||1)});
-    spawnInfo={...S,tried:t+1,walk:W,ratio:W.L/D,view,gal,ms:performance.now()-t0}; return; }
+    spawnInfo={...S,tried:t+1,walk:W,ratio:W.L/D,view,gal,shore:B,ms:performance.now()-t0}; return; }
   spawnInfo={fallback:true,squares:sq.length,ms:performance.now()-t0};
   if (sq.length){ const S=sq[0]; player.x=S.x; player.z=S.z; player.y=S.y; yaw=0; fpPitch=-0.1; setGalSpawn({cx:S.cx,cz:S.cz,dx:0,dz:-1}); return; }
   for (let r=0;r<10;r++) for (const i of (r?[-r,r]:[0])){
