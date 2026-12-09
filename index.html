@@ -249,6 +249,7 @@ function goThereShow(src,fov,aspect){
       <button type="button" class="hb" data-act="gTufts" data-t><span>Grass tufts</span></button>
       <button type="button" class="hb" data-act="gWaves" data-t><span>Breaking waves</span></button>
       <button type="button" class="hb" data-act="gRocks" data-t><span>Detailed rocks</span></button>
+      <button type="button" class="hb" data-act="gTrees" data-t><span>Detailed trees</span></button>
     </div></div>
     <div class="sec"><h3>Draw distance</h3><div class="btns">
       <button type="button" class="hb" data-act="nearer"><span>Nearer</span><span class="k"><kbd>Page Down</kbd></span></button>
@@ -639,13 +640,14 @@ const T={
 // the middle distance the same shapes are used with 80 triangles; beyond that the plain shapes as given
 // The parts of the picture that the player may turn off on the Graphics tab, kept in the browser: the fine surfaces
 // and relief of the ground (ground), the tufts and stones round the player (tufts), the waves that break on the shore
-// (waves) and the rounded shapes of the rocks (rocks). A change to the rocks builds the blocks near by again.
-const GFX={ground:true,tufts:true,waves:true,rocks:true};
+// (waves), the rounded shapes of the rocks (rocks) and the leaves and bark of the trees (trees). A change to the rocks
+// or the trees builds the blocks near by again.
+const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true};
 try{ const o=JSON.parse(localStorage.getItem('coast.gfx')||'{}'); for (const k in GFX) if (typeof o[k]==='boolean') GFX[k]=o[k]; }catch(_){}
 const gfxGroundU={value:GFX.ground?1:0};
 function setGfx(k,on){ if (!(k in GFX) || GFX[k]===!!on) return; GFX[k]=!!on; try{ localStorage.setItem('coast.gfx',JSON.stringify(GFX)); }catch(_){}
   gfxGroundU.value=GFX.ground?1:0; SWARD.on=GFX.tufts;
-  if (k==='rocks'){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; } }
+  if (k==='rocks' || k==='trees'){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; } }
 function rockTpl(seed,detail,crag){
   let s=(seed*2654435761)>>>0; const R=()=>{ s=(Math.imul(s,1664525)+1013904223)>>>0; return s/4294967296; };
   const hh=(i,j,k)=>{ let h=(Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k,2147483647)^Math.imul(seed,974711))>>>0; h=Math.imul(h^(h>>>13),1274126177)>>>0; return ((h^(h>>>16))>>>0)/4294967296; };
@@ -4275,6 +4277,10 @@ function bladeTpl(){
 const TV={
   trunk:tpl(new THREE.CylinderGeometry(.36,.5,1,6,1,true).translate(0,.5,0),true),
   limb:tpl(new THREE.CylinderGeometry(.5,.5,1,5,1,true).translate(0,.5,0),true),
+  // for a tree with leaves and bark: a rounder trunk and branch, and the spread of a trunk's foot
+  trunkHi:tpl(new THREE.CylinderGeometry(.36,.5,1,10,1,true).translate(0,.5,0),true),
+  limbHi:tpl(new THREE.CylinderGeometry(.34,.5,1,7,1,true).translate(0,.5,0),true),
+  foot:tpl(new THREE.CylinderGeometry(.235,.5,1,10,1,true).translate(0,.5,0),true),
   blade:bladeTpl(),
   speck:tpl(new THREE.OctahedronGeometry(.5,0),false),
 };
@@ -4296,7 +4302,7 @@ function onCrest(x,z){ const h=heightAt(x,z)+0.4; for (let a=0;a<6.28;a+=0.785) 
 const FLC={
   pine:hex('#6f8e3e'), pineBark:hex('#8e5c44'), aleppo:hex('#879a58'), aleppoBark:hex('#7a6a5c'),
   holm:hex('#5e7440'), holmBark:hex('#5f5850'), carob:hex('#4f7d2f'), carobBark:hex('#6a5646'),
-  fig:hex('#6f9a3c'), figBark:hex('#a7a296'), almond:hex('#93a873'), almondBark:hex('#4f3f34'),
+  fig:hex('#6f9a3c'), figBark:hex('#a7a296'), oliveBark:hex('#857c70'), almond:hex('#93a873'), almondBark:hex('#4f3f34'),
   opuntia:hex('#6f9248'), pear:hex('#b0304a'), agave:hex('#8db0a2'), agave2:hex('#9fb58c'), spike:hex('#8e7c55'), bloom:hex('#e0c84a'),
   lentisk:hex('#62803a'), rosemary:hex('#8a9670'), warm:hex('#e9e2a2'),
 };
@@ -4305,7 +4311,7 @@ const FLC={
 // from dark beneath to light and warm on top of the whole crown (from y0 to y1), varied a little from face to face.
 // Positions shared by two faces move alike, since the push depends only on the position.
 function foliage(gb,i0,cx,cy,cz,amt,y0,y1,seed,lo=0.76,hi=1.18,tint=null,tk=0){
-  const P=gb.p, N=gb.n, Cc=gb.c, oy=gb.oy; cy+=oy; y0+=oy; y1+=oy;
+  const P=gb.p, N=gb.n, Cc=gb.c, oy=gb.oy, soft=GFX.trees && gb.lod>0; cy+=oy; y0+=oy; y1+=oy;
   for (let i=i0;i<P.length;i+=3){ const x=P[i], y=P[i+1], z=P[i+2], k=1+amt*(hash(Math.round(x*23),Math.round(y*23)*31+Math.round(z*23),seed)*2-1);
     P[i]=cx+(x-cx)*k; P[i+1]=cy+(y-cy)*k; P[i+2]=cz+(z-cz)*k; }
   for (let i=i0;i<P.length;i+=9){
@@ -4315,9 +4321,53 @@ function foliage(gb,i0,cx,cy,cz,amt,y0,y1,seed,lo=0.76,hi=1.18,tint=null,tk=0){
     const t=clamp((my-y0)/Math.max(0.1,y1-y0),0,1), up=b*0.5+0.5, hv=hash(Math.round(mx*9),Math.round(my*9)*13+Math.round(mz*9),seed+5);
     const f=lerp(lo,hi,0.5*t+0.5*up)*(0.9+0.2*hv), w=0.2*t*up, ft=tint&&hv>1-tk;
     for (let k=0;k<3;k++){ const j=i+k*3; N[j]=a; N[j+1]=b; N[j+2]=c;
+      if (soft){ let ex=P[j]-cx, ey=P[j+1]-cy, ez=P[j+2]-cz; const el=Math.hypot(ex,ey,ez)||1; ex=ex/el*0.7+a*0.3; ey=ey/el*0.7+b*0.3; ez=ez/el*0.7+c*0.3; const nl=Math.hypot(ex,ey,ez)||1; N[j]=ex/nl; N[j+1]=ey/nl; N[j+2]=ez/nl; gb.s[j/3]=LEAFY; }
       if (ft){ Cc[j]=tint.r; Cc[j+1]=tint.g; Cc[j+2]=tint.b; continue; }
       Cc[j]=lerp(Cc[j],FLC.warm.r,w)*f; Cc[j+1]=lerp(Cc[j+1],FLC.warm.g,w)*f; Cc[j+2]=lerp(Cc[j+2],FLC.warm.b,w)*f; } }
 }
+/* The leaves of a tree at full detail (GFX.trees). A mass of leaves is not one lumpy shape but some dozens of cards,
+   each a square carrying a spray of the tree's own leaves on its twig (LEAF, drawn once into a sheet of sixteen
+   sprays, two to a kind), set over the surface of the mass and a little within it, turned every way and tilted, round
+   a dark core that stands for the shade inside and casts the tree's shadow. A card is lit as the mass it belongs to
+   and not as its own flat face, darker within and beneath the crown and lighter and warmer on top, and it stirs in
+   the wind. The cards go into the block's own store (gb.lf) and are drawn by a mesh of their own (ch.leaf), since
+   their cut-out edges need a material that discards. LEAF_KIND gives, for each kind, its sprays' place in the sheet,
+   a card's width in metres, how many layers of cards cover the mass, and how far a spray hangs (droop above 0) or
+   stands up (below 0). */
+const BARK=40, LEAFY=41, BALLAST=42;   // (BALLAST: the gravel of the railway)
+const LEAF_KIND={olive:{cell:0,size:0.55,dens:3.4,droop:0.2}, cypress:{cell:2,size:0.5,dens:3.0,droop:-1.3}, stonepine:{cell:4,size:0.8,dens:2.6,droop:-0.3}, aleppo:{cell:4,size:0.75,dens:2.2,droop:0.1},
+  holm:{cell:6,size:0.62,dens:2.8,droop:0.15}, carob:{cell:8,size:0.7,dens:2.7,droop:0.35}, fig:{cell:10,size:0.85,dens:2.0,droop:0.3}, almond:{cell:12,size:0.6,dens:1.6,droop:0.1}, round:{cell:14,size:0.72,dens:2.6,droop:0.3},
+  lentisk:{cell:6,size:0.42,dens:2.4,droop:-0.3}, rosemary:{cell:0,size:0.36,dens:2.2,droop:-0.9}};
+function leafCards(gb,kind,cx,cy,cz,sx,sy,sz,col,y0,y1,seed,o={}){
+  const L=gb.lf, K=LEAF_KIND[kind]||LEAF_KIND.round, R=rng((seed*2654435761)>>>0), rx=sx/2, ry=sy/2, rz=sz/2, oy=gb.oy;
+  const area=4*Math.PI*Math.pow((Math.pow(rx*ry,1.6)+Math.pow(rx*rz,1.6)+Math.pow(ry*rz,1.6))/3,1/1.6), n=Math.max(6,Math.round(area*K.dens*(o.dens||1)/(K.size*K.size)));
+  const lo=o.lo??0.6, hi=o.hi??1.16;
+  for (let i=0;i<n;i++){
+    // a point on the mass, more of them above than beneath, some a little within it
+    let dx, dy, dz; do { dx=R()*2-1; dy=R()*2-1; dz=R()*2-1; } while (dx*dx+dy*dy+dz*dz>1 || dx*dx+dy*dy+dz*dz<0.05);
+    let l=Math.hypot(dx,dy,dz); dx/=l; dy/=l; dz/=l; if (dy<-0.55 && R()<0.5) dy=-dy;
+    const f=0.42+0.66*Math.sqrt(R()), px=cx+dx*rx*f, py=cy+dy*ry*f, pz=cz+dz*rz*f;
+    // the way out of the mass there, the card's own face (turned from it at random) and its twig across the face
+    let ox=dx/rx, oyv=dy/ry, oz=dz/rz; l=Math.hypot(ox,oyv,oz)||1; ox/=l; oyv/=l; oz/=l;
+    let nx=ox+(R()-0.5)*1.3, ny=oyv+(R()-0.5)*1.3, nz=oz+(R()-0.5)*1.3; l=Math.hypot(nx,ny,nz)||1; nx/=l; ny/=l; nz/=l;
+    let tx=R()-0.5+ox*0.6, ty=R()-0.5-K.droop, tz=R()-0.5+oz*0.6; const d=tx*nx+ty*ny+tz*nz; tx-=d*nx; ty-=d*ny; tz-=d*nz; l=Math.hypot(tx,ty,tz)||1; tx/=l; ty/=l; tz/=l;
+    const ux=ty*nz-tz*ny, uy=tz*nx-tx*nz, uz=tx*ny-ty*nx, w=K.size*(o.size||1)*(0.75+0.5*R()), hw=w/2;
+    const bx=px-tx*hw, by=py-ty*hw, bz=pz-tz*hw;
+    // lit as the mass: the way out of it, raised a little, with a trace of the card's own face
+    let sxn=ox*0.75+nx*0.25, syn=oyv*0.75+ny*0.25+0.3, szn=oz*0.75+nz*0.25; l=Math.hypot(sxn,syn,szn)||1; sxn/=l; syn/=l; szn/=l;
+    const t=clamp((py-y0)/Math.max(0.1,y1-y0),0,1), up=oyv*0.5+0.5, k=lerp(lo,hi,0.5*t+0.5*up)*(0.5+0.5*clamp((f-0.42)/0.58,0,1))*(0.88+0.24*R())*1.3, wm=0.22*t*up;
+    const cr=lerp(col.r,FLC.warm.r,wm)*k, cg=lerp(col.g,FLC.warm.g,wm)*k, cb=lerp(col.b,FLC.warm.b,wm)*k;
+    const cell=K.cell+(R()<0.5?1:0), u0=(cell%4)/4, v0=Math.floor(cell/4)/4, fl=R()<0.5, ua=u0+(fl?0.246:0.004), ub=u0+(fl?0.004:0.246), sw=0.35+0.65*R();
+    L.p.push(bx-ux*hw,by-uy*hw+oy,bz-uz*hw, bx+ux*hw,by+uy*hw+oy,bz+uz*hw, bx+ux*hw+tx*w,by+uy*hw+ty*w+oy,bz+uz*hw+tz*w, bx-ux*hw+tx*w,by-uy*hw+ty*w+oy,bz-uz*hw+tz*w);
+    L.u.push(ua,v0+0.246, ub,v0+0.246, ub,v0+0.004, ua,v0+0.004);
+    for (let q=0;q<4;q++){ L.n.push(sxn,syn,szn); L.c.push(cr,cg,cb); L.w.push(q<2?sw*0.5:sw); } }
+}
+function leafGeometry(L,ox,oz){ const g=new THREE.BufferGeometry(), nv=L.p.length/3, P=new Float32Array(L.p.length), N=new Int8Array(L.n.length), I=new Uint32Array(nv/4*6);
+  for (let i=0;i<L.p.length;i+=3){ P[i]=L.p[i]-ox; P[i+1]=L.p[i+1]; P[i+2]=L.p[i+2]-oz; }
+  for (let i=0;i<L.n.length;i++) N[i]=Math.round(clamp(L.n[i],-1,1)*127);
+  for (let q=0,o=0;q<nv;q+=4){ I[o++]=q; I[o++]=q+1; I[o++]=q+2; I[o++]=q; I[o++]=q+2; I[o++]=q+3; }
+  g.setAttribute('position',new THREE.BufferAttribute(P,3)); g.setAttribute('normal',new THREE.BufferAttribute(N,3,true)); g.setAttribute('color',new THREE.Float32BufferAttribute(L.c,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(L.u,2)); g.setAttribute('sway',new THREE.Float32BufferAttribute(L.w,1)); g.setIndex(new THREE.BufferAttribute(I,1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; }
 // the kinds addFlora builds; trees take a collision circle at the trunk and are heard in the wind (treeSpots)
 const FLORA={stonepine:1,aleppo:1,holm:1,carob:1,fig:1,almond:1,opuntia:0,agave:0,maquis:0};
 // The species that may be placed. A kind not yet approved by Mark is not placed as itself: a tree falls back to the
@@ -4325,22 +4375,29 @@ const FLORA={stonepine:1,aleppo:1,holm:1,carob:1,fig:1,almond:1,opuntia:0,agave:
 const FLORA_OK=new Set(['stonepine','aleppo','holm','carob','fig','almond','agave','opuntia','maquis']);
 const FLORA_SHRUBS=new Set(['agave','opuntia','maquis','oleander']);
 function addFlora(gb,...a){ const own=gb.treeBegin(); try { return addFlora0(gb,...a); } finally { if (own) gb.treeEnd(); } }
-function addFlora0(gb,ch,x,z,s=1,base,kind,lean){
-  if (!FLORA_OK.has(kind)){ if (FLORA_SHRUBS.has(kind)) return;
+function addFlora0(gb,ch,x,z,s=1,base,kind,lean,sub=null){
+  if (!sub && !FLORA_OK.has(kind)){ if (FLORA_SHRUBS.has(kind)) return;
     return addTree(gb,ch,x,z,rng(Math.floor(hash(Math.round(x*16),Math.round(z*16),977)*4294967296)),s,base,'round'); }
   if (base===undefined) base=heightAt(x,z)-gb.oy;
   const r=rng(Math.floor(hash(Math.round(x*16),Math.round(z*16),kind.length*131+7)*4294967296)), lod=gb.lod, seed=Math.floor(r()*1e6);
   const sh=(c,a=0.06)=>c.clone().multiplyScalar(1+(r()-0.5)*2*a), Y=base;
-  if (FLORA[kind] && ch) (ch.treeSpots||(ch.treeSpots=[])).push([x,z,s]);
+  if (sub){}   // (one of addTree's own trees, which has recorded itself)
+  else if (FLORA[kind] && ch) (ch.treeSpots||(ch.treeSpots=[])).push([x,z,s]);
   else if (ch) (ch.shrubSpots||(ch.shrubSpots=[])).push([x,z,s]);   // the shrubs, which a camp keeps clear of
+  // at full detail, with the trees' detail on, the leaves are cards and the wood has bark
+  const cards=lod===0 && !!gb.lf, bk=GFX.trees?BARK:0;
   // a trunk or branch from p to q, of diameter d at its foot; it runs on a little past q, into the next piece, so
   // that no seam shows where two pieces meet
-  const limb=(p,q,d,c,t=TV.trunk)=>{ const L=Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])||1, e=1+0.3*d/L; gb.add(t,segM(p,[p[0]+(q[0]-p[0])*e,p[1]+(q[1]-p[1])*e,p[2]+(q[2]-p[2])*e],d,d),c,base); };
+  // (at full detail the foot of a trunk spreads into the ground)
+  const limb=(p,q,d,c,t=TV.trunk)=>{ const L=Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])||1, e=1+0.3*d/L; gb.add(cards?(t===TV.trunk?TV.trunkHi:TV.limbHi):t,segM(p,[p[0]+(q[0]-p[0])*e,p[1]+(q[1]-p[1])*e,p[2]+(q[2]-p[2])*e],d,d),c,base,bk);
+    if (cards && t===TV.trunk && p[1]===Y-0.3){ const h=Math.min(1.1,L*0.5)+0.3; gb.add(TV.foot,segM([p[0],p[1]-0.25,p[2]],[p[0]+(q[0]-p[0])*h/L,p[1]+(q[1]-p[1])*h/L,p[2]+(q[2]-p[2])*h/L],d*1.7,d*1.7),c,base,bk); } };
   const ell=(t,cx,cy,cz,sx,sy,sz,c,ry=0)=>gb.add(t,mat(cx,cy,cz,sx,sy,sz,ry),c,null);
   // one clump of a crown, lumpy and shaded; beyond full detail it is a coarser shape, and in the outlines every other
   // two clumps in three are left out and the rest grow to fill
   let nc=0;
   const clump=(cx,cy,cz,sx,sy,sz,c,y0,y1,o={})=>{ const ry=r()*6.28, k=nc++;
+    if (cards){ const i0=gb.p.length; const cs=o.core??0.56; gb.add(T.sphLo,mat(cx,cy,cz,sx*cs,sy*cs,sz*cs,ry),c,null); foliage(gb,i0,cx,cy,cz,0.3,y0,y1,seed+k,0.3,0.5);
+      leafCards(gb,kind,cx,cy,cz,sx,sy,sz,c,y0,y1,seed+k*7+1,o); return; }
     if (lod>=2 && !o.keep && k%3) return; const g=lod>=2&&!o.keep?1.35:1, i0=gb.p.length;
     gb.add(o.t||(lod>=1?T.ico:T.sphLo),mat(cx,cy,cz,sx*g,sy*g,sz*g,ry),c,null);
     foliage(gb,i0,cx,cy,cz,o.lump??0.15,y0,y1,seed+k,o.lo,o.hi,o.tint,o.tk||0); };
@@ -4353,7 +4410,30 @@ function addFlora0(gb,ch,x,z,s=1,base,kind,lean){
     return out; };
   // which way the tree leans: downhill (on a coast or a clifftop, towards the sea), or as it is told
   let [lx,lz,sl]=lean||downhill(x,z); if (!lean && sl<0.08){ const a=r()*6.28; lx=Math.cos(a); lz=Math.sin(a); }
-  if (kind==='stonepine'){
+  if (kind==='cypress'){
+    // a dark column, widest a third of the way up and drawn to a point, of close sprays that stand upright
+    const H=9.4*s, c=sub.c, n=9, y0=Y, y1=Y+H, d=0.3*Math.max(1,Math.sqrt(s));
+    limb([x,Y-0.3,z],[x,Y+H*0.35,z],d,C_.trunk); limb([x,Y+H*0.35,z],[x,Y+H*0.8,z],d*0.7,C_.trunk);
+    for (let i=0;i<n;i++){ const f=(i+0.5)/n, pr=f<0.3?lerp(0.7,1,f/0.3):lerp(1,0.16,Math.pow((f-0.3)/0.7,1.25)), w=1.75*s*pr*(0.92+r()*0.16), a=r()*6.28, off=0.08*w;
+      clump(x+Math.cos(a)*off,Y+0.25+H*f,z+Math.sin(a)*off,w,H/n*2.0,w*(0.92+r()*0.16),c.clone().multiplyScalar(0.94+r()*0.12),y0,y1,{lo:0.62,hi:1.12}); }
+  } else if (kind==='olive'){
+    // a short, thick, grey trunk that twists as it rises and parts low into three or four boughs, each forking and
+    // carrying light masses of narrow grey-green leaves with the sky between them
+    const bark=FLC.oliveBark, d=0.46*Math.max(1,Math.sqrt(s)), a1=r()*6.28, ca=Math.cos(a1), sa=Math.sin(a1);
+    const p1=[x+ca*0.16*s,Y+0.5*s,z+sa*0.16*s], p2=[x-sa*0.14*s,Y+0.95*s,z+ca*0.14*s], p3=[x-ca*0.1*s,Y+1.3*s,z-sa*0.1*s];
+    limb([x,Y-0.3,z],p1,d,bark); limb(p1,p2,d*0.86,bark); limb(p2,p3,d*0.74,bark);
+    const c=sub.c, y0=Y+1.2*s, y1=Y+3.3*s, a0=r()*6.28, nb=3+(r()<0.5?1:0), O={lo:0.7,hi:1.22,core:0.4};
+    for (let i=0;i<nb;i++){ const a=a0+i*6.28/nb+(r()-0.5)*0.5, fr=i%2?p2:p3, q=[x+Math.cos(a)*0.5*s,Y+(1.75+r()*0.35)*s,z+Math.sin(a)*0.5*s]; limb(fr,q,d*0.4,bark,TV.limb);
+      for (let j=0;j<2;j++){ const b=a+(j-0.5)*1.4+(r()-0.5)*0.4, e=[q[0]+Math.cos(b)*0.32*s,q[1]+(0.2+j*0.4+r()*0.2)*s,q[2]+Math.sin(b)*0.32*s]; limb(q,[e[0],e[1]-0.15*s,e[2]],d*0.2,bark,TV.limb);
+        clump(e[0],e[1],e[2],(1.15+r()*0.3)*s,(0.85+r()*0.25)*s,(1.15+r()*0.3)*s,c.clone().multiplyScalar(0.92+r()*0.16),y0,y1,O); } }
+    clump(x,Y+2.55*s,z,1.3*s,0.95*s,1.3*s,c,y0,y1,O);
+  } else if (kind==='round'){
+    // a straight trunk that divides into four boughs under a full, rounded crown of broad leaves
+    const p1=[x+lx*0.1*s,Y+1.8*s,z+lz*0.1*s]; limb([x,Y-0.3,z],p1,0.34*s,C_.trunk);
+    const cy=Y+2.85*s, c=sub.c, cl=crown(x,cy,z,1.15*s,0.95*s,1.15*s,10,1.4*s,1.25*s,c,{lower:0.85});
+    for (let i=0;i<4;i++) limb(p1,[cl[i][0]*0.6+x*0.4,cl[i][1]-0.4*s,cl[i][2]*0.6+z*0.4],0.16*s,C_.trunk,TV.limb);
+    clump(x,cy,z,1.7*s,1.5*s,1.7*s,c,cy-1.5*s,cy+1.5*s,{});
+  } else if (kind==='stonepine'){
     // a short, slightly curving reddish-brown trunk that forks into a few limbs under a broad, flat-topped umbrella;
     // the umbrella is a broken layer of flattened clumps on the limbs' ends, with sky showing between them
     const H=(3.8+r()*1.8)*s, k=0.08+r()*0.16, d=0.55*s, w=(r()-0.5)*0.6;
@@ -4455,7 +4535,9 @@ function addFlora0(gb,ch,x,z,s=1,base,kind,lean){
     const ros=r()<0.4, c=ros?FLC.rosemary:FLC.lentisk, n=lod>=2?0:lod>=1?1:3+Math.floor(r()*2), y0=Y, y1=Y+(ros?0.8:1.3)*s;
     for (let i=0;i<n;i++){ const a=r()*6.28, rr=i?(0.5+r()*0.6)*s:0, w=(ros?1.0:1.5)*s*(1-i*0.12)*(0.8+r()*0.4), h=(ros?0.6:1.0)*s*(0.85+r()*0.3);
       const gx=x+Math.cos(a)*rr, gz=z+Math.sin(a)*rr, gy=(i?heightAt(gx,gz)-gb.oy:Y)+h*0.3;
-      const i0=gb.p.length; gb.add(T.sphLo,mat(gx,gy,gz,w*(lod>=1?1.4:1),h,w*0.85*(lod>=1?1.4:1),r()*6.28),sh(c,0.08),null); foliage(gb,i0,gx,gy,gz,0.18,y0,y1,seed+i,0.7,1.15); }
+      const i0=gb.p.length, ry=r()*6.28, cc=sh(c,0.08);
+      if (cards){ gb.add(T.sphLo,mat(gx,gy,gz,w*0.56,h*0.56,w*0.48,ry),cc,null); foliage(gb,i0,gx,gy,gz,0.3,y0,y1,seed+i,0.3,0.5); leafCards(gb,ros?'rosemary':'lentisk',gx,gy,gz,w,h,w*0.85,cc,y0,y1,seed+i*7+1,{lo:0.66,hi:1.15}); continue; }
+      gb.add(T.sphLo,mat(gx,gy,gz,w*(lod>=1?1.4:1),h,w*0.85*(lod>=1?1.4:1),ry),cc,null); foliage(gb,i0,gx,gy,gz,0.18,y0,y1,seed+i,0.7,1.15); }
   }
 }
 // which plant grows where: in a village, on a wild hillside (stone pines only on a crest, and few), and in open
@@ -4480,28 +4562,37 @@ function countryKind(ch,x,z,q){
 }
 function addTree(gb,...a){ const own=gb.treeBegin(); try { return addTree0(gb,...a); } finally { if (own) gb.treeEnd(); } }
 function addTree0(gb,ch,x,z,R,s=1,base,kind){
+  if (globalThis.__treeLog && gb.lod===0) globalThis.__treeLog.push([kind||'',x,z,s]);   // for the checks: which tree stands where
   if (kind in FLORA) return addFlora(gb,ch,x,z,s,base,kind);
   if (ch) (ch.treeSpots||(ch.treeSpots=[])).push([x,z,s]);
   if (base===undefined) base=heightAt(x,z)-gb.oy;
   kind=kind||(R()<0.18?'cypress':'round');
+  // at full detail, with the trees' detail on, each is built by addFlora0 with leaves and bark; it has taken the same
+  // random numbers from the block first
+  const cards=gb.lod===0 && !!gb.lf, lfy=GFX.trees?LEAFY:0;
   if (kind==='cypress'){
     const c=shade(C_.cypress,R,0.08), lean=(R()-0.5)*0.05;
+    if (cards) addFlora0(gb,ch,x,z,s,base,'cypress',null,{c});
+    else {
     gb.add(T.cyl8, mat(x,base-0.3,z,0.25,1.1,0.25), C_.trunk, base);
-    gb.add(T.sph, mat(x,base+0.35+2.7*s,z,1.75*s,5.6*s,1.75*s,0,lean), c, null);
-    gb.add(T.cone, mat(x,base+3.4*s,z,1.5*s,6.2*s,1.5*s,0,lean), c.clone().multiplyScalar(0.94), null);
+    gb.add(T.sph, mat(x,base+0.35+2.7*s,z,1.75*s,5.6*s,1.75*s,0,lean), c, null, lfy);
+    gb.add(T.cone, mat(x,base+3.4*s,z,1.5*s,6.2*s,1.5*s,0,lean), c.clone().multiplyScalar(0.94), null, lfy); }
   } else if (kind==='olive'){
     // the trunk rises into the crown, and a bough runs from its top to the heart of each mass of leaves
-    const ty=base+1.5*s, tw=0.3*Math.max(1,Math.sqrt(s));
-    gb.add(T.cyl8, mat(x,base-0.3,z,tw,ty-base+0.3,tw), C_.trunk, base);
-    for (let k=0;k<3;k++){ const a=R()*6.28, r=0.5*s, bx=x+Math.cos(a)*r, by=base+1.9*s+R()*0.5, bz=z+Math.sin(a)*r;
+    const ty=base+1.5*s, tw=0.3*Math.max(1,Math.sqrt(s)); let c1=null;
+    if (!cards) gb.add(T.cyl8, mat(x,base-0.3,z,tw,ty-base+0.3,tw), C_.trunk, base);
+    for (let k=0;k<3;k++){ const a=R()*6.28, r=0.5*s, bx=x+Math.cos(a)*r, by=base+1.9*s+R()*0.5, bz=z+Math.sin(a)*r, c=shade(C_.olive,R,0.08); c1=c1||c;
+      if (cards) continue;
       segBox(gb,[x,ty-0.1,z],[bx,by,bz],tw*0.55,tw*0.55,C_.trunk);
-      gb.add(T.sph, mat(bx,by,bz,2.0*s,1.4*s,2.0*s), shade(C_.olive,R,0.08), null); }
+      gb.add(T.sph, mat(bx,by,bz,2.0*s,1.4*s,2.0*s), c, null, lfy); }
+    if (cards) addFlora0(gb,ch,x,z,s,base,'olive',null,{c:c1});
   } else {
-    gb.add(T.cyl8, mat(x,base-0.3,z,0.32*s,2.3*s+0.3,0.32*s), C_.trunk, base);   // up into the crown
-    const leaf=pick(R,C_.leaf);
-    gb.add(T.sph, mat(x,base+2.6*s,z,3.1*s,2.7*s,3.1*s), shade(leaf,R,0.05), null);
-    for (let k=0;k<3;k++){ const a=R()*6.28, r=0.9*s;
-      gb.add(T.sph, mat(x+Math.cos(a)*r,base+2.3*s+R()*0.9*s,z+Math.sin(a)*r,1.9*s,1.7*s,1.9*s), shade(leaf,R,0.09), null); }
+    if (!cards) gb.add(T.cyl8, mat(x,base-0.3,z,0.32*s,2.3*s+0.3,0.32*s), C_.trunk, base);   // up into the crown
+    const leaf=pick(R,C_.leaf), c0=shade(leaf,R,0.05);
+    if (!cards) gb.add(T.sph, mat(x,base+2.6*s,z,3.1*s,2.7*s,3.1*s), c0, null, lfy);
+    for (let k=0;k<3;k++){ const a=R()*6.28, r=0.9*s, m=mat(x+Math.cos(a)*r,base+2.3*s+R()*0.9*s,z+Math.sin(a)*r,1.9*s,1.7*s,1.9*s), c=shade(leaf,R,0.09);
+      if (!cards) gb.add(T.sph, m, c, null, lfy); }
+    if (cards) addFlora0(gb,ch,x,z,s,base,'round',null,{c:c0});
   }
   ch.circles.push({x,z,r:0.35,top:Infinity});
 }
@@ -6091,7 +6182,8 @@ function genChunk(cx,cz,lod=0){
   const sparse=basinFloor(cx,cz);
   const ch={lod,field:null,cx,cz,obbs:[],circles:[],place:[],placeCircles:[],kind:chunkKind(cx,cz),piazza:null,alleys:[],garden:null,checker:null,boats:[],glow:[],flowers:[]};
   FL_CAP=lod===0?ch.flowers:null;
-  const gb=new GB(lod), saint=pick(R,SAINTS), MR=peakNear(xc,zc,1.15)?7.5:4.6;
+  const gb=new GB(lod); if (lod===0 && GFX.trees) gb.lf={p:[],n:[],c:[],u:[],w:[]};
+  const saint=pick(R,SAINTS), MR=peakNear(xc,zc,1.15)?7.5:4.6;
   if (lod>=2) gb.glow=ch.glow;
   // a bridge carrying a street over the railway is straight while the street may curve, so its footprint (deck,
   // parapets and a metre to spare) is reserved in every block it reaches before anything is placed there
@@ -6753,7 +6845,7 @@ function genChunk(cx,cz,lod=0){
     for (const B of branchesAt(x0+C/2)) for (let x=Math.max(x0,B.x0); x<Math.min(x0+C,B.x1)-0.01; x+=2){
       const xm=x+1, zr=brZ(B,xm); if (zr<z0||zr>=z0+C) continue;
       const xa=x, xb=Math.min(x+2,B.x1), za=brZ(B,xa), zb=brZ(B,xb), ya=brY(B,xa), yb=brY(B,xb), len=Math.hypot(xb-xa,zb-za), nx=-(zb-za)/len, nz=(xb-xa)/len, rot=Math.atan2(xb-xa,zb-za);
-      segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,SS);
+      segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,BALLAST);
       for (const o of [-0.72,0.72]) segBox(gb,[xa+nx*o,ya+0.3,za+nz*o],[xb+nx*o,yb+0.3,zb+nz*o],0.08,0.13,steel);
       for (let k=0;k<3;k++){ const t=(k+0.5)/3; gb.add(T.boxC, mat(lerp(xa,xb,t),lerp(ya,yb,t)+0.2,lerp(za,zb,t),2.5,0.12,0.26,rot), sleeper, null, SW); } }
     // buffer stops at both ends of the line; at each quay a crane on the quay side of the siding and goods stacked
@@ -6843,7 +6935,7 @@ function genChunk(cx,cz,lod=0){
       // from the nearer portal (boreSurf), so that the daylight reaching them dies away within the bore
       let bd=-1; if (st==='tunnel'){ bd=0; while (bd<32 && railState(xm-bd-2)==='tunnel' && railState(xm+bd+2)==='tunnel') bd+=2; }
       const bs=sf=>bd<0?sf:boreSurf(sf,bd);
-      segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,bs(SS));
+      segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,bd<0?BALLAST:bs(SS));
       for (const o of [-0.72,0.72]) segBox(gb,[xa+nx*o,ya+0.3,za+nz*o],[xb+nx*o,yb+0.3,zb+nz*o],0.08,0.13,steel,bs(0));
       for (let k=0;k<3;k++){ const t=(k+0.5)/3; gb.add(T.boxC, mat(lerp(xa,xb,t),lerp(ya,yb,t)+0.2,lerp(za,zb,t),2.5,0.12,0.26,rot), sleeper, null, bs(SW)); }
       if (st==='tunnel'){
@@ -7104,6 +7196,7 @@ function genChunk(cx,cz,lod=0){
 
   HG=null; GEN_LOD=0;
   ch.groundGeo=gg; ch.gN=N; ch.geo=gb.geometry(x0,z0,true);
+  if (gb.lf && gb.lf.p.length) ch.leafGeo=leafGeometry(gb.lf,x0,z0);
   if (ch.glow.length){ const G=ch.glow, n=G.length/7, pos=new Float32Array(n*3), sz=new Float32Array(n), col=new Float32Array(n*3);
     for (let i=0;i<n;i++){ pos.set([G[i*7]-x0,G[i*7+1],G[i*7+2]-z0],i*3); sz[i]=G[i*7+3]; col.set([G[i*7+4],G[i*7+5],G[i*7+6]],i*3); }
     const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('size',new THREE.BufferAttribute(sz,1)); g.setAttribute('gcol',new THREE.BufferAttribute(col,3)); g.computeBoundingSphere(); ch.glowGeo=g; }
@@ -8098,6 +8191,27 @@ function patchBuildings(mat,clip=false,local=false){
           float wetb=1.-smoothstep(0.15,0.95,vWP.y+0.3*n2); diffuseColor.rgb*=mix(vec3(1.),vec3(0.6,0.65,0.6),0.8*wetb);
           rkH=(0.03*n3+0.012*n4+0.004*n5*fine-0.02*crack+0.012*bed)*mid; rkK=1.0-smoothstep(10.,40.,dist);
           amp=1.-smoothstep(70.,240.,dist); }
+        // bark, from the position in space: ridges and furrows that run up the wood, mottled, with lichen here and there
+        else if (vSurf>39.5 && vSurf<40.5){ vec3 bp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); float fw3=max(length(fwidth(vPP)),1e-4), mid=1.-smoothstep(0.008,0.07,fw3);
+          float fa=rkN(bp*vec3(34.,3.2,34.),2176.0), fb2=rkN(bp*vec3(11.,2.4,11.),704.0), fc=RN(bp,3.0), fur=smoothstep(0.3,0.62,fa*0.6+fb2*0.4);
+          k=mix(0.92,(0.74+0.34*fur)*(0.9+0.2*fc),mid);
+          float li=smoothstep(0.6,0.74,RN(bp+vec3(3.,1.,7.),1.5))*smoothstep(0.35,0.6,fb2)*mid; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.6,0.64,0.5),0.35*li);
+          rkH=0.014*fur*mid; rkK=1.0-smoothstep(5.,22.,dist); amp=1.-smoothstep(25.,70.,dist); }
+        // the railway's ballast: broken stones of 3 to 5 cm, grey for the most part, some rusty, dark or pale, with shadow
+        // in the gaps between them and darker, dirtier patches; beyond a few metres only the patches are left
+        else if (vSurf>41.5 && vSurf<42.5){ vec3 gp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); vec2 uv=abs(n.y)>0.6?gp.xz:(abs(n.x)>abs(n.z)?gp.zy:gp.xy);
+          float fw=max(length(fwidth(uv)),1e-4), near=1.-smoothstep(0.01,0.045,fw); k=0.68*(0.86+0.2*vn(uv*1.3)+0.1*(vn(uv*5.3)-0.5)); if (near<=0.0) k*=0.78;
+          if (near>0.0){ vec2 p=uv/0.042, ci=floor(p), cf=fract(p); float F1=8., F2=8., id=0.;
+            for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 g=vec2(float(x),float(y)), c=ci+g, o=vec2(h21(c),h21(c+17.3))*0.8+0.1; float dd=length(g+o-cf);
+              if (dd<F1){ F2=F1; F1=dd; id=h21(c+3.1); } else if (dd<F2) F2=dd; }
+            float e=smoothstep(0.07,0.3+fw/0.042,F2-F1), id2=h21(vec2(id,5.1));
+            vec3 st=id2<0.55?vec3(0.93,0.96,1.0):id2<0.72?vec3(1.1,0.96,0.84):id2<0.9?vec3(0.72,0.75,0.8):vec3(1.16,1.16,1.14);
+            diffuseColor.rgb*=mix(vec3(0.78),st*mix(0.3+0.12*vn(uv*90.0),0.66+0.6*id,e)*(1.1-0.35*F1*F1),near);
+            rkH=0.03*e*(1.0-F1*F1)*(0.6+0.8*id)*near; rkK=1.0-smoothstep(4.0,14.0,dist); }
+          amp=1.0; }
+        // a mass of leaves seen from afar: mottled light and dark at the size of its sprays
+        else if (vSurf>40.5 && vSurf<41.5){ vec3 lp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); float fw3=max(length(fwidth(vPP)),1e-4), mid=1.-smoothstep(0.08,0.6,fw3);
+          k=0.9*mix(0.95,0.66+0.42*RN(lp,2.0)+0.24*(RN(lp,6.0)-0.5),mid); amp=1.0; }
         else if (vSurf>6.5 && vSurf<7.5){ vec2 uv=wallUV(_pp,n); float row=floor(uv.y/0.075);
           vec2 q=vec2(uv.x/0.225+0.5*mod(row,2.), uv.y/0.075), f=fract(q), id=floor(q);
           float m=min(min(f.x,1.-f.x)*0.225, min(f.y,1.-f.y)*0.075);
@@ -8591,6 +8705,68 @@ function addFade(mat,f,inv){
           if (uFadeInv>0.5 ? dz<uFade : dz>=uFade) discard; }`); };
   return mat;
 }
+/* The leaves' sheet and material. The sheet holds sixteen sprays, four across, two to a kind, each drawn once on a
+   canvas with its twig rising from the middle of the foot of its square: narrow paired leaves for the olive, fans of
+   scale-leaved shoots for the cypress, brushes of needles for the pines, small oval leaves for the holm oak, leaves of
+   paired round leaflets for the carob, broad lobed leaves for the fig, long sparse leaves for the almond and ovate
+   leaves for the round tree. The sprays are pale, and a card's own colour makes them its tree's green. Where the
+   sheet is clear a fragment is discarded, at a threshold that falls with the distance, as the sheet's coarser levels
+   lose the gaps between the leaves. */
+const LEAF=(()=>{
+  const S=MOBILE?256:512, W=S*4, cv=document.createElement('canvas'); cv.width=cv.height=W; const g=cv.getContext('2d',{willReadFrequently:true});
+  const col=(t,h=0)=>`rgb(${Math.round(clamp(t*(0.9+h),0,1)*255)},${Math.round(clamp(t,0,1)*255)},${Math.round(clamp(t*(0.8-h),0,1)*255)})`, TW='rgb(150,122,92)';
+  // a leaf from (x,y) along a, len long and w to either side of its rib, one half of it in shade
+  const leaf=(x,y,a,len,w,tone,o={})=>{ const b0=o.b0??0.25, b1=o.b1??0.7, tp=o.t??0.8; g.save(); g.translate(x,y); g.rotate(a);
+    g.beginPath(); g.moveTo(0,0); g.bezierCurveTo(len*b0,w,len*b1,w*tp,len,0); g.bezierCurveTo(len*b1,-w*tp,len*b0,-w,0,0); g.closePath(); g.fillStyle=col(tone,o.hue||0); g.fill();
+    g.save(); g.clip(); g.fillStyle='rgba(0,0,0,0.14)'; g.fillRect(0,0,len,w*1.3); g.restore();
+    g.strokeStyle=col(Math.min(1,tone*1.2),o.hue||0); g.lineWidth=Math.max(0.003,w*0.1); g.beginPath(); g.moveTo(0,0); g.lineTo(len*0.93,0); g.stroke(); g.restore(); };
+  const line=(pts,w,c)=>{ g.strokeStyle=c; g.lineWidth=w; g.lineCap='round'; g.lineJoin='round'; g.beginPath(); g.moveTo(pts[0][0],pts[0][1]); for (const p of pts) g.lineTo(p[0],p[1]); g.stroke(); };
+  // twigs that fan from the foot, each bending a little, with at(x,y,a,i,k) called at every step along it
+  const twigs=(R,n,fan,len,step,tw,at)=>{ for (let t=0;t<n;t++){ const a0=(n>1?t/(n-1)-0.5:0)*fan+(R()-0.5)*0.12, L=len*(0.8+0.2*R())*(1-0.75*Math.abs(a0)/Math.max(fan,0.5)), bend=(R()-0.5)*0.7, m=Math.max(2,Math.floor(L/step));
+      let x=0, y=0.01, a=Math.PI/2-a0; const pts=[[x,y,a]]; for (let i=0;i<m;i++){ a+=bend/m; x+=Math.cos(a)*step; y+=Math.sin(a)*step; pts.push([x,y,a]); }
+      line(pts,tw,TW); for (let i=1;i<pts.length;i++) at(pts[i][0],pts[i][1],pts[i][2],i,pts.length-1); } };
+  const leafy=(R,n,fan,len,step,tw,ll,lw,ang,opp,t0,t1,shape,hueP=0)=>twigs(R,n,fan,len,step,tw,(x,y,a,i,k)=>{
+    const one=sd=>leaf(x,y,a+sd*ang*(0.75+0.5*R()),ll*(0.7+0.5*R())*(1-0.3*i/k),lw*(0.8+0.4*R()),lerp(t0,t1,R()),{...shape,hue:R()<hueP?-0.07:(R()-0.5)*0.05});
+    if (opp){ one(1); one(-1); } else one(i%2?1:-1); if (i===k) leaf(x,y,a+(R()-0.5)*0.3,ll*0.9,lw,lerp(t0,t1,R()),shape); });
+  const DRAW={
+    olive:R=>twigs(R,9,2.5,0.88,0.03,0.008,(x,y,a,i,k)=>{ if (i<3) return; const m=R()<0.35?2:1; for (let q=0;q<m;q++){ const sd=R()<0.5?1:-1, silver=R()<0.4;
+        leaf(x,y,a+sd*(0.35+0.9*R()),0.1*(0.7+0.5*R()),0.014*(0.8+0.4*R()),silver?lerp(0.92,1.0,R()):lerp(0.66,0.9,R()),{b0:0.3,b1:0.75,t:0.75,hue:silver?-0.16:-0.09}); }
+        if (i===k) leaf(x,y,a,0.1,0.014,0.85,{b0:0.3,b1:0.75,t:0.75,hue:-0.09}); }),
+    cypress:R=>{ const frond=(x,y,a,len,d)=>{ const ex=x+Math.cos(a)*len, ey=y+Math.sin(a)*len; line([[x,y],[ex,ey]],d>1?0.016:0.022,col(lerp(0.7,1.0,R()),(R()-0.5)*0.05));
+        if (d<=0) return; const m=d>1?7:5; for (let i=1;i<=m;i++){ const f=i/(m+0.5), sd=i%2?1:-1; frond(x+(ex-x)*f,y+(ey-y)*f,a+sd*(0.45+0.25*R()),len*(d>1?0.42:0.36)*(1.1-0.6*f)*(0.8+0.4*R()),d-1); } };
+      for (let t=0;t<7;t++) frond((R()-0.5)*0.05,0.01,Math.PI/2+(t-3)*0.34+(R()-0.5)*0.12,0.9*(1-0.1*Math.abs(t-3))*(0.85+0.15*R()),2); },
+    pine:R=>twigs(R,6,2.2,0.74,0.05,0.014,(x,y,a,i,k)=>{ const m=i===k?18:10; for (let q=0;q<m;q++){ const b=a+(R()-0.5)*(i===k?2.6:2.1), l=0.17*(0.7+0.5*R());
+        line([[x,y],[x+Math.cos(b)*l,y+Math.sin(b)*l]],0.007,col(lerp(0.68,1.0,R()),(R()-0.5)*0.06)); } }),
+    holm:R=>leafy(R,8,2.4,0.84,0.05,0.01,0.12,0.04,1.0,false,0.68,1.0,{b0:0.3,b1:0.72,t:0.85},0.12),
+    carob:R=>twigs(R,5,2.2,0.72,0.16,0.011,(x,y,a,i,k)=>{ for (const sd of i===k?[0.3,-0.3]:[i%2?1:-1]){ const b=a+sd*(0.9+0.3*R()), L=0.3*(0.8+0.3*R()), pts=[]; for (let q=0;q<=5;q++) pts.push([x+Math.cos(b)*L*q/5,y+Math.sin(b)*L*q/5]);
+        line(pts,0.006,TW); for (let q=1;q<=4;q++) for (const s2 of [1,-1]) leaf(pts[q][0],pts[q][1],b+s2*1.2,0.075*(0.85+0.3*R()),0.034,lerp(0.7,1.0,R()),{b0:0.35,b1:0.8,t:1.0});
+        leaf(pts[5][0],pts[5][1],b,0.075,0.034,lerp(0.6,1.0,R()),{b0:0.35,b1:0.8,t:1.0}); } }),
+    fig:R=>twigs(R,3,1.6,0.55,0.15,0.016,(x,y,a,i,k)=>{ const b=a+(i%2?1:-1)*(0.9+0.4*R())*(i===k?0.2:1), st=0.13, lx=x+Math.cos(b)*st, ly=y+Math.sin(b)*st, tn=lerp(0.72,1.0,R()), sz=0.3*(0.8+0.35*R());
+        line([[x,y],[lx,ly]],0.008,col(0.8)); for (const [da,ls,lw] of [[1.25,0.55,0.05],[-1.25,0.55,0.05],[0.65,0.85,0.06],[-0.65,0.85,0.06],[0,1,0.07]]) leaf(lx,ly,b+da,sz*ls,sz*lw*3.2,tn,{b0:0.45,b1:0.8,t:1.0}); }),
+    almond:R=>leafy(R,6,2.1,0.84,0.07,0.008,0.17,0.022,0.75,false,0.74,1.0,{b0:0.3,b1:0.7,t:0.7},0.1),
+    round:R=>leafy(R,6,2.3,0.82,0.085,0.011,0.19,0.07,0.95,false,0.7,1.0,{b0:0.2,b1:0.62,t:0.75},0.05)};
+  const order=['olive','cypress','pine','holm','carob','fig','almond','round'];
+  for (let c=0;c<16;c++){ const R=rng(7001+c*131); g.save(); g.beginPath(); g.rect((c%4)*S,Math.floor(c/4)*S,S,S); g.clip(); g.translate((c%4)*S+S/2,Math.floor(c/4)*S+S); g.scale(S,-S); DRAW[order[c>>1]](R); g.restore(); }
+  // where the sheet is clear it is given the leaves' mean colour, so that no dark fringe shows at a leaf's edge
+  const im=g.getImageData(0,0,W,W), D=im.data; for (let i=0;i<D.length;i+=4){ const a=D[i+3]/255; D[i]=Math.round(D[i]*a+170*(1-a)); D[i+1]=Math.round(D[i+1]*a+190*(1-a)); D[i+2]=Math.round(D[i+2]*a+150*(1-a)); }
+  const tex=new THREE.DataTexture(new Uint8Array(D.buffer),W,W,THREE.RGBAFormat); tex.colorSpace=THREE.SRGBColorSpace; tex.generateMipmaps=true; tex.minFilter=THREE.LinearMipmapLinearFilter; tex.magFilter=THREE.LinearFilter; tex.anisotropy=4; tex.needsUpdate=true;
+  const U={uLfT:{value:0},uLfW:{value:new THREE.Vector3()}}, _w={x:0,z:0,speed:0,dir:0};
+  function make(){ const m=new THREE.MeshLambertMaterial({vertexColors:true,map:tex,side:THREE.DoubleSide});
+    m.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,U);
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float sway; uniform float uLfT; uniform vec3 uLfW;')
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+          { float ph=position.x*0.83+position.z*0.61+position.y*0.4, g=0.6+0.4*sin(uLfT*0.5+position.x*0.07-position.z*0.05);
+            float sw=(sin(uLfT*1.7+ph)+0.5*sin(uLfT*3.3+ph*1.6))*sway*g; transformed.xz+=uLfW.xz*sw*0.09; transformed.y+=0.02*sway*g*length(uLfW.xz)*sin(uLfT*2.3+ph*1.3); }`);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+          if (diffuseColor.a<mix(0.5,0.22,smoothstep(10.0,70.0,length(vViewPosition)))) discard; diffuseColor.a=1.0;`)
+        .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);'); };
+    return m; }
+  const mat=make(); mat.customProgramCacheKey=()=>'leaf'; const pool=new Map();
+  function fade(level,inv){ if (level>=FADE_STEPS && !inv) return mat; const k=level+(inv?'i':''); let m=pool.get(k); if (m) return m;
+    m=make(); addFade(m,level/FADE_STEPS,inv?1:0); m.customProgramCacheKey=()=>'leaf-fade'; pool.set(k,m); return m; }
+  function update(wdt){ U.uLfT.value+=wdt; const cx=camera.position.x+ORIGIN.x, cz=camera.position.z+ORIGIN.z; WIND.at(cx,cz,null,_w); const a=clamp(_w.speed/9,0.08,1)/Math.max(_w.speed,0.01); U.uLfW.value.set(_w.x*a,0,_w.z*a); }
+  return {mat,fade,update,tex,canvas:cv};
+})();
 const fadePool=new Map();
 function fadeMat(kind,level,inv){
   if (level>=FADE_STEPS && !inv) return kind==='B'?matB:matG;
@@ -9731,6 +9907,7 @@ function addChunkToScene(ch){
   if (ch.groundGeo.boundingBox.min.y<0.2){ ch.mesh.layers.enable(1); ch.ground.layers.enable(1); }
   ch.mesh.layers.enable(REFL_L); ch.ground.layers.enable(REFL_L);   // seen in the sea's reflection
   blkAdd(ch.mesh,ch.ground);
+  if (ch.leafGeo){ ch.leaf=at(new THREE.Mesh(ch.leafGeo,LEAF.mat)); ch.leaf.receiveShadow=true; ch.leaf.layers.enable(REFL_L); ch.leafGeo.attributes.position.onUpload(dropArray); blkAdd(ch.leaf); }
   if (ch.surfGeo){ ch.surf=at(new THREE.Mesh(ch.surfGeo,surfMat)); ch.surf.renderOrder=2; blkAdd(ch.surf); }
   if (ch.fw && ch.fw.i.length){ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(relPos(ch.fw.p,x0,z0),3)); g.setAttribute('wa',new THREE.Float32BufferAttribute(ch.fw.a,4)); g.setIndex(ch.fw.i); g.computeBoundingSphere();
     ch.fountGeo=g; ch.fount=at(new THREE.Mesh(g,fountMat)); ch.fount.renderOrder=3; blkAdd(ch.fount); ch.fw=null; }
@@ -9738,8 +9915,8 @@ function addChunkToScene(ch){
 }
 function setChunkFade(ch){
   const lv=Math.round(ch.fade*FADE_STEPS);
-  ch.mesh.material=fadeMat('B',lv,false); ch.ground.material=fadeMat('G',lv,false);
-  if (ch.prev){ ch.prev.mesh.material=fadeMat('B',lv,true); ch.prev.ground.material=fadeMat('G',lv,true); }
+  ch.mesh.material=fadeMat('B',lv,false); ch.ground.material=fadeMat('G',lv,false); if (ch.leaf) ch.leaf.material=LEAF.fade(lv,false);
+  if (ch.prev){ ch.prev.mesh.material=fadeMat('B',lv,true); ch.prev.ground.material=fadeMat('G',lv,true); if (ch.prev.leaf) ch.prev.leaf.material=LEAF.fade(lv,true); }
 }
 const dying=[];
 function updateFades(dt){
@@ -9750,7 +9927,7 @@ function updateFades(dt){
     if (ch.fade<=0){ disposeChunk(ch); dying.splice(i,1); } else setChunkFade(ch); }
 }
 function disposeChunk(ch){ if (ch.prev){ disposeChunk(ch.prev); ch.prev=null; } if (ch.doors){ doorsDirty=true; for (const D of ch.doors) doorsMoving.delete(D); } if (ch.rooms) for (const D of ch.rooms) disposeRoom(D); untile(ch); blockGrp.remove(ch.mesh,ch.ground); ch.geo.dispose(); ch.groundGeo.dispose(); if (ch.surf){ blockGrp.remove(ch.surf); ch.surfGeo.dispose(); } if (ch.glowPts){ blockGrp.remove(ch.glowPts); ch.glowGeo.dispose(); } for (const b of ch.boats) world.remove(b.m); if (ch.floats) for (const f of ch.floats) world.remove(f.m);
-  if (ch.fount){ blockGrp.remove(ch.fount); ch.fountGeo.dispose(); } if (ch.clockFaces) for (const f of ch.clockFaces) clockFaces.delete(f); }
+  if (ch.fount){ blockGrp.remove(ch.fount); ch.fountGeo.dispose(); } if (ch.leaf){ blockGrp.remove(ch.leaf); ch.leafGeo.dispose(); } if (ch.clockFaces) for (const f of ch.clockFaces) clockFaces.delete(f); }
 /* ---------- outline blocks drawn in tiles ---------- */
 // Each block is several draw calls, and with hundreds of blocks in view the cost of issuing them, not their
 // triangles, sets the frame time. Outline blocks that have finished fading in are therefore merged in tiles of
@@ -19812,7 +19989,7 @@ function frame0(now){
   updateDolphins(wdt);
   updateWhales(wdt);
   updateCats(wdt);
-  dgySailor(); PEOPLE.update(wdt); FAUNA.update(wdt); SWARD.update(dt,wdt);
+  dgySailor(); PEOPLE.update(wdt); FAUNA.update(wdt); SWARD.update(dt,wdt); LEAF.update(wdt);
   // the waves on the shore are drawn while there is water within 60 m of the eye, looked for twice a second
   if ((sfScanT-=dt)<=0){ sfScanT=0.5; const ex=camera.position.x+ORIGIN.x, ez=camera.position.z+ORIGIN.z; sfNear=GFX.waves && camera.position.y+ORIGIN.y<40 && heightAt(ex,ez)<tideY+0.3;
     for (let r=15;GFX.waves && r<=60 && !sfNear;r+=15) for (let k=0;k<12 && !sfNear;k++){ const a=k*Math.PI/6+r; if (heightAt(ex+Math.cos(a)*r,ez+Math.sin(a)*r)<tideY-0.1) sfNear=camera.position.y+ORIGIN.y<40; } }
@@ -20786,7 +20963,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, LEAF, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
@@ -20854,13 +21031,13 @@ window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, get seed(){ return 
     island:open(()=>openIsland()), share:open(()=>openShare()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
     full:set(toggleFullScreen), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
-    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)),
+    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)),
     nearer:set(()=>setDrawLvl(-1)), further:set(()=>setDrawLvl(1)), auto:set(()=>setDrawLvl(0)),
     camera:open(()=>PHOTO.api.toggle()), snap:open(()=>setTimeout(()=>PHOTO.api.quick(),250)), copy:open(()=>setTimeout(()=>PHOTO.api.copy(),250)),
     gallery:open(()=>PHOTO.api.openGallery()), tele:go(()=>{ if (TELE.on) teleLower(); else teleRaise(); })};
   const ON={fly:()=>flying(), camp:()=>!!CAMP.c, torch:()=>torchOn, night:()=>nightU.value>0.5, moon:()=>skyU.uCres.value>0.5, pause:()=>paused,
     clouds:()=>cloudsOn, sound:()=>!muted, full:()=>!!document.fullscreenElement, perf:()=>!statsEl.hidden, tilt:()=>tiltShift, ao:()=>aoOn,
-    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks,
+    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks, gTrees:()=>GFX.trees,
     auto:()=>drawLvl<0, tele:()=>TELE.on};
   const btns=[...H.querySelectorAll('[data-act]')], refl=[...H.querySelectorAll('[data-refl]')];
   const tod=document.getElementById('todIn'), todO=document.getElementById('todOut'), ppl=document.getElementById('pplIn'), pplO=document.getElementById('pplOut');
@@ -20932,7 +21109,7 @@ if (TOUCH){
   item(viewG,'Ambient occlusion',()=>setAO(!aoOn),{toggle:()=>aoOn});
   item(viewG,'Reflections',()=>{ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); },{toggle:()=>reflLvl>0,stay:true});
   item(viewG,'Ground detail',()=>setGfx('ground',!GFX.ground),{toggle:()=>GFX.ground}); item(viewG,'Grass tufts',()=>setGfx('tufts',!GFX.tufts),{toggle:()=>GFX.tufts});
-  item(viewG,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(viewG,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks});
+  item(viewG,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(viewG,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks}); item(viewG,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees});
   item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement});
   const nudge=code=>{ keys[code]=true; setTimeout(()=>{ keys[code]=false; },350); };
   item(viewG,'Camera nearer',()=>nudge('Equal'),{stay:true}); item(viewG,'Camera further',()=>nudge('Minus'),{stay:true});
