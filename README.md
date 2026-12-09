@@ -799,7 +799,7 @@ For looking at what each part of the picture adds, Shift with a number key shows
 
 | Key | Layer adds | How |
 |---|---|---|
-| Shift + 1 | The wireframe | Every material is drawn in lines. three.js builds a mesh's lines from its vertices, which the blocks let go once they are on the graphics card, so the blocks near by are built again keeping them and are let go of them on leaving the layer; a mesh without its vertices (the merged distant blocks) is hidden. |
+| Shift + 1 | The wireframe | Every mesh is drawn in black lines on white by one material in place of its own (`LAY_WIRE`), and points, sprites and the meshes that draw light alone (glows, a lighthouse's beams, spray and the like) are hidden. three.js builds a mesh's lines from its vertices, which the blocks let go once they are on the graphics card, so the blocks near by are built again keeping them and are let go of them on leaving the layer; a mesh without its vertices (the merged distant blocks) is hidden. |
 | Shift + 2 | Flat shading | Surfaces filled and lit by the sun and the sky, in their plain colours. |
 | Shift + 3 | Surface detail | The patterns of walls, roofs and paving (`uLayD` in `patchBuildings`) and the fine surfaces of the ground (`uGDet`). |
 | Shift + 4 | Leaves and grass | The trees' leaves (each block's `leaf` mesh) and the tufts round the player (`SWARD`). |

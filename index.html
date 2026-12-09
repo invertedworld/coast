@@ -19337,7 +19337,7 @@ function seaDepthPass(){
   if (d.fov!==camera.fov || d.aspect!==camera.aspect || d.near!==camera.near){ d.fov=camera.fov; d.aspect=camera.aspect; d.near=camera.near; d.updateProjectionMatrix(); }
   const au=renderer.shadowMap.autoUpdate, nu=renderer.shadowMap.needsUpdate; renderer.shadowMap.autoUpdate=false; renderer.shadowMap.needsUpdate=false;
   // the world's matrices are brought up to date once, for this pass and the main render after it
-  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate=false; renderer.setRenderTarget(seaDepth.rt); scene.overrideMaterial=seaDepth.mat; renderer.render(scene,seaDepth.cam); scene.overrideMaterial=null;
+  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate=false; renderer.setRenderTarget(seaDepth.rt); const om=scene.overrideMaterial; scene.overrideMaterial=seaDepth.mat; renderer.render(scene,seaDepth.cam); scene.overrideMaterial=om;
   renderer.shadowMap.autoUpdate=au; renderer.shadowMap.needsUpdate=nu; renderer.setRenderTarget(null);
 }
 // (Orbital mode) high on a rim wall, where the whole square of the distant terrain lies beyond WALL_E_FACE, it is sunk
@@ -19352,10 +19352,15 @@ function farWallHide(){
 const LAYER_NAMES=[,'Wireframe','Flat shading added','Surface detail added','Leaves and grass added','Sea added','Sky added','Haze added','Shadows added','Ambient occlusion added','Reflections added: the whole picture'];
 const layS={wire:false,leaf:false,sky:false};
 // a mesh whose vertices have been let go cannot be drawn in lines, and is hidden while the wireframe is shown
-const layWire=on=>scene.traverse(o=>{ const m=o.material; if (!m) return;
-  const g=o.geometry, P=g&&g.attributes&&g.attributes.position, gone=!!g && ((g.index && !g.index.array) || (P && !P.array));
-  if (on && gone && o.visible){ o.visible=false; o.userData.layHid=true; } else if (o.userData.layHid && (!on || !gone)){ o.visible=true; delete o.userData.layHid; }
-  if (Array.isArray(m)){ for (const q of m) if ('wireframe' in q) q.wireframe=on; } else if ('wireframe' in m) m.wireframe=on; });
+// in the wireframe every mesh is drawn in black lines on white by one material in place of its own (LAY_WIRE); points,
+// sprites and the meshes that draw light alone (transparent, writing no depth: glows, beams, spray and the like) are
+// hidden with the meshes that cannot be drawn in lines
+const LAY_BG=new THREE.Color(0xffffff);
+const LAY_WIRE=new THREE.MeshBasicMaterial({color:0x000000,wireframe:true,fog:false});
+const layWire=on=>scene.traverse(o=>{ if (!o.material) return;
+  const g=o.geometry, P=g&&g.attributes&&g.attributes.position, m=Array.isArray(o.material)?o.material[0]:o.material;
+  const gone=o.isPoints || o.isSprite || (m.transparent && m.depthWrite===false) || (!!g && ((g.index && !g.index.array) || (P && !P.array)));
+  if (on && gone && o.visible){ o.visible=false; o.userData.layHid=true; } else if (o.userData.layHid && (!on || !gone)){ o.visible=true; delete o.userData.layHid; } });
 function setLayer(L){ const was=layer<2; layer=Math.max(1,Math.min(10,L|0));
   // for the wireframe the blocks near by are built again, keeping their vertices
   if (layer<2 && !was){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; }
@@ -19373,7 +19378,8 @@ function render(){
   layerPre();
   // below the layer of the haze the frame is drawn with the fog beyond everything
   const F=scene.fog, n=F.near, fr=F.far; if (layer<7){ F.near=1e7; F.far=2e7; }
-  try { render0(); } finally { F.near=n; F.far=fr; } }
+  const bg=scene.background; if (layer<2){ scene.overrideMaterial=LAY_WIRE; scene.background=LAY_BG; }
+  try { render0(); } finally { F.near=n; F.far=fr; scene.overrideMaterial=null; scene.background=bg; } }
 function render0(){
   if (ORBITAL) farWallHide();
   GLASS_U.uGIn.value=indoors?1:0;
