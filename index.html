@@ -555,12 +555,16 @@ vec3 cloudTint(float day){ return mix(vec3(1.0),uSunCol/max(max(uSunCol.r,uSunCo
 vec4 cloudBase(vec3 sky, vec2 q, float t, float y, float sd, float mu, float f, vec2 sl){
   float lod=cloudLod(t,y), day=smoothstep(-0.12,0.2,mu), lit=max(mu,0.0), T=1.0; vec3 acc=vec3(0.0);
   vec3 lum=(0.18+0.95*day)*(0.6+0.5*lit)*cloudTint(day), nightC=vec3(0.18,0.2,0.26)*0.15*(1.0-day);
-  int n=dot(sl,sl)>0.0?4:1;
-  for (int i=0;i<4;i++){ if (i>=n || T<0.03) break; float k=float(i)*0.25;
-    vec2 dh=cloudAt2(q+sl*(k*${CLOUD_T.toFixed(1)}),lod); float den=i==0?dh.x:dh.x*smoothstep(k-0.14,k+0.04,dh.y); if (den<=0.0) continue;
+  // the levels are no more than 260 m apart across the pattern, so that they are seen as one cloud's side and never as
+  // copies of the cloud one above another: at a low slant the height drawn is less, and each pixel takes its levels at
+  // heights of its own between those of its neighbours
+  float sll=length(sl), hT=min(${CLOUD_T.toFixed(1)},1300.0/max(sll,1e-3)), jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))-0.5;
+  int n=sll>0.0?6:1;
+  for (int i=0;i<6;i++){ if (i>=n || T<0.03) break; float k=i==0?0.0:(float(i)+jit*0.5)*0.2*hT/${CLOUD_T.toFixed(1)};
+    vec2 dh=cloudAt2(q+sl*(k*${CLOUD_T.toFixed(1)}),lod); float den=i==0?dh.x:dh.x*smoothstep(k-0.2,k+0.1,dh.y); if (den<=0.0) continue;
     float br=i==0?1.0-den:0.62+0.38*k;
     vec3 col=mix(vec3(0.55,0.6,0.68),vec3(0.93,0.93,0.95),br)*lum+uSunCol*pow(sd,8.0)*0.5*(i==0?1.0-den:0.35)*day+nightC;
-    float a=den*(i==0?0.92:0.85); acc+=T*a*col; T*=1.0-a; }
+    float a=den*(i==0?0.92:0.7); acc+=T*a*col; T*=1.0-a; }
   float A=1.0-T; if (A<=0.0) return vec4(0.0);
   return vec4(mix(sky,acc/A,f),A*mix(0.6,1.0,f)); }
 vec4 cloudBase(vec3 sky, vec2 q, float t, float y, float sd, float mu, float f){ return cloudBase(sky,q,t,y,sd,mu,f,vec2(0.0)); }
