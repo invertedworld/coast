@@ -6354,8 +6354,12 @@ function genChunk(cx,cz,lod=0){
             ch.obbs.push({x:ob.x,z:ob.z,hw:W/2,hd:L/2,rot:ob.rot,top:Infinity,roof:{kind:'front',y0:P.level+GAL.h,rise:W/2*Math.tan(GAL.pitch),w:W,d:L},room:CR||undefined}); ch.place.push(ob); ch.galleryOb=ob;
             keepFront(ch,ob,L/2,2.2,1.6); break; } } }
     // a summit whose village has its church on a higher one keeps a plain square with a market cross
-    const feat = P.peak ? (ch.kind==='church'?'none':'cross') : P.small ? pick(R,['small','small','small','well','tree'])
+    // (where a stone cross once stood, on a summit's square and as one choice in eight elsewhere, a pillar fountain now
+    // stands; the choice is drawn as before, so that the rest of the square is as it was)
+    const feat0 = P.peak ? (ch.kind==='church'?'none':'cross') : P.small ? pick(R,['small','small','small','well','tree'])
       : ch.kind==='church' ? (R()<0.5?'well':(R()<0.5?'tree':'cross')) : pick(R,['clock','clock','fountain','fountain','pillar','well','cross','tree']);
+    const feat=feat0==='cross'?'pillar':feat0;
+    if (globalThis.__featLog && gb.lod===0) globalThis.__featLog.push([P.x,P.z,feat0]);
     ch.feature=feat;
     if (ch.kind==='piazza'){ ch.name=FEATURE_INFO[feat][0]; ch.label='Piazza'; ch.desc=FEATURE_INFO[feat][1]; }
     const px=P.x, pz=P.z;
@@ -6390,11 +6394,6 @@ function genChunk(cx,cz,lod=0){
       // a pillar fountain with its trough, facing one of the square's four sides (from its own hash)
       const r=Math.floor(hash(cx,cz,4473)*4)*Math.PI/2, F=wfFrame(px-0.33*Math.sin(r),gb.oy,pz-0.33*Math.cos(r),r);
       addWallFountain(gb,ch,F,'pillar'); wfObb(ch,F,'pillar');
-    } else if (feat==='cross'){
-      for (let s=0;s<3;s++) gb.add(T.box, mat(px,s*0.35-(s?0:0.3),pz,3.0-s*0.8,0.35+(s?0:0.3),3.0-s*0.8), C_.stone, s===0?-0.3:null, SS);
-      gb.add(T.box, mat(px,1.05,pz,0.4,4.2,0.4), C_.stone, null, SS);
-      gb.add(T.boxC, mat(px,4.4,pz,1.6,0.32,0.32), C_.stone, null, SS);
-      ch.obbs.push({x:px,z:pz,hw:1.5,hd:1.5,rot:0,top:Infinity});
     } else if (feat==='tree'){
       addTree(gb,ch,px,pz,R,P.small?1.1:1.55,0.45,'round');
       gb.add(T.cyl, mat(px,-0.2,pz,P.small?2.6:3.6,0.65,P.small?2.6:3.6), C_.stone, -0.2, SS);
