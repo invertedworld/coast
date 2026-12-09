@@ -648,6 +648,8 @@ const T={
     return new THREE.ExtrudeGeometry(sh,{depth:1,bevelEnabled:false,curveSegments:1}).translate(0,0,-0.5); })(),false),
   prism:prismTpl(),
   ico:tpl(new THREE.IcosahedronGeometry(0.5,0),true),
+  // a lamp's bulb hanging from its cap: a pear of glass 1 high and 1 across, its top at the origin
+  bulb:tpl(new THREE.LatheGeometry([[0,-1],[0.2,-0.985],[0.38,-0.91],[0.48,-0.78],[0.5,-0.64],[0.45,-0.48],[0.33,-0.3],[0.24,-0.14],[0.22,0]].map(p=>new THREE.Vector2(p[0],p[1])),10),true),
   crag:tpl(new THREE.IcosahedronGeometry(0.5,0),false),   // an angular, flat-faced rock
   body:tpl(new THREE.CylinderGeometry(.12,.24,1.25,8).translate(0,.625,0),true),
 };
@@ -5511,13 +5513,29 @@ const BULB=hex('#ffd58a'), WIRE=hex('#2b2622'), WARM=[1.0,0.78,0.45];
 function glow(ch,x,y,z,size,col=WARM){ ch.glow.push(x,y,z,size,col[0],col[1],col[2]); }
 // a string of bulbs hung between two absolute points, sagging in the middle
 function festoon(gb,ch,a,b,sag){
+  // a string is hung only clear across the open: at least 2.5 m long and passing through no building between its ends
+  if (Math.hypot(b[0]-a[0],b[2]-a[2])<2.5) return;
+  for (let t=0.08;t<0.93;t+=0.06){ const x=lerp(a[0],b[0],t), z=lerp(a[2],b[2],t); if (ch.obbs.some(o=>o.top===Infinity && obbCircleDist(o,x,z)<0.12)) return; }
+  if (globalThis.__festLog && gb.lod===0) globalThis.__festLog.push([a,b]);
   const len=Math.hypot(b[0]-a[0],b[2]-a[2]), n=Math.max(3,Math.round(len/0.8)); let prev=null;
   for (let i=0;i<=n;i++){ const t=i/n, p=[lerp(a[0],b[0],t),lerp(a[1],b[1],t)-sag*4*t*(1-t),lerp(a[2],b[2],t)];
     if (prev) segBox(gb,[prev[0],prev[1]-gb.oy,prev[2]],[p[0],p[1]-gb.oy,p[2]],0.03,0.03,WIRE);
-    if (i>0&&i<n){ gb.add(T.ico, mat(p[0],p[1]-0.13-gb.oy,p[2],0.14,0.18,0.14), BULB, null, 6); glow(ch,p[0],p[1]-0.13,p[2],1.1); }
+    if (i>0&&i<n){ gb.add(T.cyl8, mat(p[0],p[1]-0.075-gb.oy,p[2],0.055,0.07,0.055), WIRE, null);
+      gb.add(T.bulb, mat(p[0],p[1]-0.07-gb.oy,p[2],0.13,0.17,0.13), BULB, null, 6); glow(ch,p[0],p[1]-0.16,p[2],1.1); }
     prev=p; }
+  // an iron eye in the wall at each end
+  for (const e of [a,b]) gb.add(T.boxC, mat(e[0],e[1]-gb.oy,e[2],0.1,0.1,0.1), WIRE, null);
 }
-const nearHouse=(ch,x,z)=>ch.obbs.some(o=>o.top===Infinity&&o.hw>1.2&&obbCircleDist(o,x,z)<0.8);
+// where a string of lights whose end is wanted at (x, z), y above the datum, is made fast: the nearest point of the wall
+// of a house of this block within 1.2 m, no higher than 0.35 m below its eaves and at least 2.8 m above the ground there;
+// null where there is no such wall
+function festoonEnd(ch,x,z,y){ let best=null, bd=1.2;
+  for (const o of ch.obbs){ if (!o.roof || o.hw<=1.2) continue; const d=obbCircleDist(o,x,z); if (d<bd){ bd=d; best=o; } }
+  if (!best) return null;
+  let [lu,lv]=obbLocal(best,x,z); const cu=clamp(lu,-best.hw,best.hw), cv=clamp(lv,-best.hd,best.hd);
+  if (cu===lu && cv===lv){ if (best.hw-Math.abs(lu)<best.hd-Math.abs(lv)) lu=Math.sign(lu||1)*best.hw; else lv=Math.sign(lv||1)*best.hd; } else { lu=cu; lv=cv; }
+  const [wx,wz]=localToWorld(best,lu,lv), yy=Math.min(y,best.roof.y0-0.35); if (yy<heightAt(wx,wz)+2.8) return null;
+  return [wx,yy,wz]; }
 
 /* ================= boats ================= */
 GB.prototype.triOut=function(a,b,c,hint,color,surf=0){
@@ -6522,8 +6540,9 @@ function genChunk(cx,cz,lod=0){
       const a0=R()*6.28, a1=a0+1.9+R()*0.9;
       if (openAt(a0)||openAt(a1)) continue;
       const pa=[P.x+Math.cos(a0)*(P.r+0.35),P.z+Math.sin(a0)*(P.r+0.35)], pb=[P.x+Math.cos(a1)*(P.r+0.35),P.z+Math.sin(a1)*(P.r+0.35)];
-      if (!nearHouse(ch,pa[0],pa[1])||!nearHouse(ch,pb[0],pb[1])) continue;
-      festoon(gb,ch,[pa[0],P.level+4.7,pa[1]],[pb[0],P.level+4.7,pb[1]],0.9+R()*0.4);
+      const ea=festoonEnd(ch,pa[0],pa[1],P.level+4.7), eb=festoonEnd(ch,pb[0],pb[1],P.level+4.7);
+      if (!ea||!eb) continue;
+      festoon(gb,ch,ea,eb,0.9+R()*0.4);
     }
     gb.oy=0;
   }
@@ -6846,14 +6865,15 @@ function genChunk(cx,cz,lod=0){
       const p0=pt(u), p1=pt(u+0.3), tx=p1[0]-p0[0], tz=p1[1]-p0[1], tl=Math.hypot(tx,tz), nx=tz/tl, nz=-tx/tl;
       const q=pt(u+3.2), sgn=R()<0.5?1:-1, o=A.hw+0.3;
       const a=[p0[0]+nx*o*sgn,0,p0[1]+nz*o*sgn], b=[q[0]-nx*o*sgn,0,q[1]-nz*o*sgn];
-      if (!cellOk(a[0],a[2],-0.5)||!cellOk(b[0],b[2],-0.5)||!nearHouse(ch,a[0],a[2])||!nearHouse(ch,b[0],b[2])) continue;
-      a[1]=heightAt(a[0],a[2])+4.1; b[1]=heightAt(b[0],b[2])+4.1; festoon(gb,ch,a,b,0.45);
+      if (!cellOk(a[0],a[2],-0.5)||!cellOk(b[0],b[2],-0.5)) continue;
+      const ea=festoonEnd(ch,a[0],a[2],heightAt(a[0],a[2])+4.1), eb=festoonEnd(ch,b[0],b[2],heightAt(b[0],b[2])+4.1);
+      if (ea&&eb) festoon(gb,ch,ea,eb,0.45);
     } }
   for (const rd of roads){ if (rd.alley || R()<0.55) continue;
     for (let q=0;q<4;q++){ const u=rd.u0+6+R()*(rd.u1-rd.u0-12), [px,pz]=rd.pt(u), [qx,qz]=rd.pt(u+0.5), tl=Math.hypot(qx-px,qz-pz), nx=(qz-pz)/tl, nz=-(qx-px)/tl, o=rd.hw(u)+0.35;
       const a=[px+nx*o,0,pz+nz*o], b=[px-nx*o+(qx-px)*3,0,pz-nz*o+(qz-pz)*3];
-      if (!nearHouse(ch,a[0],a[2])||!nearHouse(ch,b[0],b[2])) continue;
-      a[1]=heightAt(a[0],a[2])+5; b[1]=heightAt(b[0],b[2])+5; festoon(gb,ch,a,b,0.7); } }
+      const ea=festoonEnd(ch,a[0],a[2],heightAt(a[0],a[2])+5), eb=festoonEnd(ch,b[0],b[2],heightAt(b[0],b[2])+5);
+      if (ea&&eb) festoon(gb,ch,ea,eb,0.7); } }
   if (!COUNTRY.has(ch.kind)) for (const sd of SIDES) for (let x=Math.ceil(x0/22)*22; x<x0+C; x+=22){
     const zr=coastRoadZ(sd,x); if (zr<z0||zr>=z0+C) continue;
     const z=zr-sd*(CR_HW-0.2); if (branchPerp(x,z)<3.5) continue;
