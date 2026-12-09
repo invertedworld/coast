@@ -15260,7 +15260,7 @@ function buildFerry(){
         gb.quadOut([sx*a[0],a[1],Z[k]],[sx*b[0],b[1],Z[k]],[sx*c[0],c[1],Z[k+1]],[sx*d[0],d[1],Z[k+1]],[0,0.5,zc],anti,0); } }
     const E=sec(zs); for (let i=0;i<E.length-1;i++){ const a=E[i], b=E[i+1];
       gb.quadOut([-a[0],a[1],zs],[a[0],a[1],zs],[b[0],b[1],zs],[-b[0],b[1],zs],[0,-0.5,zs+3],anti,0); } }
-  gb.add(T.box, mat(0,1.1,hc,FB+0.03,0.32,hl+0.02), blue, null);
+  gb.add(T.box, mat(0,0.94,hc,FB+0.03,0.32,hl+0.02), blue, null);   // (the band at the height of the bow's)
   // life rings on the side decks, two on each wall of the saloon under its windows: red, with four white bands
   { const ringT=tpl(new THREE.TorusGeometry(LIFE_R,LIFE_T,8,24).rotateY(Math.PI/2),true), lr=hex('#c8281e'), lw=hex('#f2efe8'), b=LIFE_T*2.25;
     for (const sx of [-1,1]) for (const z of [FSZ0+1.6,FSZ1-1.6]){ const x=sx*(FSW/2+LIFE_T+0.03), y=FD0+0.5;
@@ -15269,20 +15269,23 @@ function buildFerry(){
       gb.add(T.boxC, mat(sx*(FSW/2+0.02),y+LIFE_R+0.02,z,0.05,0.07,0.1), dark, null); } }
   // the bow: one smooth surface lofted through sections from the end of the hull to the stem, narrowing as ferryBW
   // and with the sheer rising towards the stem; each section has a rounded bilge, the white topsides, the blue band
-  // and the foredeck over it, and the stem is closed by a narrow face
+  // and the foredeck over it, with the white topsides again above the band up to the foot of the bulwarks, and the
+  // stem is closed by a narrow face
   const bw=ferryBW, NB=9, NL=16;
   const sec=t=>{ const h=bw(t)/2, yb=-1.8+0.575*t, yw=0.94+0.35*t, yt=1.26+0.35*t, z=ze+t*4.5;
-    return {z,yt,h,P:[[0,yb],[0.62*h,yb+0.04],[0.93*h,yb+0.32],[h,yb+0.75],[h,-0.15],[h,yw],[h,yt]],C:[anti,anti,anti,anti,white,blue]}; };
+    return {z,yt,h,P:[[0,yb],[0.62*h,yb+0.04],[0.93*h,yb+0.32],[h,yb+0.75],[h,-0.15],[h,yw],[h,yt],[h,yt+0.25]],C:[anti,anti,anti,anti,white,blue,white]}; };
   for (let k=0;k<NL;k++){ const A=sec(k/NL), B=sec((k+1)/NL), zc=(A.z+B.z)/2;
-    for (const sx of [-1,1]) for (let i=0;i<6;i++){ const a=A.P[i], b=A.P[i+1], c=B.P[i+1], d=B.P[i];
+    for (const sx of [-1,1]) for (let i=0;i<7;i++){ const a=A.P[i], b=A.P[i+1], c=B.P[i+1], d=B.P[i];
       gb.quadOut([sx*a[0],a[1],A.z],[sx*b[0],b[1],A.z],[sx*c[0],c[1],B.z],[sx*d[0],d[1],B.z],[0,0.2,zc-0.6],A.C[i],0); }
-    gb.quadOut([-(A.h-0.1),A.yt+0.21,A.z],[A.h-0.1,A.yt+0.21,A.z],[B.h-0.1,B.yt+0.21,B.z],[-(B.h-0.1),B.yt+0.21,B.z],[0,-5,zc],deck,0); }
-  { const E=sec(1); for (let i=0;i<6;i++){ const a=E.P[i], b=E.P[i+1];
+    gb.quadOut([-(A.h-0.1),A.yt+0.25,A.z],[A.h-0.1,A.yt+0.25,A.z],[B.h-0.1,B.yt+0.25,B.z],[-(B.h-0.1),B.yt+0.25,B.z],[0,-5,zc],deck,0); }
+  { const E=sec(1); for (let i=0;i<7;i++){ const a=E.P[i], b=E.P[i+1];
       gb.quadOut([-a[0],a[1],E.z],[a[0],a[1],E.z],[b[0],b[1],E.z],[-b[0],b[1],E.z],[0,(a[1]+b[1])/2,E.z-3],E.C[i],0); } }
-  // bulwarks following the taper of the bow up to the stem
+  // bulwarks following the taper of the bow up to the stem, and across the stem's narrow face
   for (const sx of [-1,1]) for (let k=0;k<NB;k++){ const t0=k/NB, t1=(k+1)/NB;
-    segBox(gb,[sx*(bw(t0)/2-0.06),1.95+t0*0.35,ze+t0*4.5],[k===NB-1?0:sx*(bw(t1)/2-0.06),1.95+t1*0.35,ze+t1*4.5],0.12,0.9,white); }
-  gb.add(T.box, mat(0,1.48,hc+1,FB-0.25,0.06,hl+2.5), deck, null);
+    segBox(gb,[sx*(bw(t0)/2-0.06),1.95+t0*0.35,ze+t0*4.5],[sx*(bw(t1)/2-0.06),1.95+t1*0.35,ze+t1*4.5],0.12,0.9,white); }
+  segBox(gb,[-(bw(1)/2-0.06),2.3,ze+4.5-0.06],[bw(1)/2-0.06,2.3,ze+4.5-0.06],0.12,0.9,white);
+  // the main deck, over the parallel body of the hull only (the bow has its own foredeck, which narrows with it)
+  gb.add(T.box, mat(0,1.48,hc,FB-0.25,0.06,hl), deck, null);
   // bulwarks round the open fore and aft decks
   for (const sx of [-1,1]){ gb.add(T.box, mat(sx*(FB/2-0.06),1.5,(zs+FGZ-FGW)/2,0.12,0.9,FGZ-FGW-zs), white, null);
     gb.add(T.box, mat(sx*(FB/2-0.06),1.5,(FGZ+FGW+ze)/2,0.12,0.9,ze-FGZ-FGW), white, null); }
