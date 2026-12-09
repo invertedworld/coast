@@ -503,6 +503,7 @@ if (!THREE.ShaderChunk.lights_fragment_begin.includes('sunShade=1.0-')) console.
    round it without a seam */
 const CLOUD_H=1600, CLOUD_P=81920, CLOUD_N=1024, CLOUD_BIG=16;
 const CLOUD_PX=ORBITAL?307*20480/(5*CLOUD_BIG):CLOUD_P;   // (RING_C, defined below)
+const CLOUD_T=900;   // (the height of the tallest clouds above their base, m)
 const CLOUD={x:0,y:0,z:0.5,w:0}, cloudVU={value:CLOUD};
 const CLOUD_HIST=new Float32Array(256);
 const cloudTex=(()=>{ const N=CLOUD_N, acc=new Float32Array(N*N), R=rng(SEED*7919+101);
@@ -525,11 +526,13 @@ uniform vec4 uCloud; uniform float uCloudM[33]; uniform sampler2D uCloudTex;
 float cloudMeanAt(float c){ float x=clamp((c-0.1)/0.025,0.0,31.999); int i=int(x); return mix(uCloudM[i],uCloudM[i+1],fract(x)); }
 // the cloud's thickness, 0 to 1, over a point q of the scene (metres, the offset uCloud.xy added here), its texture read
 // at the level of detail lod; where a pixel spans many clouds the thickness eases to the share of the sky they cover
-float cloudAt(vec2 q, float lod){ float b=smoothstep(0.0,3.0,lod);
+// (cloudAt2 gives with it the cloud's height there, 0 at its edge to 1 over its thickest part, as a share of CLOUD_T)
+vec2 cloudAt2(vec2 q, float lod){ float b=smoothstep(0.0,3.0,lod);
   vec2 u=(q+uCloud.xy)*vec2(${(1/CLOUD_PX).toExponential(8)},${(1/CLOUD_P).toExponential(8)});
   float v=textureLod(uCloudTex,u,lod).r, big=textureLod(uCloudTex,u*${(1/CLOUD_BIG).toFixed(6)}+vec2(0.37,0.61),max(lod-4.0,0.0)).r;
-  float c=uCloud.z+0.9*(big-0.5);
-  return mix(smoothstep(c,c+0.11+0.25*b,v),cloudMeanAt(c),smoothstep(3.0,6.0,lod))*uCloud.w; }
+  float c=uCloud.z+0.9*(big-0.5), far=smoothstep(3.0,6.0,lod), m=cloudMeanAt(c);
+  return vec2(mix(smoothstep(c,c+0.11+0.25*b,v),m,far),mix(clamp((v-c)/0.3,0.0,1.0),m*0.5,far))*uCloud.w; }
+float cloudAt(vec2 q, float lod){ return cloudAt2(q,lod).x; }
 // the share of the sun's light that reaches a point (view space p, light direction l in view space) past the clouds
 float cloudSh(vec3 p, vec3 l){ if (uCloud.w<=0.0) return 1.0;
   vec3 w=(vec4(p-viewMatrix[3].xyz,0.0)*viewMatrix).xyz, s=(vec4(l,0.0)*viewMatrix).xyz;
@@ -544,12 +547,23 @@ float cloudSh(vec3 p, vec3 l){ if (uCloud.w<=0.0) return 1.0;
 const CLOUD_SKY_GLSL=`
 float cloudLod(float t, float y){ return max(log2(max(t*0.0016/max(y,0.04),1.0)/${(CLOUD_P/CLOUD_N).toFixed(1)}),0.0); }
 vec3 cloudTint(float day){ return mix(vec3(1.0),uSunCol/max(max(uSunCol.r,uSunCol.g),max(uSunCol.b,1e-3)),0.45*day); }
-vec4 cloudBase(vec3 sky, vec2 q, float t, float y, float sd, float mu, float f){
-  float den=cloudAt(q,cloudLod(t,y)); if (den<=0.0) return vec4(0.0);
-  float day=smoothstep(-0.12,0.2,mu), lit=max(mu,0.0);
-  vec3 col=mix(vec3(0.55,0.6,0.68),vec3(0.93,0.93,0.95),1.0-den)*(0.18+0.95*day)*(0.6+0.5*lit)*cloudTint(day);
-  col+=uSunCol*pow(sd,8.0)*0.5*(1.0-den)*day+vec3(0.18,0.2,0.26)*0.15*(1.0-day);
-  return vec4(mix(sky,col,f),den*0.92*mix(0.6,1.0,f)); }
+// The clouds have height: each stands on the flat base and rises, the higher the thicker it is, to CLOUD_T above it. The
+// line of sight, which leaves the base by sl metres across for each metre it climbs, is followed through four levels of
+// that height: at the base the cloud is as wide as its pattern, above it only its thicker parts remain, so that a cloud
+// seen at a slant shows a lit side towering over its grey base and hides the sky and the clouds behind it. With sl of
+// nothing the base alone is drawn
+vec4 cloudBase(vec3 sky, vec2 q, float t, float y, float sd, float mu, float f, vec2 sl){
+  float lod=cloudLod(t,y), day=smoothstep(-0.12,0.2,mu), lit=max(mu,0.0), T=1.0; vec3 acc=vec3(0.0);
+  vec3 lum=(0.18+0.95*day)*(0.6+0.5*lit)*cloudTint(day), nightC=vec3(0.18,0.2,0.26)*0.15*(1.0-day);
+  int n=dot(sl,sl)>0.0?4:1;
+  for (int i=0;i<4;i++){ if (i>=n || T<0.03) break; float k=float(i)*0.25;
+    vec2 dh=cloudAt2(q+sl*(k*${CLOUD_T.toFixed(1)}),lod); float den=i==0?dh.x:dh.x*smoothstep(k-0.14,k+0.04,dh.y); if (den<=0.0) continue;
+    float br=i==0?1.0-den:0.62+0.38*k;
+    vec3 col=mix(vec3(0.55,0.6,0.68),vec3(0.93,0.93,0.95),br)*lum+uSunCol*pow(sd,8.0)*0.5*(i==0?1.0-den:0.35)*day+nightC;
+    float a=den*(i==0?0.92:0.85); acc+=T*a*col; T*=1.0-a; }
+  float A=1.0-T; if (A<=0.0) return vec4(0.0);
+  return vec4(mix(sky,acc/A,f),A*mix(0.6,1.0,f)); }
+vec4 cloudBase(vec3 sky, vec2 q, float t, float y, float sd, float mu, float f){ return cloudBase(sky,q,t,y,sd,mu,f,vec2(0.0)); }
 vec4 cloudTop(vec3 haze, vec2 q, float t, float y, float mu, float f){
   float den=cloudAt(q,cloudLod(t,y)); if (den<=0.0) return vec4(0.0);
   float day=smoothstep(-0.12,0.2,mu), lit=max(mu,0.0);
@@ -646,8 +660,10 @@ const T={
 const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true,aurora:true};
 try{ const o=JSON.parse(localStorage.getItem('coast.gfx')||'{}'); for (const k in GFX) if (typeof o[k]==='boolean') GFX[k]=o[k]; }catch(_){}
 const gfxGroundU={value:GFX.ground?1:0};
+// the layer of the picture shown (setLayer, Shift+1 to Shift+0): 10 is the whole picture
+let layer=10; const layU={value:1}, layKept=[];
 function setGfx(k,on){ if (!(k in GFX) || GFX[k]===!!on) return; GFX[k]=!!on; try{ localStorage.setItem('coast.gfx',JSON.stringify(GFX)); }catch(_){}
-  gfxGroundU.value=GFX.ground?1:0; SWARD.on=GFX.tufts;
+  gfxGroundU.value=GFX.ground&&layer>=3?1:0; SWARD.on=GFX.tufts&&layer>=4;
   if (k==='rocks' || k==='trees'){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; } }
 function rockTpl(seed,detail,crag){
   let s=(seed*2654435761)>>>0; const R=()=>{ s=(Math.imul(s,1664525)+1013904223)>>>0; return s/4294967296; };
@@ -7675,7 +7691,7 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
       }
       // the clouds, where the line of sight meets their base from below
       if (uCloud.w>0.0 && y>0.0 && cameraPosition.y<${CLOUD_H.toFixed(1)}){ float t=(${CLOUD_H.toFixed(1)}-cameraPosition.y)/y;
-        vec4 cl=cloudBase(c,cameraPosition.xz+d.xz*t,t,y,sd,uSun.y,exp(-t/16000.0)); c=mix(c,cl.rgb,cl.a); }
+        vec4 cl=cloudBase(c,cameraPosition.xz+d.xz*t,t,y,sd,uSun.y,exp(-t/16000.0),d.xz/max(y,0.03)); c=mix(c,cl.rgb,cl.a); }
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -8251,11 +8267,11 @@ float rkN(vec3 p, float n){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
 `;
 function patchBuildings(mat,clip=false,local=false){
   mat.onBeforeCompile=(sh)=>{
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float surf; attribute vec2 floc; varying vec2 vFloc; varying float vSurf; varying float vLit; varying vec3 vWP; varying vec3 vWN; varying vec3 vPP; varying vec3 vPN;')
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uLayD; attribute float surf; attribute vec2 floc; varying vec2 vFloc; varying float vSurf; varying float vLit; varying vec3 vWP; varying vec3 vWN; varying vec3 vPP; varying vec3 vPN;')
       // a surface in a railway tunnel's bore (boreSurf) has its pattern read back, and the sky's and sun's light on it
       // dimmed with its depth from the portal, to a tenth by 14 m in
-      .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
-    sh.uniforms.uOrig=origU;
+      .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvSurf*=uLayD;\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
+    sh.uniforms.uOrig=origU; sh.uniforms.uLayD=layU;
     sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+ROCK_GLSL+GOODS_GLSL+ROOM_GLSL+CAB_GLSL+WH_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+'; float rkH=0.0, rkK=0.0;')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
@@ -9176,6 +9192,8 @@ function createSea(parent, opts={}){
     fragmentShader:`
       ${CLOUD_GLSL}
       uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uDeep, uMid, uThin, uShallow, uFoam; uniform float uTime, uWind, uWhite, uBright, uSwellA;
+      uniform vec3 uSkySunD, uSkySunCol;   // (the sun itself and its colour as the sky has them, for the clouds reflected)
+      ${CLOUD_SKY_GLSL.replaceAll('uSunCol','uSkySunCol')}
       uniform vec2 uWindDir, uDrift, uStep; uniform sampler2D uGustTex; uniform vec4 uGust; uniform float uGustAmt;
       uniform sampler2D uScene, uSceneDepth; uniform vec2 uRes; uniform mat4 uProjInv, uCamWorld; uniform float uClarity, uHasScene, uPassFar, uDetail; uniform sampler2D uRefl, uReflD; uniform mat4 uReflM, uReflPI; uniform float uReflOn, uReflK; uniform vec3 uSkySun; uniform float uSkyNight, uSkyRot, uSkyCres;
       ${NIGHT_SKY_GLSL}${AURORA_GLSL}
@@ -9230,6 +9248,13 @@ function createSea(parent, opts={}){
         float Fr=0.02+0.7*pow(1.0-NV,5.0);
         vec3 Rf=reflect(-V,N); Rf.y=abs(Rf.y);
         vec3 sky=mix(uSkyHor,uSkyTop,smoothstep(0.0,0.55,Rf.y));
+        // the clouds reflected, where the reflected line of sight meets their base: as the sky draws them, in a surface
+        // calmer than the waves', so that a cloud keeps its shape in the water and is only broken at its edges. As with
+        // the land, the water reflects them a little more strongly than a true surface would, and they hide the stars
+        float cloudA=0.0;
+        if (uCloud.w>0.0 && cameraPosition.y<${CLOUD_H.toFixed(1)}){ vec3 Rc=reflect(-V,normalize(mix(vec3(0.0,1.0,0.0),N,0.3))); Rc.y=max(abs(Rc.y),0.02);
+          float tc=(${CLOUD_H.toFixed(1)}-vP.y)/Rc.y; vec4 cl=cloudBase(sky,vP.xz+Rc.xz*tc,tc+distance(cameraPosition,vP),Rc.y,max(dot(Rc,uSkySunD),0.0),uSkySunD.y,exp(-tc/16000.0),Rc.xz/Rc.y);
+          sky=mix(sky,cl.rgb,cl.a); cloudA=cl.a; Fr=mix(Fr,max(Fr,0.2),cl.a); }
         // the land, the town and the boats reflected (the reflection pass, drawn from the eye mirrored in the sea's mean
         // level), broken up by the waves, in place of the sky where they stand in it; the water reflects them more
         // strongly than a true surface would, as a calm harbour seems to
@@ -9261,6 +9286,7 @@ function createSea(parent, opts={}){
         if (uSkyNight>0.0){ vec3 Rs=reflect(-V,normalize(mix(vec3(0.0,1.0,0.0),N,0.06))); Rs.y=abs(Rs.y);
           ns=nightSky(Rs,uSkySun,uSkyNight,uSkyRot,uSkyCres,3.0)*0.75;
           if (uAurK>0.0) ns+=auroraSky(Rs)*0.75;
+          ns*=1.0-cloudA;
           if (uReflOn>0.0){ vec4 rp2=uReflM*vec4(vP.x,0.0,vP.z,1.0); ns*=1.0-texture2D(uRefl,clamp(rp2.xy/rp2.w+N.xz*0.06,0.001,0.999)).a; } }
         // the water itself: the light scattered back out of its body, darker in the troughs and where the faces turn to
         // the eye, and a lighter green-blue in the thin tops of the crests with the light behind them
@@ -9332,7 +9358,7 @@ function createSea(parent, opts={}){
         #include <colorspace_fragment>
         #include <fog_fragment>${ORB_FADE}
       }`});
-  Object.assign(mat.uniforms,U,aurU,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:ORBITAL?skyU.uSun:skyU.uAntiMoon,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
+  Object.assign(mat.uniforms,U,aurU,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:ORBITAL?skyU.uSun:skyU.uAntiMoon,uSkySunD:skyU.uSun,uSkySunCol:skyU.uSunCol,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
   const mesh=new THREE.Mesh(geo,mat); mesh.frustumCulled=false; mesh.renderOrder=1; parent.add(mesh);
   if (O.gust){ U.uGustTex.value=O.gust.uniforms.uGustTex.value; }
 
@@ -10083,7 +10109,8 @@ function mergeGeos(list,offs){
     g.setIndex(new THREE.BufferAttribute(ix,1)); }
   g.computeBoundingSphere(); return g;
 }
-const dropArray=function(){ this.array=null; }, uploaded=function(){ this.frustumCulled=true; delete this.onAfterRender; };
+// (in the wireframe the vertices are kept, since three.js builds a mesh's lines from them, and let go on leaving it)
+const dropArray=function(){ if (layer<2){ layKept.push(this); return; } this.array=null; }, uploaded=function(){ this.frustumCulled=true; delete this.onAfterRender; };
 function disposeTile(T){ for (const m of T.objs){ blockGrp.remove(m); m.geometry.dispose(); } T.objs.length=0; }
 // Simplified blocks are merged into tiles as well, once they lie more than three rings beyond full detail, where their
 // shadows (which a tile does not cast) fall outside the sun's shadow map; nearer than that they are drawn on their own.
@@ -17129,7 +17156,9 @@ const VIEW_KEY={Digit1:'Start',Numpad1:'Start',Digit2:'Aerial',Numpad2:'Aerial',
   Digit5:'Ferry',Numpad5:'Ferry',Digit6:'Dinghy',Numpad6:'Dinghy',Digit7:'Whale',Numpad7:'Whale',Digit8:'Dolphin',Numpad8:'Dolphin',
   Digit9:'Under',Numpad9:'Under',Digit0:'Next',Numpad0:'Next'};
 const toggleFullScreen=()=>{ try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} };
-addEventListener('keydown',e=>{ keys[e.code]=true;
+addEventListener('keydown',e=>{
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[0-9]$/.test(e.code)){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) setLayer(e.code==='Digit0'?10:+e.code[5]); return; }
+  keys[e.code]=true;
   const code=VIEW_KEY[e.code]||e.code;
   // in the water 5 does nothing, and the keys that take the player to a train or a ferry first bring them out of the
   // water where they are (6 brings a dinghy to the swimmer instead)
@@ -19181,7 +19210,7 @@ const aoCompMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,
     }`});
 // whether the effect would show: in the bird's-eye view from high up the radius covers too few pixels anywhere
 function aoDue(){
-  if (!aoOn) return false;
+  if (!aoOn || layer<9) return false;
   if (mode!=='above') return true;
   renderer.getDrawingBufferSize(_sz); const s=Math.min(0.5,Math.sqrt(6e5/(_sz.x*_sz.y)));
   return AO.radius*camera.projectionMatrix.elements[5]*0.5*_sz.y*s/Math.max(1,dist*0.8)>AO.minPx*1.27;
@@ -19270,7 +19299,7 @@ function seaReflPass(){
   const R=seaRefl, U=SEA.uniforms, L=tideY, C=camera;
   C.updateMatrixWorld(); const cp=R._p.setFromMatrixPosition(C.matrixWorld);
   seaSeenPoll();
-  R.on=reflLvl>0 && !seaHidden && cp.y>L+0.3 && tunnelK<0.5 && !(wetView&&wetView()) && SEA.mesh.visible && seaSeen.hid<3;
+  R.on=reflLvl>0 && layer>=10 && !seaHidden && cp.y>L+0.3 && tunnelK<0.5 && !(wetView&&wetView()) && SEA.mesh.visible && seaSeen.hid<3;
   U.uReflOn.value=R.on?1:0; U.uReflK.value=REFL_K[reflLvl]; if (!R.on) return;
   // every light lights the reflection as it lights the scene, so that the materials need no second version
   if ((R.lightT-=1)<=0){ R.lightT=120; R.lights.length=0; scene.traverse(o=>{ if (o.isLight){ o.layers.enable(REFL_L); R.lights.push(o); } }); }
@@ -19318,7 +19347,34 @@ let farWallHid=false;
 function farWallHide(){
   if (wallE(player.z)>WALL_E_FACE+FN/2*FS+300){ if (farMesh.visible||outMesh.visible){ farWallHid=true; farMesh.visible=farGlow.visible=outMesh.visible=false; } }
   else if (farWallHid){ farWallHid=false; farMesh.visible=farGlow.visible=!(mode==='above'&&dist>=2500); } }
+/* The picture built up a layer at a time, for looking at what each part of it adds: Shift+1 shows the wireframe alone
+   and each key after it adds one thing to all below it, to Shift+0, the whole picture. The layer is not kept. */
+const LAYER_NAMES=[,'Wireframe','Flat shading added','Surface detail added','Leaves and grass added','Sea added','Sky added','Haze added','Shadows added','Ambient occlusion added','Reflections added: the whole picture'];
+const layS={wire:false,leaf:false,sky:false};
+// a mesh whose vertices have been let go cannot be drawn in lines, and is hidden while the wireframe is shown
+const layWire=on=>scene.traverse(o=>{ const m=o.material; if (!m) return;
+  const g=o.geometry, P=g&&g.attributes&&g.attributes.position, gone=!!g && ((g.index && !g.index.array) || (P && !P.array));
+  if (on && gone && o.visible){ o.visible=false; o.userData.layHid=true; } else if (o.userData.layHid && (!on || !gone)){ o.visible=true; delete o.userData.layHid; }
+  if (Array.isArray(m)){ for (const q of m) if ('wireframe' in q) q.wireframe=on; } else if ('wireframe' in m) m.wireframe=on; });
+function setLayer(L){ const was=layer<2; layer=Math.max(1,Math.min(10,L|0));
+  // for the wireframe the blocks near by are built again, keeping their vertices
+  if (layer<2 && !was){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; }
+  if (layer>=2 && was){ layWire(false); layS.wire=false; for (const a of layKept) a.array=null; layKept.length=0; }
+  layU.value=layer>=3?1:0; gfxGroundU.value=GFX.ground&&layer>=3?1:0; SWARD.on=GFX.tufts&&layer>=4; seaHidden=layer<5;
+  if (sun.castShadow!==(layer>=8)){ sun.castShadow=layer>=8; renderer.shadowMap.needsUpdate=true; }
+  toast('Layer '+(layer===10?0:layer),LAYER_NAMES[layer]); }
+// each frame, for what comes and goes with the blocks: the wireframe, the leaves and the sky
+function layerPre(){
+  if (layer<2 || layS.wire){ layS.wire=layer<2; layWire(layS.wire); }
+  if (layer<4 || layS.leaf){ layS.leaf=layer<4; for (const ch of chunks.values()) if (ch.leaf) ch.leaf.visible=!layS.leaf; }
+  if (layer<6){ sky.visible=false; layS.sky=true; } else if (layS.sky){ sky.visible=true; layS.sky=false; } }
 function render(){
+  if (layer===10 && !layS.wire && !layS.leaf && !layS.sky){ render0(); return; }
+  layerPre();
+  // below the layer of the haze the frame is drawn with the fog beyond everything
+  const F=scene.fog, n=F.near, fr=F.far; if (layer<7){ F.near=1e7; F.far=2e7; }
+  try { render0(); } finally { F.near=n; F.far=fr; } }
+function render0(){
   if (ORBITAL) farWallHide();
   GLASS_U.uGIn.value=indoors?1:0;
   seaReflPass();
@@ -21131,7 +21187,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ FAUNA, SWARD, GFX, setGfx, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
