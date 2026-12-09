@@ -7626,7 +7626,9 @@ const AURORA_GLSL=`
     vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0011,0.0027);
       return mix(texture2D(uAurTex,uv+px).rgb+texture2D(uAurTex,uv-px).rgb,texture2D(uAurTex2,uv+px).rgb+texture2D(uAurTex2,uv-px).rgb,uAurF)*(0.5*uAurK); }
 `;
-const skyU={...aurU,uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uNight:{value:0},uDay:{value:1},uRot:{value:0},uCres:{value:0},uMetA:{value:new THREE.Vector3(0,1,0)},uMetB:{value:new THREE.Vector3(0,1,0)},uMet:{value:new THREE.Vector3()},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU};
+// (uAntiMoon: the direction opposite the moon's. The moon follows the sun's own path twelve hours behind it, leaning to
+// the south, so that it stands clear of the aurora in the north; set opposite the sun, it leaned to the north)
+const skyU={...aurU,uAntiMoon:{value:new THREE.Vector3(0,1,0)},uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uNight:{value:0},uDay:{value:1},uRot:{value:0},uCres:{value:0},uMetA:{value:new THREE.Vector3(0,1,0)},uMetB:{value:new THREE.Vector3(0,1,0)},uMet:{value:new THREE.Vector3()},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU};
 if (ORBITAL) Object.assign(skyU,ORB.uniforms);
 /* ---------- glass ----------
    Window panes and glass reflect the sky in the direction of the reflection, the ground below the horizon and a
@@ -7645,14 +7647,14 @@ const GLASS_GLSL=`
 `;
 const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.SphereGeometry(500,48,24),new THREE.ShaderMaterial({uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
   vertexShader:`varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader:ORBITAL?ORB.skyFrag:`uniform vec3 uTop,uMid,uHor,uSun,uSunCol,uMetA,uMetB,uMet; uniform float uNight,uDay,uRot,uCres; varying vec3 vDir;
+  fragmentShader:ORBITAL?ORB.skyFrag:`uniform vec3 uTop,uMid,uHor,uSun,uSunCol,uMetA,uMetB,uMet,uAntiMoon; uniform float uNight,uDay,uRot,uCres; varying vec3 vDir;
     ${CLOUD_GLSL}${CLOUD_SKY_GLSL}${NIGHT_SKY_GLSL}${AURORA_GLSL}
     void main(){
       vec3 d=normalize(vDir); float y=d.y;
       vec3 c = y>0.12 ? mix(uMid,uTop,clamp((y-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((y+0.04)/0.16,0.0,1.0));
       float sd=max(dot(d,uSun),0.0);
       c += uSunCol*(pow(sd,900.0)*6.0 + pow(sd,12.0)*0.35 + pow(sd,3.0)*0.12*(1.0-uDay));
-      c += nightSky(d,uSun,uNight,uRot,uCres,1.0);
+      c += nightSky(d,uAntiMoon,uNight,uRot,uCres,1.0);
       if (uAurK>0.0) c += auroraSky(d);
       // a shooting star (uMet: how far along its path its head is, the length of its tail, its brightness): a streak
       // along the great circle from uMetA to uMetB, brightest at its head and fading to nothing along its tail
@@ -7895,20 +7897,20 @@ function updateDaylight(){
   const e=SUN_DIR.y;
   const wd=smooth((e-0.04)/0.3), wn=smooth((-e-0.02)/0.2), wk=Math.max(0,1-wd-wn);
   mix3(skyU.uTop.value,'top',wd,wk,wn); mix3(skyU.uMid.value,'mid',wd,wk,wn); mix3(skyU.uHor.value,'hor',wd,wk,wn);
-  skyU.uSun.value.copy(SUN_DIR); skyU.uNight.value=wn; skyU.uDay.value=wd; skyU.uRot.value=ang;
+  skyU.uSun.value.copy(SUN_DIR); skyU.uAntiMoon.value.set(-0.32,Math.sin(ang)*0.94,-Math.cos(ang)).normalize(); skyU.uNight.value=wn; skyU.uDay.value=wd; skyU.uRot.value=ang;
   skyU.uSunCol.value.copy(_c1.set('#ffb070').lerp(_c2.set('#fff4e0'),wd)).multiplyScalar(smooth((e+0.06)/0.1));
   scene.fog.color.copy(skyU.uHor.value); scene.background.copy(skyU.uHor.value); skyU.uMid.value.getRGB(FOG_MID);
   // (Orbital mode) up on a wall's land what lies beyond the land, above the eye, is the wall itself, and the haze over it
   // is the pale haze of the horizon rather than the blue of the sky overhead
   if (ORBITAL){ const k=smooth(wallE(player.z)/1500); if (k>0){ const F=scene.fog.color; FOG_MID.r+=(F.r-FOG_MID.r)*k; FOG_MID.g+=(F.g-FOG_MID.g)*k; FOG_MID.b+=(F.b-FOG_MID.b)*k; } }
   mix3(hemi.color,'hs',wd,wk,wn); mix3(hemi.groundColor,'hg',wd,wk,wn); hemi.intensity=2.3*wd+1.5*wk+1.0*wn;
-  // one shadow-casting light: the sun by day, the moon (opposite the sun) by night
+  // one shadow-casting light: the sun by day, the moon (on the sun's path, twelve hours behind it) by night
   // (in Orbital mode there is no moon: by night the light comes from the arch overhead, whose far side is then in full
   // sun, brighter than any moon and falling from almost straight above)
   const sunUp=smooth((e+0.02)/0.12)*(ORBITAL?WALL_SUN:1), moonUp=smooth((-e-0.04)/0.12);
   if (sunUp>0.01){ LIGHT_DIR.copy(SUN_DIR); sun.color.set('#ff9a5a').lerp(_c2.set('#fff1dc'),wd); sun.intensity=sunUp*(1.1+1.5*wd); }
   else if (ORBITAL){ LIGHT_DIR.set(0.08,1,-0.12).normalize(); sun.color.set('#c9d6ff'); sun.intensity=moonUp*1.15; }
-  else { LIGHT_DIR.copy(SUN_DIR).multiplyScalar(-1); sun.color.set('#9fb3ff'); sun.intensity=moonUp*(1.0-0.65*skyU.uCres.value); }
+  else { LIGHT_DIR.copy(skyU.uAntiMoon.value).multiplyScalar(-1); sun.color.set('#9fb3ff'); sun.intensity=moonUp*(1.0-0.65*skyU.uCres.value); }
   if (LIGHT_DIR.y<0.05) LIGHT_DIR.y=0.05;
   nightU.value=smooth((0.1-e)/0.22); glowU.uNight.value=nightU.value;
   churchU.uSunL.value.copy(SUN_DIR); churchU.uSunK.value=smooth((e-0.02)/0.15); churchU.uGlass.value=0.12+1.05*Math.max(wd,wk*0.6);
@@ -9321,7 +9323,7 @@ function createSea(parent, opts={}){
         #include <colorspace_fragment>
         #include <fog_fragment>${ORB_FADE}
       }`});
-  Object.assign(mat.uniforms,U,aurU,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:skyU.uSun,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
+  Object.assign(mat.uniforms,U,aurU,{uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU,uSkySun:ORBITAL?skyU.uSun:skyU.uAntiMoon,uSkyNight:ORBITAL?{value:0}:skyU.uNight,uSkyRot:skyU.uRot,uSkyCres:skyU.uCres});   // (in Orbital mode the ring hides the stars where it crosses the sky, which the sea does not know, and they are not reflected)
   const mesh=new THREE.Mesh(geo,mat); mesh.frustumCulled=false; mesh.renderOrder=1; parent.add(mesh);
   if (O.gust){ U.uGustTex.value=O.gust.uniforms.uGustTex.value; }
 
