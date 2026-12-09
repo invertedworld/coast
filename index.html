@@ -6352,7 +6352,8 @@ function genChunk(cx,cz,lod=0){
       const p0=A.dir==='h'?[u,A.f(u)]:[A.f(u),u], p1=A.dir==='h'?[u+0.5,A.f(u+0.5)]:[A.f(u+0.5),u+0.5];
       const a={x:p0[0],z:p0[1],S:2*A.hw+0.2,rot:Math.atan2(p1[0]-p0[0],p1[1]-p0[1]),D:2.4+R()*2.2};
       const o={x:a.x,z:a.z,hw:a.S/2+0.9,hd:a.D/2,rot:a.rot};
-      const ok=obbSamples(o).every(p=>cellOk(p[0],p[1],0.2)&&heightAt(p[0],p[1])>1&&railPerp(p[0],p[1])>6&&!stationNear(p[0],60)) && !(P && obbCircleDist(o,P.x,P.z)<P.r+0.5) && !ch.place.some(q=>obbOverlap(o,q,0));
+      const ok=obbSamples(o).every(p=>cellOk(p[0],p[1],0.2)&&heightAt(p[0],p[1])>1&&railPerp(p[0],p[1])>6&&!stationNear(p[0],60)) && !(P && obbCircleDist(o,P.x,P.z)<P.r+6) && !ch.place.some(q=>obbOverlap(o,q,0));
+      // (none within 6 m of the square: its terrace wall may close the alley there, and would stand in the arch's mouth)
       if (ok) addArch(gb,ch,R,a,true);
     }
   }
