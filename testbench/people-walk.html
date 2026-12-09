@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Coast: people, walking side by side</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#1c2126;color:#e8e6e1;font:13px/1.3 system-ui,sans-serif;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:14px;align-items:center;padding:8px 12px;background:#14181ccc;flex-wrap:wrap}
+  #bar label{display:flex;gap:6px;align-items:center}
+  #names{position:fixed;left:0;right:0;top:8px;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-weight:600;pointer-events:none}
+  select,button{font:inherit;background:#2a3138;color:inherit;border:1px solid #47515a;border-radius:4px;padding:3px 8px}
+</style></head><body>
+<div id="names"><span>Coast, as it is</span><span>Coast, reworked</span><span>Taxi</span></div>
+<div id="bar">
+  <label>View <select id="view"><option value="side">Side</option><option value="front">Front</option><option value="quarter">Three-quarter</option><option value="back">Back</option><option value="close">Close</option><option value="face">Face</option><option value="front1">Face, front</option><option value="prof">Face, profile</option></select></label>
+  <label>Person <select id="kind"><option value="man">Man</option><option value="woman">Woman</option><option value="eman">Older man</option><option value="ewoman">Older woman</option><option value="boy">Boy</option><option value="girl">Girl</option></select></label>
+  <label>Speed <input id="speed" type="range" min="0.4" max="2" step="0.05" value="1.25"><span id="speedV"></span></label>
+  <label>Rate <select id="rate"><option value="1">1</option><option value="0.5">1/2</option><option value="0.25">1/4</option><option value="0.1">1/10</option></select></label>
+  <button id="next">Another person</button><button id="pause">Pause</button>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { __parts as OLD } from './people-ref/people-old.js';
+import { __parts as NEW } from '../people/people.js';
+
+const Q=new URLSearchParams(location.search);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(2,devicePixelRatio)); document.body.prepend(renderer.domElement);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#9db7cf');
+scene.add(new THREE.HemisphereLight('#dfeaf5','#8a7f6c',1.5));
+const sun=new THREE.DirectionalLight('#fff2dc',2.4); sun.position.set(3,6,2.5); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:0.5,far:20}); scene.add(sun,sun.target);
+// the ground: paving lined every half metre, so that a foot that slides is seen to slide
+const gc=document.createElement('canvas'); gc.width=gc.height=256; { const c=gc.getContext('2d'); c.fillStyle='#d8cfbd'; c.fillRect(0,0,256,256); c.strokeStyle='#a99e88'; c.lineWidth=3; c.strokeRect(0,0,256,256); c.fillStyle='#cfc5b1'; c.fillRect(128,0,128,128); c.fillRect(0,128,128,128); }
+const gt=new THREE.CanvasTexture(gc); gt.wrapS=gt.wrapT=THREE.RepeatWrapping; gt.repeat.set(200,200); gt.colorSpace=THREE.SRGBColorSpace; gt.anisotropy=8;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({map:gt})); ground.receiveShadow=true; scene.add(ground);
+
+/* ---- the three walkers, each on a layer of its own ---- */
+const LANE=40;   // each walks 40 m and begins again
+function coast(P,layer){
+  const pm=P.createPeopleMesh(scene,4); pm.mesh.traverse(o=>o.layers.set(layer)); if (pm.setNear) pm.setNear(0,!Q.has('far'));
+  const W={P,pm,Q:P.newPose(),p:null};
+  W.make=(kind,seed)=>{ const R=P.rng(seed); P.setR(R); const k={man:['man',34],woman:['woman',31],eman:['man',74],ewoman:['woman',72],boy:['boy',8],girl:['girl',9]}[kind];
+    const look=P.makeLook(k[0],k[1],R), gait=P.makeGait(look);
+    W.p={id:7,look,gait,child:look.child,elder:look.elder,x:0,y:0,z:0,yaw:0,vx:0,vz:0,speedSm:0,phase:0,walkW:1,turnStep:0,yawRate:0,canRun:false,lockFeet:true,climb:0,
+      mode:'walk',seed:seed%100,sitW:0,seat:null,armMode:'free',armW:0,hY:0,hP:0,ground:()=>0}; };
+  W.step=(dt,t,v)=>{ const p=W.p; p.speedSm=v; p.vz=v; p.z+=v*dt; if (p.z>LANE){ p.z-=LANE; if (p.pinL) p.pinL.z-=LANE, p.pinL.tz-=LANE, p.pinL.fz-=LANE; if (p.pinR) p.pinR.z-=LANE, p.pinR.tz-=LANE, p.pinR.fz-=LANE; }
+    p.phase+=v*dt/P.stepLenOf(p)*Math.PI; P.buildPose(p,t,W.Q); pm.write(0,p.look,W.Q); pm.setCount(1); return p.z; };
+  return W;
+}
+const A=coast(OLD,1), B=coast(NEW,2);
+const taxi={z:0,mix:{},root:{},kind:'man'};
+const gl=new GLTFLoader();
+for (const k of ['man','woman']){ let g; try { g=await gl.loadAsync('./people-ref/'+k+'.gltf'); } catch(e){ taxi.root[k]={visible:false,position:new THREE.Vector3()}; taxi.mix[k]={update(){}}; taxi[k+'Dur']=1.33; continue; } g.scene.traverse(o=>{ o.layers.set(3); if (o.isMesh){ o.castShadow=true; o.frustumCulled=false; } });
+  const mix=new THREE.AnimationMixer(g.scene), clip=g.animations.find(a=>a.name==='Walk'); mix.clipAction(clip).play(); taxi.mix[k]=mix; taxi.root[k]=g.scene; taxi[k+'Dur']=clip.duration; scene.add(g.scene); }
+// the clip's own speed: the distance its foot covers on the ground in one cycle (measured: 1.66 m)
+const TAXI_STRIDE=1.66;
+taxi.step=(dt,v)=>{ const k=taxi.kind, o=taxi.root[k]; taxi.root.man.visible=k==='man'; taxi.root.woman.visible=k==='woman';
+  taxi.z+=v*dt; if (taxi.z>LANE) taxi.z-=LANE; taxi.mix[k].update(dt*v/(TAXI_STRIDE/taxi[k+'Dur'])); o.position.set(0,0,taxi.z); return taxi.z; };
+
+/* ---- views ---- */
+const cams=[1,2,3].map(l=>{ const c=new THREE.PerspectiveCamera(26,1,0.1,200); c.layers.enable(l); return c; });
+const VIEW={side:[5.4,1.0,0.25],front:[0,1.05,5.6],quarter:[3.6,1.35,4.0],back:[0,1.05,-5.6],close:[1.3,1.35,2.2,1.2],face:[0.42,1.62,0.95,1.56],front1:[0,1.6,0.8,1.6],prof:[0.8,1.6,0.08,1.6]};
+const ui=id=>document.getElementById(id);
+let seed=+(Q.get('seed')||11), paused=false, time=0, zs=[0,0,0];
+function remake(){ const k=ui('kind').value; A.make(k,seed); B.make(k,seed); taxi.kind=/woman|girl/.test(k)?'woman':'man'; }
+for (const k of ['view','kind','speed','rate']) if (Q.get(k)) ui(k).value=Q.get(k);
+ui('kind').onchange=remake; ui('next').onclick=()=>{ seed=seed*7+13; remake(); }; ui('pause').onclick=()=>{ paused=!paused; ui('pause').textContent=paused?'Play':'Pause'; };
+remake();
+function advance(dt){ const v=+ui('speed').value; time+=dt; zs=[A.step(dt,time,v),B.step(dt,time,v),taxi.step(dt,v)]; }
+function draw(){
+  const w=innerWidth, h=innerHeight-44; renderer.setSize(innerWidth,innerHeight,false); renderer.setScissorTest(true); ui('speedV').textContent=(+ui('speed').value).toFixed(2)+' m/s';
+  const V=VIEW[ui('view').value];
+  for (let i=0;i<3;i++){ const c=cams[i], x0=Math.floor(w*i/3), x1=Math.floor(w*(i+1)/3); c.aspect=(x1-x0)/h; c.updateProjectionMatrix();
+    c.position.set(V[0],V[1],zs[i]+V[2]); c.lookAt(0,V[3]??0.95,zs[i]); sun.target.position.set(0,0,zs[i]); sun.position.set(3,6,zs[i]+2.5); sun.target.updateMatrixWorld();
+    renderer.setViewport(x0,44*0+ (innerHeight-h),x1-x0,h); renderer.setScissor(x0,innerHeight-h,x1-x0,h); renderer.render(scene,c); }
+}
+let last=performance.now();
+function frame(now){ const dt=Math.min(0.05,(now-last)/1000)*(+ui('rate').value); last=now; if (!paused && !window.__manual) advance(dt); draw(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+// for filmstrips: the walkers advanced by hand, and the reworked walker's state for measurements
+window.__tb={ advance(dt,n=1){ window.__manual=true; for (let i=0;i<n;i++) advance(dt); draw(); }, A, B, taxi, get time(){ return time; } };
+window.__ready=true;
+</script></body></html>

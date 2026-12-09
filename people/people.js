@@ -34,24 +34,35 @@ const ROLE={skin:0,hair:1,top:2,bottom:3,shoes:4,hat:5,legMid:6,legLow:7,armMid:
 const PART={skirt:1,longSkirt:2,hair:4,long:8,bun:16,fringe:32,cap:64,straw:128,scarf:256,handBag:512,shoulderBag:1024};
 const REF_H=1.77, HIP_REF=0.9225, TORSO_REF=0.55, HEAD_REF=0.3, FOOT_H=0.0825;
 
-function personGeometry(){
-  const P=[], N=[], SG=[], RL=[], PT=[];
+// the colours of the eyes: brown for most, and hazel, green, grey and blue
+const IRIS=['#3a2416','#3a2416','#4a2e18','#2e1c12','#4a2e18','#5c4424','#4c5a32','#56646c','#3f5f86'].map(c=>new THREE.Color(c));
+/* personGeometry(hi): the body. With hi it is the body seen near by: each tube has twice the sides and its rings are
+   drawn through a curve, three to each one given, and the face has round eyes, lips and a rounder nose and ears. */
+function personGeometry(hi=false){
+  const P=[], N=[], SG=[], RL=[], PT=[], SD=[]; let shadeNow=1;
+  const cr=(a,b,c,d,t)=>0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);
+  const finer=st=>{ if (st.length<3) return st; const o=[], n=st.length, g=i=>st[clamp(i,0,n-1)];
+    for (let i=0;i<n-1;i++) for (let j=0;j<3;j++){ const t=j/3, a=g(i-1), b=g(i), c=g(i+1), d=g(i+2);
+      const r=[0,1,2,3,4].map(k=>cr(a[k]||0,b[k]||0,c[k]||0,d[k]||0,t)), lo=k=>Math.min(b[k],c[k]), hi2=k=>Math.max(b[k],c[k]);
+      r[1]=clamp(r[1],lo(1)*0.98,hi2(1)*1.04); r[2]=clamp(r[2],lo(2)*0.98,hi2(2)*1.04); o.push(r); }
+    o.push(st[n-1]); return o; };
   function tri(a,b,c,seg,role,part,h){
     const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2], vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
     let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx; const l=Math.hypot(nx,ny,nz); if (l<1e-10) return;
     const mx=(a[0]+b[0]+c[0])/3-h[0], my=(a[1]+b[1]+c[1])/3-h[1], mz=(a[2]+b[2]+c[2])/3-h[2];
     if (nx*mx+ny*my+nz*mz<0){ const t=b; b=c; c=t; nx=-nx; ny=-ny; nz=-nz; }
-    for (const p of [a,b,c]){ P.push(p[0],p[1],p[2]); N.push(nx/l,ny/l,nz/l); SG.push(seg); RL.push(role); PT.push(part); }
+    for (const p of [a,b,c]){ P.push(p[0],p[1],p[2]); N.push(nx/l,ny/l,nz/l); SG.push(seg); RL.push(role); PT.push(part); SD.push(shadeNow); }
   }
   // a faceted tube through rings [y, half width, half depth, z of the centre, x of the centre]
-  function loft(seg,role,part,st,K=6,caps=[true,true]){
-    const ring=s=>Array.from({length:K},(_,k)=>{ const a=(k+0.5)/K*TAU; return [(s[4]||0)+s[1]*Math.sin(a), s[0], s[3]+s[2]*Math.cos(a)]; });
+  function loft(seg,role,part,st,K=6,caps=[true,true],map=p=>p){
+    if (hi){ st=finer(st); K*=2; }
+    const ring=s=>Array.from({length:K},(_,k)=>{ const a=(k+0.5)/K*TAU; return map([(s[4]||0)+s[1]*Math.sin(a), s[0], s[3]+s[2]*Math.cos(a)]); });
     const R=st.map(ring);
     for (let i=0;i<st.length-1;i++){
-      const h=[((st[i][4]||0)+(st[i+1][4]||0))/2,(st[i][0]+st[i+1][0])/2,(st[i][3]+st[i+1][3])/2];
+      const h=map([((st[i][4]||0)+(st[i+1][4]||0))/2,(st[i][0]+st[i+1][0])/2,(st[i][3]+st[i+1][3])/2]);
       for (let k=0;k<K;k++){ const a=R[i][k], b=R[i][(k+1)%K], c=R[i+1][(k+1)%K], d=R[i+1][k]; tri(a,b,c,seg,role,part,h); tri(a,c,d,seg,role,part,h); }
     }
-    const cap=(i,j)=>{ const s=st[i], o=st[j]; if (s[1]<1e-4) return; const cen=[s[4]||0,s[0],s[3]], h=[o[4]||0,o[0],o[3]];
+    const cap=(i,j)=>{ const s=st[i], o=st[j]; if (s[1]<1e-4) return; const cen=map([s[4]||0,s[0],s[3]]), h=map([o[4]||0,o[0],o[3]]);
       for (let k=0;k<K;k++) tri(R[i][k],R[i][(k+1)%K],cen,seg,role,part,h); };
     if (caps[0]) cap(0,1); if (caps[1]) cap(st.length-1,st.length-2);
   }
@@ -66,59 +77,114 @@ function personGeometry(){
     geo(seg,role,part,new THREE.BoxGeometry(w,h,L),new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5),
       new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),d.normalize()),new THREE.Vector3(1,1,1)));
   }
-  // pelvis
-  loft(0,ROLE.bottom,0,[[-0.115,0.142,0.09,0],[-0.03,0.16,0.102,0],[0.085,0.148,0.096,0]],8);
+  const ball=(seg,role,part,x,y,z,rx,ry,rz,K=6,map)=>loft(seg,role,part,[[y-ry,0,0,z,x],[y-ry*0.7,rx*0.71,rz*0.71,z,x],[y,rx,rz,z,x],[y+ry*0.7,rx*0.71,rz*0.71,z,x],[y+ry,0,0,z,x]],K,[false,false],map);
+  // pelvis, and the hem of a shirt worn over it
+  loft(0,ROLE.bottom,0,[[-0.128,0.09,0.078,0],[-0.095,0.144,0.094,0],[-0.03,0.158,0.102,0],[0.085,0.146,0.096,0]],12);
   // skirts: to the knee, and to the middle of the calf
-  loft(13,ROLE.skirt,PART.skirt,[[0.085,0.156,0.104,0],[-0.08,0.182,0.128,0],[-0.27,0.212,0.162,0.01],[-0.44,0.232,0.182,0.015]],10);
-  loft(13,ROLE.skirt,PART.longSkirt,[[0.085,0.156,0.104,0],[-0.08,0.182,0.128,0],[-0.36,0.212,0.168,0.01],[-0.68,0.232,0.188,0.015]],10);
-  // torso
-  loft(1,ROLE.top,0,[[-0.01,0.142,0.094,0],[0.12,0.148,0.1,0.005],[0.26,0.156,0.11,0.012],[0.37,0.178,0.1,0],[0.43,0.162,0.076,-0.008],[0.47,0.07,0.05,-0.012]],8);
+  loft(13,ROLE.skirt,PART.skirt,[[0.085,0.156,0.104,0],[-0.08,0.182,0.128,0],[-0.27,0.212,0.162,0.01],[-0.44,0.232,0.182,0.015]],12);
+  loft(13,ROLE.skirt,PART.longSkirt,[[0.085,0.156,0.104,0],[-0.08,0.182,0.128,0],[-0.36,0.212,0.168,0.01],[-0.68,0.232,0.188,0.015]],12);
+  // torso: the waist, the chest, the slope of the shoulders and the collar
+  loft(1,ROLE.top,0,[[-0.035,0.153,0.105,0.002],[0.05,0.144,0.099,0.004],[0.15,0.149,0.105,0.009],[0.25,0.16,0.114,0.014],[0.33,0.174,0.109,0.007],
+    [0.39,0.19,0.094,-0.002],[0.428,0.166,0.078,-0.008],[0.452,0.1,0.066,-0.01],[0.468,0.072,0.066,-0.006]],12);
   // a bag on a strap across the chest
-  bar(1,ROLE.bag,PART.shoulderBag,[0.165,0.0,0.092],[0.0,0.24,0.123],0.035,0.008);
-  bar(1,ROLE.bag,PART.shoulderBag,[0.0,0.24,0.123],[-0.14,0.44,0.058],0.035,0.008);
-  box(1,ROLE.bag,PART.shoulderBag,0.185,-0.07,0.03,0.07,0.19,0.24);
-  // neck and head; nose, eyes and ears
-  loft(2,ROLE.skin,0,[[-0.03,0.05,0.052,0],[0.085,0.046,0.048,0.005]],6,[false,false]);
-  loft(2,ROLE.skin,0,[[0.065,0.045,0.05,0.03],[0.095,0.07,0.085,0.022],[0.155,0.087,0.1,0.008],[0.215,0.088,0.1,0],[0.265,0.072,0.083,-0.006],[0.3,0.032,0.038,-0.01]],8);
-  box(2,ROLE.skin,0,0,0.165,0.11,0.024,0.042,0.028);
-  for (const s of [-1,1]) box(2,ROLE.eyes,0,s*0.033,0.19,0.103,0.02,0.014,0.012);
-  for (const s of [-1,1]) box(2,ROLE.skin,0,s*0.088,0.17,-0.005,0.018,0.05,0.032);
+  bar(1,ROLE.bag,PART.shoulderBag,[0.165,0.0,0.096],[0.0,0.24,0.127],0.035,0.008);
+  bar(1,ROLE.bag,PART.shoulderBag,[0.0,0.24,0.127],[-0.14,0.44,0.062],0.035,0.008);
+  box(1,ROLE.bag,PART.shoulderBag,0.19,-0.07,0.03,0.07,0.19,0.24);
+  // neck and head: chin, jaw, cheeks, brow and crown; nose, eyes, brows and ears
+  loft(2,ROLE.skin,0,[[-0.03,0.052,0.054,0],[0.09,0.046,0.05,0.006]],10,[false,false]);
+  const HEAD=[[0.066,0.028,0.034,0.036],[0.084,0.052,0.062,0.03],[0.115,0.07,0.082,0.02],[0.155,0.082,0.094,0.01],[0.2,0.087,0.1,0.003],
+    [0.245,0.086,0.1,-0.003],[0.28,0.07,0.084,-0.008],[0.3,0.04,0.048,-0.01],[0.306,0,0,-0.01]];
+  if (hi){
+    /* The face seen near by, in the proportions of an adult's (the model's head is 1.14 times life size across):
+       the pupils 66 mm apart at half the head's height, each eye's opening 30 mm by 11 mm and 34 mm between the inner
+       corners, the nose 35 mm wide at the nostrils with its base a third of the way from the brow to the chin, the
+       mouth 52 mm wide a third of the way from the nose to the chin, the lower lip half as deep again as the upper.
+       The front of the head is shaped: sockets for the eyes under a ridge at the brow, cheekbones, the swell of the
+       jaws behind the lips, and a chin. */
+    const G=(v,s)=>Math.exp(-v*v/(2*s*s)), EX=0.0376, EY=0.19;
+    const relief=(x,y)=>-0.0075*G(Math.abs(x)-EX,0.016)*G(y-EY,0.011)+0.0035*G(y-0.214,0.008)*G(x,0.055)+0.003*G(Math.abs(x)-0.056,0.018)*G(y-0.162,0.02)
+      +0.004*G(x,0.03)*G(y-0.118,0.018)+0.005*G(x,0.02)*G(y-0.084,0.011)-0.002*G(x,0.012)*G(y-0.1,0.006);
+    const face=p=>p[2]>0?[p[0],p[1],p[2]+relief(p[0],p[1])*smooth(p[2]/0.04)]:p;
+    // the front of the face at (x, y)
+    const faceZ=(x,y)=>{ let i=0; while (i<HEAD.length-2 && HEAD[i+1][0]<y) i++; const a=HEAD[i], b=HEAD[i+1], t=clamp((y-a[0])/(b[0]-a[0]),0,1);
+      const w=lerp(a[1],b[1],t), d=lerp(a[2],b[2],t), zc=lerp(a[3],b[3],t); return zc+d*Math.sqrt(Math.max(0,1-x*x/(w*w)))+relief(x,y); };
+    loft(2,ROLE.skin,0,HEAD,20,[true,true],face);
+    // the nose: the root between the brows, the bridge, the tip and the wings of the nostrils
+    loft(2,ROLE.skin,0,[[0.139,0.007,0.006,0.098],[0.147,0.0195,0.013,0.102],[0.158,0.014,0.0175,0.1005],[0.18,0.009,0.012,0.097],[0.205,0.008,0.009,0.091],[0.217,0.0095,0.006,0.091]],6);
+    for (const s of [-1,1]){
+      // an eye: it lies in its socket turned 17 degrees outwards, as the opening between the lids does; the iris is in
+      // the middle of the opening, so that the eye looks straight ahead, and the upper lid covers its upper edge
+      const cx=s*EX, cz=faceZ(EX,EY)+0.001, c=Math.cos(0.3), sn=Math.sin(0.3)*s;
+      const turn=p=>{ const dx=p[0]-cx, dz=p[2]-cz; return [cx+dx*c+dz*sn,p[1],cz+dz*c-dx*sn]; };
+      shadeNow=2; ball(2,ROLE.skin,0,cx,EY,cz,0.017,0.0064,0.005,8,turn);
+      shadeNow=1; ball(2,ROLE.eyes,0,cx,EY,cz+0.0036,0.0067,0.0067,0.0028,10,turn);
+      shadeNow=3; ball(2,ROLE.skin,0,cx,EY,cz+0.0052,0.003,0.003,0.0028,8,turn);
+      ball(2,ROLE.skin,0,cx,EY+0.0056,cz+0.0012,0.0178,0.0011,0.0062,8,turn);                      // the lashes of the upper lid
+      shadeNow=0.94; ball(2,ROLE.skin,0,cx,EY+0.0098,cz+0.0004,0.0195,0.0046,0.0072,8,turn);       // the upper lid
+      shadeNow=0.97; ball(2,ROLE.skin,0,cx,EY-0.0086,cz-0.0006,0.0185,0.0032,0.0062,8,turn); shadeNow=1;   // the lower lid
+      // the brow follows the ridge, arched, thinner towards the temple
+      loft(2,ROLE.hair,0,[0.016,0.026,0.04,0.052,0.061].map((x,k)=>{ const y=0.2125+[0,0.003,0.0045,0.003,-0.001][k]; return [x,[0.0028,0.0034,0.003,0.0022,0.0012][k],0.003,faceZ(x,y)-0.0012,y]; }),
+        4,[true,true],p=>[s*p[1],p[0],p[2]]);
+    }
+    // the mouth lies on the curve of the face: the upper lip with its bow, the fuller lower lip, and the line between
+    const across=p=>[p[1],p[0],p[2]], MX=0.03, ML=0.1185, xs=[-1,-0.8,-0.45,-0.15,0,0.15,0.45,0.8,1];
+    const lip=(hOf,dir,zOut)=>loft(2,ROLE.skin,0,xs.map(u=>{ const x=u*MX, h=Math.max(0.0004,hOf(u)), y=ML+dir*h; return [x,h,0.0035,faceZ(x,y)-0.0035+zOut*(1-u*u),y]; }),6,[true,true],across);
+    shadeNow=4; lip(u=>0.0036*Math.pow(1-u*u,0.55)*(1-0.22*G(u,0.12)),1,0.0016); lip(u=>0.0052*Math.pow(1-u*u,0.75),-1,0.0012);
+    shadeNow=5; lip(u=>0.0007*Math.pow(1-u*u,0.3),0,0.0019); shadeNow=1;
+  } else {
+    loft(2,ROLE.skin,0,HEAD,12);
+    loft(2,ROLE.skin,0,[[0.138,0.017,0.012,0.1],[0.154,0.015,0.02,0.105],[0.2,0.008,0.009,0.098]],6);
+    for (const s of [-1,1]){ box(2,ROLE.eyes,0,s*0.033,0.196,0.091,0.02,0.012,0.012); box(2,ROLE.hair,0,s*0.033,0.213,0.09,0.026,0.006,0.012); }
+  }
+  for (const s of [-1,1]) loft(2,ROLE.skin,0,[[0.142,0.006,0.012,-0.004,s*0.086],[0.17,0.012,0.02,-0.008,s*0.09],[0.198,0.007,0.014,-0.006,s*0.087]],6);
   // hair: a cap over the crown and the back of the head, long hair to the shoulders, a bun, a balding fringe
-  loft(2,ROLE.hair,PART.hair,[[0.115,0.09,0.093,-0.024],[0.17,0.095,0.102,-0.013],[0.225,0.096,0.104,-0.006],[0.275,0.079,0.088,-0.01],[0.318,0.036,0.042,-0.012]],8,[true,false]);
-  loft(2,ROLE.hair,PART.long,[[0.25,0.086,0.055,-0.055],[0.13,0.098,0.06,-0.065],[0.0,0.104,0.045,-0.07],[-0.07,0.094,0.03,-0.065]],8);
-  loft(2,ROLE.hair,PART.bun,[[0.215,0,0,-0.115],[0.232,0.036,0.036,-0.122],[0.272,0.04,0.04,-0.122],[0.302,0,0,-0.115]],6);
-  loft(2,ROLE.hair,PART.fringe,[[0.12,0.09,0.094,-0.026],[0.205,0.096,0.103,-0.012]],8,[false,false]);
+  // (its lower edge is the hairline: high over the brow, down behind the ears and low on the nape)
+  const hairline=p=>{ const k=1-smooth((p[1]-0.168)/0.13); return [p[0],p[1]+0.62*p[2]*k,p[2]<0?p[2]*(1-0.3*k):p[2]]; };
+  loft(2,ROLE.hair,PART.hair,[[0.168,0.092,0.106,0],[0.2,0.095,0.109,-0.001],[0.24,0.096,0.11,-0.003],[0.278,0.085,0.099,-0.006],[0.304,0.062,0.072,-0.008],[0.32,0.03,0.035,-0.01],[0.325,0,0,-0.01]],12,[true,false],hairline);
+  loft(2,ROLE.hair,PART.long,[[0.25,0.086,0.055,-0.055],[0.13,0.098,0.06,-0.065],[0.0,0.104,0.045,-0.07],[-0.07,0.094,0.03,-0.065]],10);
+  loft(2,ROLE.hair,PART.bun,[[0.215,0,0,-0.115],[0.232,0.036,0.036,-0.122],[0.272,0.04,0.04,-0.122],[0.302,0,0,-0.115]],8);
+  loft(2,ROLE.hair,PART.fringe,[[0.12,0.09,0.094,-0.026],[0.205,0.096,0.103,-0.012]],12,[false,false]);
   // a flat cap, a straw hat, a headscarf
   loft(2,ROLE.hat,PART.cap,[[0.225,0.099,0.108,-0.004],[0.275,0.095,0.106,0],[0.305,0.06,0.075,0.006],[0.315,0,0,0.01]],8,[true,false]);
   box(2,ROLE.hat,PART.cap,0,0.232,0.118,0.15,0.014,0.07,-0.15);
   loft(2,ROLE.hat,PART.straw,[[0.235,0.2,0.21,-0.005],[0.247,0.2,0.21,-0.005]],12);
   loft(2,ROLE.hat,PART.straw,[[0.24,0.096,0.106,-0.004],[0.33,0.088,0.098,-0.004],[0.335,0,0,0]],10,[false,true]);
   loft(2,ROLE.hat,PART.scarf,[[0.03,0.07,0.07,-0.04],[0.12,0.096,0.096,-0.03],[0.2,0.099,0.104,-0.018],[0.26,0.088,0.096,-0.014],[0.3,0.05,0.056,-0.012],[0.325,0,0,-0.01]],8,[true,false]);
-  // arms
+  // arms: the round of the shoulder, the hem of a sleeve, the elbow, and a hand with a thumb
   for (const [ua,fa] of [[3,4],[5,6]]){
-    loft(ua,ROLE.top,0,[[0.045,0.03,0.035,0],[0.0,0.056,0.058,0],[-0.13,0.05,0.053,0]],6,[true,false]);
-    loft(ua,ROLE.armMid,0,[[-0.13,0.05,0.053,0],[-0.29,0.041,0.045,0]],6,[false,true]);
-    loft(fa,ROLE.armLow,0,[[0.01,0.041,0.044,0],[-0.24,0.031,0.033,0]],6);
-    loft(fa,ROLE.skin,0,[[-0.232,0.018,0.03,0],[-0.29,0.017,0.042,0.008],[-0.345,0.01,0.024,0.01]],6);
+    loft(ua,ROLE.top,0,[[0.03,0,0,0],[0.026,0.028,0.038,0],[0.006,0.045,0.053,0],[-0.04,0.05,0.057,0],[-0.132,0.05,0.055,0]],10);
+    loft(ua,ROLE.armMid,0,[[-0.125,0.047,0.05,0],[-0.27,0.04,0.044,0],[-0.3,0.03,0.034,0],[-0.308,0,0,0]],10,[false,false]);
+    loft(fa,ROLE.armLow,0,[[0.016,0,0,0],[0.008,0.03,0.034,0],[-0.022,0.041,0.045,0],[-0.08,0.04,0.043,0],[-0.2,0.03,0.031,0],[-0.245,0.026,0.027,0]],10);
+    loft(fa,ROLE.skin,0,[[-0.235,0.016,0.025,0],[-0.268,0.018,0.04,0.006],[-0.304,0.017,0.042,0.008],[-0.334,0.013,0.035,0.012],[-0.358,0.006,0.018,0.016]],8);
+    loft(fa,ROLE.skin,0,[[-0.262,0.01,0.012,0.038],[-0.298,0.008,0.01,0.052],[-0.32,0.004,0.005,0.054]],5);
   }
   // a shopping bag in the right hand
   bar(6,ROLE.bag,PART.handBag,[0,-0.31,0.02],[0,-0.43,0.08],0.012,0.012);
   bar(6,ROLE.bag,PART.handBag,[0,-0.31,0.02],[0,-0.43,-0.04],0.012,0.012);
   box(6,ROLE.bag,PART.handBag,0,-0.555,0.02,0.08,0.25,0.29);
-  // legs and shoes
+  // legs: the thigh, the knee, the calf; a shoe with a heel, an instep, a rounded toe and a sole
+  const along=p=>[p[0],p[2],p[1]];   // a tube along the foot in place of one upright
   for (const [th,sh,ft] of [[7,8,9],[10,11,12]]){
-    loft(th,ROLE.bottom,0,[[0.03,0.082,0.088,0.005],[-0.19,0.075,0.08,0]],8,[true,false]);
-    loft(th,ROLE.legMid,0,[[-0.19,0.075,0.08,0],[-0.44,0.054,0.058,0]],8,[false,true]);
-    loft(sh,ROLE.legLow,0,[[0.0,0.055,0.057,0],[-0.12,0.053,0.06,-0.01],[-0.41,0.034,0.038,0]],6);
-    box(ft,ROLE.shoes,0,0,-0.045,0.0,0.088,0.075,0.12);
-    box(ft,ROLE.shoes,0,0,-0.055,0.1,0.084,0.055,0.15);
+    loft(th,ROLE.bottom,0,[[0.045,0.058,0.068,0.005],[0.0,0.084,0.09,0.004],[-0.1,0.082,0.088,0.002],[-0.19,0.075,0.08,0]],10,[true,false]);
+    loft(th,ROLE.legMid,0,[[-0.19,0.075,0.08,0],[-0.33,0.062,0.066,0],[-0.42,0.055,0.058,0.004],[-0.455,0.04,0.044,0.004]],10,[false,true]);
+    loft(sh,ROLE.legLow,0,[[0.022,0.04,0.044,0.004],[-0.01,0.054,0.057,0.004],[-0.06,0.05,0.054,0],[-0.13,0.05,0.06,-0.012],[-0.26,0.038,0.043,-0.004],[-0.37,0.033,0.036,0],[-0.415,0.034,0.037,0]],10);
+    loft(ft,ROLE.shoes,0,[[-0.07,0.02,0.02,-0.055],[-0.055,0.04,0.036,-0.047],[-0.02,0.045,0.04,-0.043],[0.03,0.046,0.036,-0.047],[0.08,0.05,0.027,-0.056],
+      [0.13,0.05,0.022,-0.061],[0.165,0.04,0.019,-0.064],[0.182,0.02,0.012,-0.068]],10,[true,true],along);
+    box(ft,ROLE.shoes,0,0,-0.079,0.055,0.078,0.009,0.2);
   }
+  // rounded surfaces: each vertex takes the mean of the faces that meet at it, edges sharper than 55 degrees being kept
+  { const n=P.length/3, at=new Map(), key=i=>SG[i]+':'+Math.round(P[i*3]*2e4)+':'+Math.round(P[i*3+1]*2e4)+':'+Math.round(P[i*3+2]*2e4), N0=N.slice();
+    for (let i=0;i<n;i++){ const k=key(i); let a=at.get(k); if (!a) at.set(k,a=[]); a.push(i); }
+    for (const a of at.values()) for (const i of a){ let x=0,y=0,z=0;
+      for (const j of a){ const d=N0[i*3]*N0[j*3]+N0[i*3+1]*N0[j*3+1]+N0[i*3+2]*N0[j*3+2]; if (d>0.57){ x+=N0[j*3]; y+=N0[j*3+1]; z+=N0[j*3+2]; } }
+      const l=Math.hypot(x,y,z)||1; N[i*3]=x/l; N[i*3+1]=y/l; N[i*3+2]=z/l; } }
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
   g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));
   g.setAttribute('aSeg',new THREE.Float32BufferAttribute(SG,1));
   g.setAttribute('aRole',new THREE.Float32BufferAttribute(RL,1));
   g.setAttribute('aPart',new THREE.Float32BufferAttribute(PT,1));
+  g.setAttribute('aShade',new THREE.Float32BufferAttribute(SD,1));
   return g;
 }
 
@@ -126,14 +192,14 @@ function personGeometry(){
    Row r of the texture holds person r: three texels per segment (the rows of its 3x4 matrix), then the thirteen
    colours, then the mask of visible parts. The shadow pass poses the bodies in the same way. */
 const PPL_HEAD=`
-uniform sampler2D uPpl; attribute float aSeg; attribute float aRole; attribute float aPart;
-mat4 pplBone(){ int i=gl_InstanceID, s=int(aSeg+0.5)*3;
+uniform sampler2D uPpl; attribute float aSeg; attribute float aRole; attribute float aPart; attribute float aShade; attribute float aRow;
+mat4 pplBone(){ int i=int(aRow+0.5), s=int(aSeg+0.5)*3;
   vec4 a=texelFetch(uPpl,ivec2(s,i),0), b=texelFetch(uPpl,ivec2(s+1,i),0), c=texelFetch(uPpl,ivec2(s+2,i),0);
   return mat4(a.x,b.x,c.x,0.0, a.y,b.y,c.y,0.0, a.z,b.z,c.z,0.0, a.w,b.w,c.w,1.0); }
-bool pplHidden(){ int m=int(texelFetch(uPpl,ivec2(${TW-1},gl_InstanceID),0).r+0.5), p=int(aPart+0.5); return p!=0 && (m&p)==0; }
+bool pplHidden(){ int m=int(texelFetch(uPpl,ivec2(${TW-1},int(aRow+0.5)),0).r+0.5), p=int(aPart+0.5); return p!=0 && (m&p)==0; }
 `;
 function createPeopleMesh(parent, MAX, origin=null){
-  const g=personGeometry(), data=new Float32Array(TW*MAX*4);
+  const data=new Float32Array(TW*MAX*4);
   // the texture holds only as many rows as there are people to draw, in steps of a power of two, so that a few people
   // do not cost the sending of all MAX rows each frame
   let rows=Math.min(MAX,32);
@@ -145,15 +211,21 @@ function createPeopleMesh(parent, MAX, origin=null){
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+PPL_HEAD+'varying vec3 vPC;')
       .replace('#include <beginnormal_vertex>','mat4 pB=pplBone(); vec3 objectNormal=normalize(mat3(pB)*normal);')
       .replace('#include <begin_vertex>',`vec3 transformed=pplHidden()?pB[3].xyz:(pB*vec4(position,1.0)).xyz;
-        vPC=texelFetch(uPpl,ivec2(${SEGS*3}+int(aRole+0.5),gl_InstanceID),0).rgb;`);
+        vPC=texelFetch(uPpl,ivec2(${SEGS*3}+int(aRole+0.5),int(aRow+0.5)),0).rgb;
+        vPC=aShade<1.5?vPC*aShade:aShade<2.5?vec3(0.9,0.89,0.86):aShade<3.5?vec3(0.02):aShade<4.5?vPC*vec3(0.86,0.6,0.58):vPC*vec3(0.42,0.27,0.26);`);
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vPC;').replace('#include <color_fragment>','diffuseColor.rgb*=vPC;');
   };
   const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
   depth.onBeforeCompile=sh=>{ sh.uniforms.uPpl={value:tex};
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\n'+PPL_HEAD)
       .replace('#include <begin_vertex>','mat4 pB=pplBone(); vec3 transformed=pplHidden()?pB[3].xyz:(pB*vec4(position,1.0)).xyz;'); };
-  const mesh=new THREE.InstancedMesh(g,mat,MAX); const I=new THREE.Matrix4(); for (let i=0;i<MAX;i++) mesh.setMatrixAt(i,I);
-  mesh.customDepthMaterial=depth; mesh.frustumCulled=false; mesh.castShadow=true; mesh.receiveShadow=true; mesh.count=0; parent.add(mesh);
+  // two bodies drawn from the one texture: the plain one for people at a distance and the fine one for those near by;
+  // aRow gives each instance its person's row
+  const mesh=new THREE.Group(), I=new THREE.Matrix4(), near=new Uint8Array(MAX);
+  const lods=[false,true].map(hi=>{ const g=personGeometry(hi), rowA=new THREE.InstancedBufferAttribute(new Float32Array(MAX),1); rowA.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aRow',rowA);
+    const m=new THREE.InstancedMesh(g,mat,MAX); for (let i=0;i<MAX;i++) m.setMatrixAt(i,I);
+    m.customDepthMaterial=depth; m.frustumCulled=false; m.castShadow=true; m.receiveShadow=true; m.count=0; mesh.add(m); return {m,rowA,tris:g.attributes.position.count/3}; });
+  parent.add(mesh);
 
   const F=Array.from({length:SEGS},()=>new THREE.Matrix4()), R0=new THREE.Matrix4(), L=new THREE.Matrix4(), D=new THREE.Matrix4();
   const _e=new THREE.Euler(), _q=new THREE.Quaternion(), _p=new THREE.Vector3(), _s=new THREE.Vector3(), ONE=new THREE.Vector3(1,1,1);
@@ -189,7 +261,11 @@ function createPeopleMesh(parent, MAX, origin=null){
     for (let r=0;r<NROLE;r++){ const c=look.cols[r]; data[o+r*4]=c.r; data[o+r*4+1]=c.g; data[o+r*4+2]=c.b; }
     data[o+NROLE*4]=look.mask;
   }
-  return { mesh, write, data, setCount(n){ setRows(n); mesh.count=n; tex.needsUpdate=true; }, tris:g.attributes.position.count/3 };
+  return { mesh, write, data, tris:lods[0].tris, trisNear:lods[1].tris,
+    setNear(row,on){ near[row]=on?1:0; },
+    setCount(n){ setRows(n); let a=0, b=0; const A=lods[0], B=lods[1];
+      for (let i=0;i<n;i++){ if (near[i]) B.rowA.array[b++]=i; else A.rowA.array[a++]=i; }
+      A.m.count=a; B.m.count=b; A.m.visible=a>0; B.m.visible=b>0; A.rowA.needsUpdate=B.rowA.needsUpdate=true; tex.needsUpdate=true; } };
 }
 
 /* ---------- appearance ----------
@@ -270,7 +346,7 @@ function makeLook(kind, age, R){
   }
   if (!skirt) skirt=bottom;
   cols[ROLE.skin]=skin; cols[ROLE.hair]=hair; cols[ROLE.top]=top; cols[ROLE.bottom]=bottom; cols[ROLE.shoes]=shoes; cols[ROLE.hat]=hat;
-  cols[ROLE.legMid]=legMid; cols[ROLE.legLow]=legLow; cols[ROLE.armMid]=armMid; cols[ROLE.armLow]=armLow; cols[ROLE.eyes]=EYES; cols[ROLE.skirt]=skirt; cols[ROLE.bag]=bag;
+  cols[ROLE.legMid]=legMid; cols[ROLE.legLow]=legLow; cols[ROLE.armMid]=armMid; cols[ROLE.armLow]=armLow; cols[ROLE.eyes]=IRIS[Math.floor(((H*977.13)%1)*IRIS.length)]||EYES; cols[ROLE.skirt]=skirt; cols[ROLE.bag]=bag;
   return { kind, age, child, elder, man, body, cols, mask, H };
 }
 
@@ -339,7 +415,9 @@ function armTo(p,side,H){
   const ab=Math.atan2(lat,dn), sw=Math.atan2(fw,Math.hypot(dn,lat));   // ab passes a right angle when the hand is above the shoulder
   return [sw-al, ab, el];
 }
-const stepLenOf=p=>p.look.body.s*p.look.body.legK*(0.35+0.28*Math.min(p.speedSm,3.2))*(p.gait?p.gait.stride:1);
+// the length of a step: after Boulic et al., a cycle of two steps is 1.346 sqrt(v/Ht) times the height of the hips Ht,
+// so that a walker takes longer steps at a slower cadence than a quick march; never less than a shuffle
+const stepLenOf=p=>{ const lL=p.look.body.s*p.look.body.legK, Ht=lL*HIP_REF; return Math.max(0.3*lL,0.673*Math.sqrt(Math.min(p.speedSm,3.2)*Ht))*(p.gait?p.gait.stride:1); };
 /* Feet on the ground. For the crowd each foot is a place in the world. Planted, it does not move at all. In its swing
    it travels from where it was to where it will next come down, worked out afresh each frame from where the hip will
    be when it lands, so that turns, changes of pace and sidesteps are followed; on stairs that place is moved to the
@@ -348,51 +426,99 @@ const stepLenOf=p=>p.look.body.s*p.look.body.legK*(0.35+0.28*Math.min(p.speedSm,
    person who has stopped with the feet out of place, or has turned on the spot, steps to set them under the hips. */
 // the slope of the ground along the way a person faces, under a foot; a step is not a slope
 function slopeUnder(p,x,z,y,sy,cy){ const a=p.ground(x+sy*0.15,z+cy*0.15,y), b=p.ground(x-sy*0.15,z-cy*0.15,y); return Math.abs(a-b)>0.1?0:Math.atan((a-b)/0.3); }
+/* The legs of a person on the ground (lockFeet). Each foot is planted where it lands and rolls over the ground as a
+   foot does: it lands on the heel with the toes raised and is let down flat (the heel rocker), stands flat while the
+   body passes over it, then rises onto the ball as the heel lifts (the forefoot rocker) until the toes leave the
+   ground; in the swing it is carried forward close to the ground, turning from toes down to toes up. The heel lands
+   so far ahead of the hips that, at that moment, they stand midway between it and the ball of the foot behind. The
+   pelvis is carried as high as the standing legs allow, almost straight, and is never let down faster than it can
+   follow, so that the knee gives a little as the weight comes onto it; its rise and fall, the bend of the knees and
+   the stride follow from the feet. Timings and angles after Boulic, Magnenat-Thalmann and Thalmann, "A global human
+   walking model" (1990), and the usual measurements of gait: stance 62% of the cycle, the heel off at 36%. */
+const GAIT_HR=0.16, GAIT_FO=0.58;   // of the stance: the foot flat by, and the heel rising from
 function pinnedLegs(p,t,Q,G){
   const {s,b,lL,Lt,Ls,fh,SL,beta,run,shift,m}=G, gt=p.gait||GAIT0;
-  const sy=Math.sin(p.yaw), cy=Math.cos(p.yaw), hipX=0.088*s*b.hip*b.girth, Lm=(Lt+Ls)*lerp(0.985,gt.knee,m)*(1-0.05*run);
+  const yawP=p.yaw+Q.pelYaw, sy=Math.sin(p.yaw), cy=Math.cos(p.yaw), hipX=0.088*s*b.hip*b.girth, Lm=(Lt+Ls)*0.997*(1-0.05*run);
   const dt=clamp(t-(p.poseT??t),0,0.1); p.poseT=t;
-  const moving=p.speedSm>0.2, T=2*SL/Math.max(0.35,p.speedSm), hLift=(0.07+0.22*run)*lL/0.92*gt.lift, push=0.45+0.4*run;
+  const sf=s*b.foot, hb=0.055*sf, bf=0.12*sf;   // the heel behind the ankle and the ball ahead of it
+  const moving=p.speedSm>0.2, T=2*SL/Math.max(0.35,p.speedSm), k=clamp(SL/(0.72*lL),0.35,1.15);
+  const thHS=moving?0.3*k*(1-0.5*run)*(p.elder?0.6:1):0, thTO=moving?(0.95+0.2*run)*Math.min(1,k)*(p.elder?0.8:1):0, clr=(0.018+0.03*gt.lift+0.16*run)*lL/0.92;
+  // the knee of the standing leg: almost straight at the landing, giving 17 degrees as the weight comes onto it, and
+  // straightening again as the body passes over; the pelvis is carried at the height that this allows
+  const kFlex=moving?0.21*Math.min(1,k)*(p.elder?0.6:1)*(1+0.5*gt.knee-0.5):0;
+  const kS=q=>0.09+kFlex*(q<0.2?smooth(q/0.2):1-smooth((q-0.2)/0.4)), dK=kn=>Math.sqrt(Lt*Lt+Ls*Ls+2*Lt*Ls*Math.cos(kn))*(1-0.05*run);
   let need=false, swing=false, hipT=Infinity; const res=[];
   for (const side of [1,-1]){
     const key=side>0?'pinL':'pinR', u0=p.phase/TAU+(side>0?0:0.5), u=u0-Math.floor(u0);
-    const hx=p.x+cy*(side*hipX+shift), hz=p.z-sy*(side*hipX+shift);
-    let F=p[key]; if (!F) F=p[key]={x:hx,z:hz,y:p.ground(hx,hz,p.y),swing:false};
-    let lift=0, an=0;
-    if (u<beta){
-      if (F.swing){ F.swing=false; F.x=F.tx; F.z=F.tz; F.y=F.ty; }
-      const q=u/beta, th=moving&&q>0.72?(q-0.72)/0.28*push:0; an=th; lift=0.16*s*Math.sin(th);
+    // the hip joint, turned and tilted with the pelvis
+    const ox=side*hipX+shift, hx=p.x+Math.cos(yawP)*side*hipX+cy*shift, hz=p.z-Math.sin(yawP)*side*hipX-sy*shift, hyo=side*hipX*Math.sin(Q.pelRoll);
+    let F=p[key]; if (!F) F=p[key]={x:p.x+cy*ox-sy*hb,z:p.z-sy*ox-cy*hb,y:0,swing:false,fy0:p.yaw}, F.y=p.ground(F.x,F.z,p.y);
+    // F.x, F.z, F.y: the heel's place on the ground while the foot stands; ax, ay, az the ankle; th the foot's pitch, toes up
+    let th=0, ax, ay, az, free=false;
+    const fsy=Math.sin(F.fy0??p.yaw), fcy=Math.cos(F.fy0??p.yaw);
+    const ub=F.ub??beta;   // the foot leaves the ground at the usual moment, or sooner if the leg can follow no farther
+    if (u<ub){
+      if (F.swing){ F.swing=false; F.ub=null; F.x=F.tx; F.z=F.tz; F.y=F.ty; F.fy0=p.yaw; }
+      const q=u/beta;
+      if (q<GAIT_HR){ th=thHS*Math.pow(1-q/GAIT_HR,1.4); const c=Math.cos(th), sn=Math.sin(th);
+        ax=F.x+fsy*(hb*c-fh*sn); az=F.z+fcy*(hb*c-fh*sn); ay=F.y+hb*sn+fh*c; }
+      else if (q<GAIT_FO || !moving){ ax=F.x+fsy*hb; az=F.z+fcy*hb; ay=F.y+fh; }
+      else { const e=(q-GAIT_FO)/(1-GAIT_FO); th=-thTO*e*e*(3-2*e)*(0.35+0.65*e); const c=Math.cos(th), sn=Math.sin(th), bx=hb+bf;
+        ax=F.x+fsy*(bx-bf*c-fh*sn); az=F.z+fcy*(bx-bf*c-fh*sn); ay=F.y-bf*sn+fh*c; }
+      F.ax=ax; F.ay=ay; F.az=az; F.th=th;
+      // once the other foot has landed this one bears no more weight: its heel rises as the leg requires (below)
+      free=moving && u>=0.5 && q>=GAIT_FO;
     } else {
-      const q=(u-beta)/(1-beta);
-      if (!F.swing){ F.swing=true; F.fx=F.x; F.fz=F.z; F.fy=F.y; }
+      const q=(u-ub)/(1-ub);
+      if (!F.swing){ F.swing=true; F.fx=F.ax??F.x; F.fz=F.az??F.z; F.fy=F.y; F.fa=F.ay??(F.y+fh); F.fth=F.th??0; }
       // no two steps quite alike: the length and the placing of each vary a little
-      const k=Math.floor(u0), j1=hsh(p.id*2+side,k)-0.5, j2=hsh(p.id*2+side,k+7919)-0.5;
-      const rem=(1-q)*(1-beta)*T, lead=moving?beta*SL*(1+0.12*j1):0, wd=side*(moving?gt.width+0.03*j2:0.01)-shift;
-      const [tx,tz]=(x=>x)([hx+(moving?p.vx*rem:0)+sy*lead+cy*wd, hz+(moving?p.vz*rem:0)+cy*lead-sy*wd]);
+      const kk=Math.floor(u0), j1=hsh(p.id*2+side,kk)-0.5, j2=hsh(p.id*2+side,kk+7919)-0.5;
+      const rem=(1-q)*(1-ub)*0.5*T, lead=moving?(SL-(hb+bf))*0.5*(1+0.1*j1):-hb, wd=side*(moving?gt.width+0.025*j2:0.01)-shift;
+      const tx=hx+(moving?p.vx*rem:0)+sy*lead+cy*wd, tz=hz+(moving?p.vz*rem:0)+cy*lead-sy*wd;
       F.tx=tx; F.tz=tz; F.ty=p.ground(tx,tz,F.fy);
-      const e=smooth(q), ey=smooth(Math.min(1,q*1.5)), up=Math.max(0,F.ty-F.fy);
-      F.x=lerp(F.fx,tx,e); F.z=lerp(F.fz,tz,e); F.y=lerp(F.fy,F.ty,ey);
-      lift=(hLift*(moving?1:0.6)+up*0.5)*Math.sin(Math.PI*Math.pow(q,0.75));
-      an=moving?(q<0.3?push*(1-q/0.3):q>0.85?-0.18*(q-0.85)/0.15:0):0;
+      // the ankle's place at landing, the heel down and the toes up
+      const cH=Math.cos(thHS), sH=Math.sin(thHS), lx=tx+sy*(hb*cH-fh*sH), lz=tz+cy*(hb*cH-fh*sH), la=F.ty+hb*sH+fh*cH;
+      // carried forward quickly at first and set down gently; the toes down until a third of the way, then turning up
+      const e=q*q*(3-2*q), e2=1-Math.pow(1-q,1.6), ef=lerp(e,e2,0.35), up=Math.max(0,F.ty-F.fy);
+      th=q<0.45?lerp(F.fth,-0.12*thTO,smooth(q/0.45)):lerp(-0.12*thTO,thHS,smooth((q-0.45)/0.55));
+      ax=lerp(F.fx,lx,ef); az=lerp(F.fz,lz,ef);
+      const c=Math.cos(th), sn=Math.sin(th), low=lerp(F.fy,F.ty,smooth(Math.min(1,q*1.5)))+(clr*(moving?1:0.8)+up*0.5)*Math.sin(Math.PI*Math.pow(q,0.8));
+      ay=low+(th<0?-bf*sn:hb*sn)+fh*c;
+      // (the first and the last moments of the swing meet the lift-off and the landing exactly)
+      ay=lerp(lerp(F.fa,ay,smooth(q*5)),la,smooth((q-0.85)/0.15));
+      F.x=ax-sy*hb; F.z=az-cy*hb; F.y=lerp(F.fy,F.ty,e); F.ax=ax; F.ay=ay; F.az=az; F.th=th;
       swing=true;
+      // the pelvis comes down in good time to the height at which this foot will land
+      if (moving){ const dL=Math.hypot(lx-hx-p.vx*rem,lz-hz-p.vz*rem), d0=dK(kS(0));
+        hipT=Math.min(hipT,la-hyo+Math.sqrt(Math.max(0.01,d0*d0-dL*dL))+0.08*(1-smooth((q-0.4)/0.6))); }
     }
-    const dh=Math.hypot(F.x-hx,F.z-hz);
-    if (!F.swing){ hipT=Math.min(hipT,F.y+fh+lift+Math.sqrt(Math.max(0.01,Lm*Lm-dh*dh)));
+    const dh=Math.hypot(ax-hx,az-hz);
+    if (!F.swing){ const dS=moving?dK(kS(u/beta)):Lm; if (!free) hipT=Math.min(hipT,ay-hyo+Math.sqrt(Math.max(0.01,dS*dS-dh*dh)));
       if (!moving && (dh>0.16*lL || Math.abs(F.y-p.ground(hx,hz,F.y))>0.1)) need=true; }
-    res.push({F,hx,hz,lift,an,side});
+    res.push({F,hx,hz,hyo,ax,ay,az,th,side,free,u});
   }
   p.needStep=need; p.inSwing=swing;
   if (hipT===Infinity) hipT=p.hipW??(p.y+Lm+fh);
   hipT-=(1-p.walkW)*0.012;   // standing, the knees a little soft
-  hipT+=m*gt.bounce*0.02*Math.max(0,Math.sin(2*p.phase-0.6));   // a spring in the step
-  if (p.hipW==null||Math.abs(p.hipW-hipT)>0.6) p.hipW=hipT; else p.hipW+=(hipT-p.hipW)*ease(16,dt||0.016);
+  hipT+=m*gt.bounce*0.012*Math.max(0,Math.sin(2*p.phase-0.6));   // a spring in the step
+  // it rises to its height at leisure and falls with the legs at once, so that no foot is ever out of reach
+  if (p.hipW==null||Math.abs(p.hipW-hipT)>0.6) p.hipW=hipT; else p.hipW=Math.min(hipT,p.hipW+(hipT-p.hipW)*ease(moving?24:16,dt||0.016));
   const hy=p.hipW; Q.hipY=hy-p.y;
   for (const r of res){
-    const F=r.F, dx=F.x-r.hx, dz=F.z-r.hz, fw=dx*sy+dz*cy, lat=(dx*cy-dz*sy)*r.side, down=Math.max(0.05,hy-(F.y+fh+r.lift));
+    if (r.free){
+      // the trailing foot before it leaves the ground: the knee bends to 40 degrees and the heel rises on the ball of
+      // the foot as far as that takes
+      const F=r.F, fsy=Math.sin(F.fy0??p.yaw), fcy=Math.cos(F.fy0??p.yaw), bx=hb+bf, dT=dK(lerp(kS(1),0.72*Math.min(1,k),smooth((r.u-0.5)/(beta-0.5))));
+      const at=th=>{ const c=Math.cos(th), sn=Math.sin(th), o=bx-bf*c-fh*sn; r.ax=F.x+fsy*o; r.az=F.z+fcy*o; r.ay=F.y-bf*sn+fh*c; r.th=th;
+        return Math.hypot(r.ax-r.hx,r.az-r.hz,hy+r.hyo-r.ay); };
+      if (at(r.th)>dT){ let a=Math.max(-1.1,r.th-0.32), b2=r.th; if (at(a)<dT){ for (let i=0;i<10;i++){ const c=(a+b2)*0.5; if (at(c)>dT) b2=c; else a=c; } } if (at(a)>dT+0.004 && r.u>0.54) F.ub=r.u; }
+      F.ax=r.ax; F.ay=r.ay; F.az=r.az; F.th=r.th;
+    }
+    const dx=r.ax-r.hx, dz=r.az-r.hz, fw=dx*sy+dz*cy, lat=(dx*cy-dz*sy)*r.side, down=Math.max(0.05,hy+r.hyo-r.ay);
     const yv=Math.hypot(down,lat), d=Math.max(0.05,Math.min(Math.hypot(fw,yv),(Lt+Ls)*0.999));
     const kn=Math.acos(clamp((d*d-Lt*Lt-Ls*Ls)/(2*Lt*Ls),-1,1)), al=Math.acos(clamp((Lt*Lt+d*d-Ls*Ls)/(2*Lt*d),-1,1));
-    const aT=Math.atan2(fw,yv)+al, ha=Math.atan2(lat,down), g=F.swing?0:slopeUnder(p,F.x,F.z,F.y,sy,cy);
-    const hip=aT+Q.pelPitch, an=aT-kn+r.an-g;   // the foot level, or along the slope under it
+    const aT=Math.atan2(fw,yv)+al, ha=Math.atan2(lat,down), g=r.F.swing?0:slopeUnder(p,r.F.x,r.F.z,r.F.y,sy,cy);
+    const hip=aT+Q.pelPitch, an=aT-kn-r.th-g;   // the foot at its pitch, on the level or along the slope under it
     if (r.side>0){ Q.lHip=hip; Q.lKn=kn; Q.lAn=an; Q.lHa=ha; } else { Q.rHip=hip; Q.rKn=kn; Q.rAn=an; Q.rHa=ha; }
   }
 }
@@ -409,7 +535,8 @@ function buildPose(p, t, Q){
      phase advances by pi a step over the distance actually walked, and the stance takes the fraction beta of the cycle,
      so the foot sweeps 2 beta stepLen. In swing it is lifted on an arc; the heel rises and the toes push off at the end
      of stance. Turning on the spot is a few short steps. */
-  const SL=lerp(stepLen,0.14*lL,p.turnStep*(1-w)), beta=lerp(0.62,0.38,run);
+  const SL=lerp(stepLen,0.14*lL,p.turnStep*(1-w)), Dc=2*SL/Math.max(0.3,sp), beta=lerp(clamp(0.752-0.143/Dc,0.6,0.68),0.38,run);
+  const rv=clamp(sp/(lL*HIP_REF),0,2.2)/1.36;   // the speed in hip heights a second, 1 at an easy 1.25 m/s
   const A=m*Math.asin(Math.min(0.6,beta*SL/legL));
   const Lm=(Lt+Ls)*0.985*(1-0.05*run), hLift=(0.07+0.22*run)*lL/0.92, push=0.45+0.4*run;
   const foot=u=>{ u-=Math.floor(u);
@@ -435,18 +562,22 @@ function buildPose(p, t, Q){
   Q.hipY=lerp(Math.max(reach(0.02,sKL),reach(0.02,sKR)),gaitY,m);
   Q.lAn=Q.lHip-Q.lKn-Q.pelPitch+fL.an*m; Q.rAn=Q.rHip-Q.rKn-Q.pelPitch+fR.an*m;
   const gt=p.gait||GAIT0, wS=Math.cos(ph-Math.PI*beta);   // +1 with the weight over the left foot, -1 over the right
-  const shift=m*gt.sway*wS*(1-0.6*run)+still*0.018*wt;
-  Q.pelRoll=m*gt.roll*wS*(1-0.5*run)+still*0.035*wt; Q.side=-0.6*Q.pelRoll; Q.lHa=0.02+still*0.025; Q.rHa=0.02+still*0.025;
-  Q.pelYaw=-0.12*A*cs*gt.hips; Q.twist=0.2*A*cs*(0.6+0.4*gt.hips);
+  // the weight is carried over the standing foot; the pelvis drops on the side of the swinging leg, most just after
+  // that foot has left the ground, and turns to carry it forward, the shoulders turning the other way
+  const shift=m*gt.sway*wS*(1-0.6*run)+still*0.018*wt, wL=Math.cos(ph-TAU*0.17);
+  Q.pelRoll=m*gt.roll*wL*Math.min(1.3,0.4+0.6*rv)*(1-0.5*run)+still*0.035*wt; Q.side=-0.8*Q.pelRoll; Q.lHa=0.02+still*0.025; Q.rHa=0.02+still*0.025;
+  Q.pelYaw=-m*0.075*Math.min(1.5,rv)*cs*gt.hips; Q.twist=-1.75*Q.pelYaw*(0.7+0.3/gt.hips);
   Q.lFy=Q.rFy=gt.toe*(1-0.5*run);
   Q.x+=Math.cos(p.yaw)*shift; Q.z-=Math.sin(p.yaw)*shift;
   Q.lean=(0.04+gt.lean)*w+0.22*run+b.stoop+0.01*Math.sin(t*1.7+p.seed)*still+(p.lockFeet?p.climb*0.12:0);
   if (p.lockFeet) pinnedLegs(p,t,Q,{s,b,lL,Lt,Ls,fh,SL,beta,run,shift,m});
   // arms swing against the legs; in a run they bend and pump
   // the arms swing a little behind the legs, the forward swing bending the elbow
-  const armA=A*(1.15+0.7*run)*gt.arm, ca=Math.cos(ph-0.3);
-  Q.lSh=0.03-armA*ca*gt.asym; Q.rSh=0.03+armA*ca/gt.asym;
-  Q.lEl=gt.elbow+0.35*Math.max(0,Q.lSh)+run*1.15; Q.rEl=gt.elbow+0.35*Math.max(0,Q.rSh)+run*1.15;
+  // (after Boulic: the shoulder swings 9.9 degrees either way at a speed of one hip height a second, farther back
+  // than forward, and the elbow bends from about 15 degrees with the arm behind to 45 with it in front)
+  const armA=m*(0.235*Math.min(1.6,rv)+0.5*run)*gt.arm, ca=Math.cos(ph-0.3);
+  Q.lSh=0.05-0.5*armA-armA*ca*gt.asym+0.35*armA; Q.rSh=0.05-0.5*armA+armA*ca/gt.asym+0.35*armA;
+  Q.lEl=0.1+gt.elbow*0.45+0.28*Math.min(1.4,rv)*m*(1-ca)+run*1.15; Q.rEl=0.1+gt.elbow*0.45+0.28*Math.min(1.4,rv)*m*(1+ca)+run*1.15;
   Q.lAb=Q.rAb=gt.armOut+0.04*run+0.03*(b.girth-1);
   Q.nod=m*gt.nod*Math.cos(2*ph);
   if (p.look.mask&PART.handBag){ Q.rAb=0.2; Q.rSh*=0.3; Q.rEl=0.08; }
@@ -651,6 +782,9 @@ function makeGrid(x0,z0,w,d,surf,from=null){
   return G;
 }
 
+// for the testbenches: the body, the look and the pose on their own
+export const __parts={ createPeopleMesh, makeLook, makeGait, buildPose, newPose, stepLenOf, rng, PART, ROLE, setR(f){ R=f; } };
+const NEAR_R=16;   // within this of the camera a person is drawn with the fine body
 export function createPeople(ctx){
   const O=ctx.origin, cam=ctx.camera;
   const body=createPeopleMesh(ctx.world, MAXP, O); body.mesh.visible=false;
@@ -1244,12 +1378,12 @@ export function createPeople(ctx){
       _sph.center.set(p.x,p.y+0.9,p.z); _sph.radius=reach;
       if (!frustum.intersectsSphere(_sph)||_sph.center.distanceTo(cam.position)>PAX_R+500){ p.unposed=true; p.needStep=p.inSwing=false; continue; }
       if (p.unposed){ p.unposed=false; if (p.lockFeet){ p.pinL=p.pinR=null; p.hipW=null; } }
-      buildPose(p,simT,POSE); body.write(r++,p.look,POSE); }
+      buildPose(p,simT,POSE); body.setNear(r,_sph.center.distanceTo(cam.position)<NEAR_R); body.write(r++,p.look,POSE); }
     // the dinghy's sailor, seated at the helm: posed where the game puts the seat, leaning with the boat's heel
     if (helm.on && helm.p && r<MAXP){ const p=helm.p, h=helm.at;
       p.x=h.x; p.y=h.y; p.z=h.z; p.yaw=h.yaw; p.speedSm=0; p.walkW=0; p.turnStep=0; p.sitW=1; p.mode='sit'; p.seat=helm.seat; helm.seat.h=h.seatH;
       p.hY=h.look||0; p.hP=0.05;
-      buildPose(p,simT,POSE); POSE.pelRoll+=h.roll||0; POSE.lean+=0.12; body.write(r++,p.look,POSE); }
+      buildPose(p,simT,POSE); POSE.pelRoll+=h.roll||0; POSE.lean+=0.12; body.setNear(r,true); body.write(r++,p.look,POSE); }
     body.setCount(r); body.mesh.position.copy(O); body.mesh.visible=r>0;
   }
   /* the sailor of the dinghy: setSailor(at, trip) seats someone at the helm, at {x, y (the floor under the feet), z,
@@ -1276,5 +1410,5 @@ export function createPeople(ctx){
   // out of view
   function reset(){ clearAll(); places.clear(); }
   return { update, setLevel, reset, setSailor, get on(){ return on; }, get level(){ return level; }, people, pax, places, groups, inView,
-    stats(){ return {people:people.length, passengers:pax.length, places:places.size, ways:WAY.n, wayCells:WAY.cells, drawn:body.mesh.count}; } };
+    stats(){ return {people:people.length, passengers:pax.length, places:places.size, ways:WAY.n, wayCells:WAY.cells, drawn:body.mesh.children[0].count+body.mesh.children[1].count}; } };
 }

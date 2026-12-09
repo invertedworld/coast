@@ -5194,9 +5194,91 @@ function fwForm(key,prof,seg,smooth){ if (fwForms[key]) return fwForms[key]; con
 const fwBowl=()=>fwForm('bowl',[[0,0],[0.28,0],[0.5,1],[0.47,1],[0.44,0.6],[0,0.6]],16,true);
 const fwBasin=(ri,seg,smooth)=>fwForm('basin'+ri+':'+seg,[[0.5,0],[0.5,1],[ri,1],[ri,0.25],[0,0.25]],seg,smooth);
 const fwCoping=(ri,seg,smooth)=>fwForm('coping'+ri+':'+seg,[[0.5,0],[0.5,1],[ri,1],[ri,0],[0.5,0]],seg,smooth);
-function addFountain(gb,ch,R,px,pz,big){
+/* A square's fountain is one of several designs, chosen from its place (FOUNT_BIG of the great fountains, FOUNT_SMALL of
+   the small), so that the square's own random sequence is drawn as it was:
+     great: 0 two bowls one above the other under a jet; 1 an eight-sided basin round a column that bears a ball, four
+            spouts on its pedestal; 2 one wide bowl on a baluster under a tall jet; 3 a six-sided basin round an urn
+            that brims over on its pedestal
+     small: 0 a round basin round a pillar with four spouts; 1 an eight-sided basin with a bowl on a stem, a low jet
+            in it; 2 a round basin round an obelisk with four bronze spouts */
+const FOUNT_BIG=4, FOUNT_SMALL=3;
+function addFountain(gb,ch,R,px,pz,big,kind){
   const oy=gb.oy, pool=hex('#5b7f8e'); (ch.snd||(ch.snd=[])).push({id:'fountain',x:px,y:oy+1.2,z:pz,big});
-  if (big){
+  const v=kind??globalThis.__fountKind??Math.floor(hash(Math.round(px),Math.round(pz),7411)*(big?FOUNT_BIG:FOUNT_SMALL));
+  if (globalThis.__fountLog && gb.lod===0) globalThis.__fountLog.push([px,pz,big?1:0,v]);
+  // four spouts at a radius r0 and a height y, each pouring a round stream that lands at r1 on the water at yw
+  const spouts=(r0,y,r1,yw,col)=>{ for (let k=0;k<4;k++){ const a=k/4*6.283+0.4, c=Math.cos(a), sn=Math.sin(a);
+      gb.add(T.boxC, mat(px+c*(r0-0.18),y,pz+sn*(r0-0.18),0.36,0.08,0.08,-a), col, null);
+      fwStream(ch,px+c*r0,y+oy,pz+sn*r0,px+c*r1,yw+oy,pz+sn*r1); fwSplash(ch,px+c*r1,pz+sn*r1,0,yw+oy,10); } };
+  if (big && v===1){
+    gb.add(fwBasin(0.46,8,false), mat(px,-0.2,pz,5.4,0.95,5.4), shade(C_.stone,R,0.03), -0.2, SS);
+    gb.add(fwCoping(0.435,8,false), mat(px,0.7,pz,5.6,0.12,5.6), C_.trim, null, SS);
+    gb.add(T.cyl, mat(px,0.5,pz,4.5,0.24,4.5), pool, null);
+    gb.add(T.box, mat(px,0,pz,1.1,1.9,1.1,-0.4), C_.stone, null, SS);
+    gb.add(T.box, mat(px,1.9,pz,1.3,0.14,1.3,-0.4), C_.trim, null, SS);
+    gb.add(T.cyl, mat(px,2.04,pz,0.5,1.9,0.5), C_.stone, null, SS);
+    gb.add(T.box, mat(px,3.94,pz,0.8,0.16,0.8,-0.4), C_.trim, null, SS);
+    gb.add(T.sphLo, mat(px,4.4,pz,0.62,0.62,0.62), C_.stone, null, SS);
+    spouts(0.9,1.5,1.55,0.745,FW_BRONZE);
+    fwPool(ch,px,pz,2.2,0.747+oy,1.55,2);
+    ch.circles.push({x:px,z:pz,r:2.85,top:Infinity});
+  } else if (big && v===2){
+    gb.add(fwBasin(0.46,28,true), mat(px,-0.2,pz,5.4,0.95,5.4), shade(C_.stone,R,0.03), -0.2, SS);
+    gb.add(fwCoping(0.435,28,true), mat(px,0.7,pz,5.6,0.12,5.6), C_.trim, null, SS);
+    gb.add(T.cyl, mat(px,0.5,pz,4.85,0.24,4.85), pool, null);
+    gb.add(T.cyl, mat(px,0,pz,1.0,0.5,1.0), C_.stone, null, SS);
+    gb.add(T.cyl, mat(px,0.5,pz,0.5,1.05,0.5), C_.stone, null, SS);
+    gb.add(T.sphLo, mat(px,1.0,pz,0.9,0.55,0.9), C_.stone, null, SS);
+    gb.add(fwBowl(), mat(px,1.5,pz,3.0,0.55,3.0), C_.stone, null, SS);
+    gb.add(T.cylC, mat(px,2.02,pz,2.7,0.04,2.7), pool, null);
+    gb.add(T.cyl, mat(px,2.0,pz,0.16,0.35,0.16), C_.stone, null, SS);
+    fwJet(ch,px,pz,2.35+oy,4.1+oy,0.5,2.05+oy);
+    fwCurtain(ch,px,pz,1.5,2.05+oy,0.14,0.745+oy,48);
+    fwSplash(ch,px,pz,1.65,0.745+oy,48);
+    fwWet(ch,px,pz,1.5,2.05+oy,0.84,1.5+oy,0.22);
+    fwPool(ch,px,pz,1.32,2.047+oy,0.5); fwPool(ch,px,pz,2.3,0.747+oy,1.65);
+    ch.circles.push({x:px,z:pz,r:2.85,top:Infinity});
+  } else if (big && v===3){
+    gb.add(fwBasin(0.46,6,false), mat(px,-0.2,pz,5.4,0.95,5.4), shade(C_.stone,R,0.03), -0.2, SS);
+    gb.add(fwCoping(0.435,6,false), mat(px,0.7,pz,5.6,0.12,5.6), C_.trim, null, SS);
+    gb.add(T.cyl, mat(px,0.5,pz,4.2,0.24,4.2), pool, null);
+    gb.add(T.cyl, mat(px,0,pz,1.0,1.35,1.0), C_.stone, null, SS);
+    gb.add(T.cyl, mat(px,1.35,pz,1.2,0.12,1.2), C_.trim, null, SS);
+    gb.add(T.cyl, mat(px,1.47,pz,0.4,0.2,0.4), C_.stone, null, SS);
+    gb.add(T.sphLo, mat(px,2.1,pz,1.15,1.0,1.15), C_.stone, null, SS);
+    gb.add(T.cyl, mat(px,2.5,pz,0.5,0.3,0.5), C_.stone, null, SS);
+    gb.add(fwBowl(), mat(px,2.75,pz,1.1,0.24,1.1), C_.stone, null, SS);
+    gb.add(T.cylC, mat(px,2.96,pz,0.95,0.03,0.95), pool, null);
+    fwCurtain(ch,px,pz,0.55,2.99+oy,0.28,0.745+oy,32);
+    fwSplash(ch,px,pz,0.83,0.745+oy,32);
+    fwWet(ch,px,pz,0.55,2.99+oy,0.31,2.75+oy,0.14);
+    fwPool(ch,px,pz,0.48,2.977+oy,0.1); fwPool(ch,px,pz,2.0,0.747+oy,0.83);
+    ch.circles.push({x:px,z:pz,r:2.85,top:Infinity});
+  } else if (!big && v===1){
+    gb.add(fwBasin(0.45,8,false), mat(px,-0.2,pz,2.8,0.85,2.8), shade(C_.stone,R,0.03), -0.2, SS);
+    gb.add(fwCoping(0.43,8,false), mat(px,0.62,pz,2.95,0.1,2.95), C_.trim, null, SS);
+    gb.add(T.cylC, mat(px,0.52,pz,2.3,0.04,2.3), pool, null);
+    gb.add(T.cyl, mat(px,0,pz,0.34,1.15,0.34), C_.stone, null, SS);
+    gb.add(fwBowl(), mat(px,1.1,pz,1.5,0.35,1.5), C_.stone, null, SS);
+    gb.add(T.cylC, mat(px,1.41,pz,1.34,0.03,1.34), pool, null);
+    gb.add(T.cyl, mat(px,1.4,pz,0.1,0.22,0.1), C_.stone, null, SS);
+    fwJet(ch,px,pz,1.62+oy,2.05+oy,0.2,1.45+oy);
+    fwCurtain(ch,px,pz,0.75,1.45+oy,0.1,0.545+oy,32);
+    fwSplash(ch,px,pz,0.86,0.545+oy,32);
+    fwWet(ch,px,pz,0.75,1.45+oy,0.42,1.1+oy,0.14);
+    fwPool(ch,px,pz,0.66,1.437+oy,0.2); fwPool(ch,px,pz,1.15,0.547+oy,0.86);
+    ch.circles.push({x:px,z:pz,r:1.5,top:Infinity});
+  } else if (!big && v===2){
+    gb.add(fwBasin(0.45,28,true), mat(px,-0.2,pz,2.8,0.85,2.8), shade(C_.stone,R,0.03), -0.2, SS);
+    gb.add(fwCoping(0.43,28,true), mat(px,0.62,pz,2.95,0.1,2.95), C_.trim, null, SS);
+    gb.add(T.cylC, mat(px,0.52,pz,2.45,0.04,2.45), pool, null);
+    gb.add(T.box, mat(px,0,pz,0.62,1.5,0.62,-0.4), C_.stone, null, SS);
+    gb.add(T.box, mat(px,1.5,pz,0.74,0.1,0.74,-0.4), C_.trim, null, SS);
+    gb.add(T.pyr, mat(px,1.6,pz,0.56,1.7,0.56,-0.4), C_.stone, null, SS);
+    spouts(0.62,1.2,1.02,0.545,FW_BRONZE);
+    fwPool(ch,px,pz,1.2,0.547+oy,1.02,2);
+    ch.circles.push({x:px,z:pz,r:1.5,top:Infinity});
+  } else if (big){
     gb.add(fwBasin(0.46,28,true), mat(px,-0.2,pz,5.4,0.95,5.4), shade(C_.stone,R,0.03), -0.2, SS);
     gb.add(fwCoping(0.435,28,true), mat(px,0.7,pz,5.6,0.12,5.6), C_.trim, null, SS);
     gb.add(T.cyl, mat(px,0.5,pz,4.85,0.24,4.85), pool, null);
