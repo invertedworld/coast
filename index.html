@@ -6259,7 +6259,7 @@ function lighthouseRoom(ch,L,g,H,top,ry){
   // (the glazing's panels 0.3 m thick and overlapping at their ends, so that no one slips out between two of them)
   for (let i=0;i<16;i++){ const t=-Math.PI+2*Math.PI*(i+0.5)/16; if (adiff(t,D.gd)<0.3) continue; D.walls.push(seg(1.2,t,2*Math.PI*1.2/16+0.2,0.3,H+2.3,H+0.45)); }
   for (let i=0;i<20;i++){ const t=2*Math.PI*(i+0.5)/20; D.walls.push(seg(1.75,t,2*Math.PI*1.75/20+0.1,0.95,H,H-0.5)); D.walls.push(seg(2.25,t,2*Math.PI*2.25/20+0.05,0.1,H+1.3,H+0.05)); }   // the railing, too high to step onto from the lantern
-  { const [hx,hz]=loc(-DR,lhR(H,1)-LH_T/2);
+  { const [hx,hz]=loc(-DR,lhR(H,1)-LH_T*0.75);   // (behind the doorway's stone surround)
     const lf={x:L.x,z:L.z,rot:ry,w:5,d:5,hx,hz,y:B+DF,fl:B+DF,s:1,lw:DOOR_W,leaf:'house',owner:D,a:0,av:0,idle:9,col:hex('#2f4d6b'),idx:-1};
     (ch.doors||(ch.doors=[])).push(lf); D.leaves=[lf]; }
   // its light: the doorway, the three windows up the tower, lanterns on the wall at the foot and halfway, and the lamp
@@ -6294,6 +6294,15 @@ function buildLighthouseGeo(D){
     q3n(R,[-ro*Math.sin(a),LH_DH,ro*Math.cos(a)],[ro*Math.sin(a),LH_DH,ro*Math.cos(a)],[ri*Math.sin(a),LH_DH,ri*Math.cos(a)],[-ri*Math.sin(a),LH_DH,ri*Math.cos(a)],[0,-1,0]);
     q3n(R,[-ro*Math.sin(a),DF,ro*Math.cos(a)],[ro*Math.sin(a),DF,ro*Math.cos(a)],[ri*Math.sin(a),DF,ri*Math.cos(a)],[-ri*Math.sin(a),DF,ri*Math.cos(a)],[0,1,0]);
     gb.add(triTpl(R), M, stone, null, SS); }
+  // the doorway: the rectangle cut from the tower is filled at its outer face by a stone surround 10 cm deep round an
+  // arched opening the size of the door's leaf, which stands behind it, so that the leaf fits its doorway. The surround
+  // follows the tower's taper; across the opening itself its faces keep the arch's true width, and beyond it they
+  // stretch to the edges of the cut
+  { const a=LH_DA, Dd={c:0,r:DR,s:DS,f:DF}, U=lhR(H,0)*Math.sin(a), zo=y=>lhR(H,y)*Math.cos(a), zb=y=>zo(y)-0.1;
+    const X=(u,e)=>Math.abs(u)<=DR+1e-6?u:Math.sign(u)*(DR+(Math.abs(u)-DR)*(e-DR)/(U-DR));
+    const Po=(u,y)=>[X(u,zo(y)*Math.tan(a)),y,zo(y)], Pb=(u,y)=>[X(u,zb(y)*Math.tan(a)),y,zb(y)], S=[];
+    faceHoles(S,Po,[0,0,1],-U,U,0,LH_DH,[],[Dd]); faceHoles(S,Pb,[0,0,-1],-U,U,0,LH_DH,[],[Dd]); archReveal(S,Po,Pb,Dd);
+    gb.add(triTpl(S), M, stone, null, SS); }
   // the newel and the treads, each a wedge of stone in two lengths
   gb.add(T.cyl, mm(M,mat(0,0,0,0.42,H+0.4,0.42)), stone, null, SS);
   for (const t of D.tr){ const tm=(t.ta+t.tb)/2;
@@ -6326,8 +6335,8 @@ function buildLighthouse(gb,ch,R,L){
       const rise=Math.min(0.2,(y-gh)/Math.max(1,Math.ceil((y-gh)/0.2))); if (y-gh<0.12 || gh<0.3) break;   // (on a rock, down to the water's edge)
       y-=rise; gb.add(T.box, mat(gx,gh-0.6,gz,1.6,y-(gh-0.6),0.34,ry), stone, gh, SS);
       ch.obbs.push({x:gx,z:gz,hw:0.8,hd:0.17,rot:ry,top:y,stair:true}); r+=0.32; n++; } }
-  if (LR){ gb.add(lhTube(H,y=>lhR(H,y),false), mat(x,g+1.6,z,1,1,1,ry), white, g+1.6, SP);
-    const [lx,lz]=localToWorld(LR,0,lhR(H,LH_DH)+0.02); gb.add(T.boxC, mat(lx,g+1.6+LH_DH+0.08,lz,1.4,0.16,0.14,ry), C_.trim, null, SS); }
+  // (the doorway's stone surround is the room's own: buildLighthouseGeo)
+  if (LR) gb.add(lhTube(H,y=>lhR(H,y),false), mat(x,g+1.6,z,1,1,1,ry), white, g+1.6, SP);
   else { gb.add(T.taper, mat(x,g+1.6,z,5,H,5), white, g+1.6, SP);
     gb.add(T.boxC, mat(x+L.ix*2.45,g+2.75,z+L.iz*2.45,1.0,2.1,0.12,ry), C_.door, null, SW); }
   for (const [h,s] of LH_WIN){ const r=lerp(2.5,1.8,h)+0.02;
@@ -17090,10 +17099,80 @@ function galleryTexture(img){ let t=galTex.get(img); if (t) return t;
   t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; galTex.set(img,t); return t; }
 // the pictures a gallery hangs, best first: the paintings kept, newest first, or the photographs where there are none
 function galleryPictures(){ let ph=[]; try{ ph=PHOTO.api.gallery; }catch(_){ return []; } return pickPictures(ph); }
+/* The fittings of a church, besides its pews, font, lectern, lamps, altar and cross: a moulded cornice round the nave
+   under the roof; pilasters with capitals and a keystone framing the apse arch; the fourteen Stations of the Cross,
+   seven along each side wall in gilt frames; on the altar a frontal with a gold border and
+   cross, a gilt tabernacle and four more candles, behind it a cloth hung on the apse wall under the cross, and vases
+   of flowers either side of it on the step; an altar rail of balusters across the arch, open in the middle; a red
+   runner down the aisle; a kneeler behind each pew; a holy-water stoup either side of the door; a confessional by
+   the door on the side opposite the font; a stand of votive candles beside the arch; and a hymn board on the wall. */
+function churchFittings(C,gb,H,R,B,solid,o){
+  const {F,hl,zf,zb,iw,r,h,ar,stone,wood,dark,gold,plaster}=o, cloth=pick(R,[hex('#7a2430'),hex('#2f4f7a'),hex('#2f5a3c'),hex('#5a2f6a')]);
+  const red=hex('#7e2b2b'), white=hex('#f2ede2'), iron=hex('#2b2826'), wax=hex('#f4efe2'), flameC=hex('#ffd27a');
+  const M=(x,y,z,sx,sy,sz,ry=0,rx=0,rz=0)=>mm(H,mat(x,y,z,sx,sy,sz,ry,rx,rz));
+  // the cornice: a projecting band and a thinner one beneath it, round all four walls
+  for (const [y,d,t] of [[h-0.62,0.16,0.2],[h-0.74,0.08,0.08]]){
+    for (const sx of [-1,1]) B(sx*(iw-d/2),y,(zb+zf)/2,d,t,zf-zb,stone,SS);
+    for (const [z,sz] of [[zf,-1],[zb,1]]) B(0,y,z+sz*d/2,2*iw,t,d,stone,SS); }
+  // the arch: a pilaster either side, with a base and a capital, and a keystone at the crown
+  const ps=ar.s+r;
+  for (const sx of [-1,1]){ const x=sx*(r+0.32); B(x,F,zb+0.07,0.42,0.25,0.18,stone,SS); B(x,F,zb+0.06,0.34,ps,0.12,stone,SS);
+    B(x,F+ps-0.05,zb+0.09,0.5,0.22,0.2,stone,SS); }
+  B(0,ar.s+r-0.12,zb+0.06,0.34,0.5,0.14,stone,SS);
+  // the Stations of the Cross, seven to a side, each a small painting in a gilt frame
+  const tones=[hex('#9a7650'),hex('#76648a'),hex('#a88656'),hex('#687c8e'),hex('#985e4a'),hex('#8a7e5c')];
+  for (const sx of [-1,1]) for (let i=0;i<7;i++){ const z=lerp(zb+1.0,zf-1.0,(i+0.5)/7), x=sx*(iw-0.025), y=F+2.65;
+    B(x,y,z,0.05,0.68,0.52,gold); B(x-sx*0.015,y+0.07,z,0.04,0.54,0.38,tones[(i*3+(sx>0?1:0))%6]);
+    B(x-sx*0.02,y+0.22,z,0.02,0.16,0.13,tones[(i+2)%6].clone().lerp(white,0.35)); }   // (the figures, a lighter patch)
+  // the altar: a frontal with a border and a cross in gold, a tabernacle, and four more candles, unlit
+  const az=-hl-r*0.55, af=az+0.38;
+  B(0,F+0.22,af+0.006,1.5,0.78,0.012,cloth); for (const y of [F+0.24,F+0.94]) B(0,y,af+0.014,1.5,0.04,0.008,gold);
+  B(0,F+0.45,af+0.014,0.05,0.34,0.008,gold); B(0,F+0.66,af+0.014,0.22,0.05,0.008,gold);
+  B(0,F+1.08,az-0.18,0.42,0.42,0.32,gold); B(0,F+1.08,az-0.02,0.24,0.32,0.01,gold.clone().multiplyScalar(0.8));
+  gb.add(T.sphLo,M(0,F+1.5,az-0.18,0.36,0.2,0.28),gold,null);
+  for (const sx of [-0.45,0.45]){ gb.add(T.cyl8,M(sx,F+1.08,az,0.06,0.22,0.06),gold,null); gb.add(T.cyl8,M(sx,F+1.3,az,0.035,0.24,0.035),wax,null); }
+  // the cloth on the apse wall behind the cross, edged in gold
+  B(0,F+1.2,-hl-r+0.15,1.0,2.4,0.02,cloth.clone().multiplyScalar(0.85)); for (const sx of [-1,1]) B(sx*0.5,F+1.2,-hl-r+0.16,0.05,2.4,0.025,gold);
+  B(0,F+3.58,-hl-r+0.16,1.1,0.08,0.03,gold);
+  // flowers either side of the altar on the step: a brass vase of white lilies among leaves
+  for (const sx of [-1,1]){ const x=sx*Math.min(1.25,r*0.75), z=az+0.1, y=F+0.15;
+    gb.add(T.cyl8,M(x,y,z,0.2,0.45,0.2),gold.clone().multiplyScalar(0.85),null);
+    for (let k=0;k<14;k++){ const a=R()*6.28, d=R()*0.2, hh=0.55+R()*0.35, lf=k%2;
+      gb.add(T.sphLo,M(x+Math.cos(a)*d,y+hh,z+Math.sin(a)*d,lf?0.12:0.09,lf?0.07:0.1,lf?0.06:0.09,R()*6),lf?hex('#4f7a3a'):white,null); } }
+  // the altar rail: a moulded rail on balusters across the arch, open in the middle for the way up to the altar
+  const rz=-hl+0.22;
+  for (const sx of [-1,1]){ const x0=sx*0.6, x1=sx*(r-0.04), xm=(x0+x1)/2, w=Math.abs(x1-x0);
+    B(xm,F,rz,w,0.08,0.3,stone,SS); B(xm,F+0.82,rz,w+0.06,0.08,0.3,stone,SS);
+    for (let x=Math.min(x0,x1)+0.1; x<Math.max(x0,x1)-0.05; x+=0.2){ gb.add(T.cyl8,M(x,F+0.08,rz,0.1,0.74,0.1),stone,null,SS); gb.add(T.sphLo,M(x,F+0.42,rz,0.15,0.2,0.15),stone,null,SS); }
+    solid.push([xm,rz,w/2,0.15,0.9]); }
+  // the runner down the aisle
+  B(0,F,(zf-0.7+zb+0.2)/2,1.05,0.012,zf-0.7-zb-0.2,red); for (const sx of [-1,1]) B(sx*0.47,F+0.012,(zf-0.7+zb+0.2)/2,0.05,0.004,zf-0.7-zb-0.2,gold.clone().multiplyScalar(0.7));
+  // a kneeler behind each pew, for the row behind it
+  const aisle=0.75, pl=iw-aisle-0.25;
+  for (let z=zf-3.2; z>zb+1.2; z-=1.0) for (const sx of [-1,1]) if (z+0.47<zf-2.5) B(sx*(aisle+pl/2),F+0.08,z+0.47,pl-0.1,0.1,0.16,wood.clone().multiplyScalar(0.8));
+  // the holy-water stoups by the door, on brackets
+  for (const sx of [-1,1]){ const x=sx*1.35, z=zf-0.14; B(x,F+0.62,zf-0.08,0.12,0.4,0.16,stone,SS); gb.add(T.bowl,M(x,F+1.0,z,0.34,0.14,0.26),stone,null,SS); B(x,F+1.12,z,0.26,0.012,0.18,hex('#8fa6ae')); }
+  // the confessional: a closed booth for the priest between two bays curtained in red, under a cornice and a cross
+  if (iw>2.3){ const x=iw-0.4, z=zf-1.85;
+    B(x,F,z,0.8,2.3,1.8,wood,SW); B(x-0.05,F+2.3,z,0.92,0.14,1.92,dark,SW); B(x,F+2.44,z,0.04,0.32,0.06,gold); B(x,F+2.6,z,0.04,0.05,0.2,gold);
+    B(x-0.41,F+0.1,z,0.03,2.0,0.5,dark,SW); B(x-0.43,F+1.05,z+0.18,0.02,0.1,0.03,gold);
+    for (const e of [-1,1]){ B(x-0.41,F+0.15,z+e*0.6,0.03,1.95,0.52,hex('#8a2f2a')); for (let k=-2;k<=2;k++) B(x-0.43,F+0.15,z+e*0.6+k*0.1,0.01,1.95,0.02,hex('#6e2420')); }
+    solid.push([x,z,0.42,0.92,2.6]); }
+  // a stand of votive candles beside the arch: an iron frame with two tiers of small candles, some alight
+  { const x=-(iw-0.55), z=zb+0.4;
+    for (const e of [-1,1]) B(x+e*0.4,F,z,0.04,1.0,0.04,iron);
+    B(x,F+0.7,z+0.06,0.9,0.03,0.22,iron); B(x,F+0.95,z-0.06,0.9,0.03,0.22,iron); B(x,F+0.3,z,0.9,0.03,0.04,iron);
+    for (const [y,dz] of [[F+0.73,0.06],[F+0.98,-0.06]]) for (let k=0;k<7;k++){ const cx=x-0.36+k*0.12;
+      gb.add(T.cyl8,M(cx,y,z+dz,0.06,0.05,0.06),hex('#b23a2a'),null); if (R()<0.6) gb.add(TV.speck,M(cx,y+0.08,z+dz,0.02,0.05,0.02),flameC,null); }
+    B(x+0.3,F+1.0,z,0.14,0.18,0.12,dark); solid.push([x,z,0.45,0.15,1.1]); }
+  // the hymn board on the wall beside the arch, with the day's numbers in white
+  { const x=iw-0.02, z=zb+0.75; B(x,F+1.55,z,0.04,0.86,0.5,dark,SW); B(x,F+2.41,z,0.05,0.08,0.56,gold);
+    for (let k=0;k<3;k++) B(x-0.025,F+1.65+k*0.25,z,0.01,0.16,0.36,white); }
+}
 function buildChurch(C){
   const R=rng(Math.floor(C.seed*4294967296)), gb=new GB(0), H=mat(C.x,C.base,C.z,1,1,1,C.rot), ao=C.base; C.seats=[];
   const {W,L,h,iw,ra}=C, hw=W/2, hl=L/2, zf=hl-WTC, zb=-hl+WTC, F=CF, ar=C.ar, r=ar.r, rise=W*0.42;
-  const plaster=hex('#efe7da'), stone=hex('#d9ccb6'), floorC=pick(R,[hex('#d8ccb8'),hex('#c9b9a0'),hex('#b9a58a')]), wood=hex('#6e4e34'), dark=hex('#4a3424');
+  const plaster=hex('#efe7da'), stone=hex('#d9ccb6'), floorC=pick(R,[hex('#d8ccb8'),hex('#c9b9a0'),hex('#b9a58a')]), wood=hex('#86603f'), dark=hex('#4a3424');
   const apseC=pick(R,[hex('#2c3e6b'),hex('#7a2f2a'),hex('#2f5a4a')]), gold=hex('#d6a640');
   const quads=(fn,col,surf,aob=ao)=>{ const A=[]; fn(A); gb.add(triTpl(A),H,col,aob,surf); };
   const B=(x,y,z,sx,sy,sz,col,surf=0,ry=0)=>gb.add(T.box, mm(H,mat(x,y,z,sx,sy,sz,ry)), col, ao, surf);
@@ -17133,7 +17212,7 @@ function buildChurch(C){
   B(0,F+0.15,-hl-r*0.55,1.8,0.9,0.75,hex('#efe9dc'),SS); B(0,F+1.05,-hl-r*0.55,1.9,0.03,0.85,hex('#f7f3ec')); solid.push([0,-hl-r*0.55,0.9,0.38,2]);
   for (const sx of [-0.7,0.7]){ gb.add(T.cyl8, mm(H,mat(sx,F+1.08,-hl-r*0.55,0.08,0.35,0.08)), gold, null); gb.add(T.cyl8, mm(H,mat(sx,F+1.43,-hl-r*0.55,0.04,0.18,0.04)), hex('#f4efe2'), null);
     }   // the flames are separate meshes, which flicker (candleFlicker)
-  B(0,F+1.6,-hl-r+0.08,0.14,1.8,0.08,gold); B(0,F+2.8,-hl-r+0.08,0.9,0.14,0.08,gold);
+  B(0,F+1.6,-hl-r+0.22,0.14,1.8,0.08,gold); B(0,F+2.8,-hl-r+0.22,0.9,0.14,0.08,gold);
   // pews either side of the aisle, from the font by the door to the step of the sanctuary
   const aisle=0.75, pl=iw-aisle-0.25;
   for (let z=zf-3.2; z>zb+1.2; z-=1.0) for (const sx of [-1,1]){ const x=sx*(aisle+pl/2);
@@ -17143,11 +17222,13 @@ function buildChurch(C){
     solid.push([x,z+0.05,pl/2,0.27,2]); }
   // the font and the lectern
   { const x=-(iw-0.9), z=zf-1.4; gb.add(T.cyl, mm(H,mat(x,F,z,0.5,0.7,0.5)), stone, ao, SS); gb.add(T.bowl, mm(H,mat(x,F+0.7,z,0.85,0.3,0.85)), stone, null, SS); solid.push([x,z,0.42,0.42,2]); }
-  { const x=r*0.75, z=-hl+0.5; B(x,F,z,0.1,1.1,0.1,dark,SW); gb.add(T.boxC, mm(H,mat(x,F+1.15,z,0.55,0.05,0.42,0,-0.35)), dark, null, SW); solid.push([x,z,0.25,0.25,2]); }
+  // (the lectern stands on the sanctuary's step, behind the altar rail)
+  { const x=r*0.72, z=-hl-0.42, y=F+0.15; B(x,y,z,0.1,1.1,0.1,dark,SW); gb.add(T.boxC, mm(H,mat(x,y+1.15,z,0.55,0.05,0.42,0,-0.35)), dark, null, SW); solid.push([x,z,0.25,0.25,2]); }
   // lamps hung on chains down the nave
   for (let z=zf-2.5; z>zb+1; z-=4.2){ gb.add(T.cyl8, mm(H,mat(0,h-1.2,z,0.02,1.0,0.02)), dark, null);
     gb.add(T.cyl8, mm(H,mat(0,h-1.6,z,0.7,0.05,0.7)), gold, null);
     for (let k=0;k<6;k++){ const a=k/6*Math.PI*2; gb.add(T.cyl8, mm(H,mat(Math.cos(a)*0.3,h-1.55,z+Math.sin(a)*0.3,0.04,0.12,0.04)), hex('#fff1c8'), null); } }
+  churchFittings(C,gb,H,R,B,solid,{F,hl,zf,zb,iw,r,h,ar,stone,wood,dark,gold,plaster});
   // the church's light: its windows, the doorway, the lamps down the nave and the candles on the altar
   C.lights=[]; const yl=-1, yh=h+6;
   roomLightAt(C,1,0,1.6,zf,[0,0,-1],4.5,yl,yh);
