@@ -194,18 +194,17 @@ function goThereShow(src,fov,aspect){
   <div class="pane" role="tabpanel" data-pane="scene">
     <div class="sec"><h3>Places</h3><div class="btns">
       <button type="button" class="hb" data-act="origin"><span>Origin</span><span class="k"><kbd>1</kbd></span></button>
-      <button type="button" class="hb" data-act="aerial"><span>Aerial view</span><span class="k"><kbd>2</kbd></span></button>
-      <button type="button" class="hb" data-act="ptrain"><span>Passenger train</span><span class="k"><kbd>3</kbd></span></button>
-      <button type="button" class="hb" data-act="gtrain"><span>Goods train</span><span class="k"><kbd>4</kbd></span></button>
-      <button type="button" class="hb" data-act="ferry"><span>Ferry</span><span class="k"><kbd>5</kbd></span></button>
-      <button type="button" class="hb" data-act="dinghy"><span>Sailing dinghy</span><span class="k"><kbd>6</kbd></span></button>
-      <button type="button" class="hb" data-act="whale"><span>Whale</span><span class="k"><kbd>7</kbd></span></button>
-      <button type="button" class="hb" data-act="dolphin"><span>Dolphin</span><span class="k"><kbd>8</kbd></span></button>
-      <button type="button" class="hb" data-act="wreck"><span>Shipwreck</span><span class="k"><kbd>9</kbd></span></button>
+      <button type="button" class="hb" data-act="ptrain"><span>Passenger train</span><span class="k"><kbd>2</kbd></span></button>
+      <button type="button" class="hb" data-act="gtrain"><span>Goods train</span><span class="k"><kbd>3</kbd></span></button>
+      <button type="button" class="hb" data-act="ferry"><span>Ferry</span><span class="k"><kbd>4</kbd></span></button>
+      <button type="button" class="hb" data-act="dinghy"><span>Sailing dinghy</span><span class="k"><kbd>5</kbd></span></button>
+      <button type="button" class="hb" data-act="whale"><span>Whale</span><span class="k"><kbd>6</kbd></span></button>
+      <button type="button" class="hb" data-act="dolphin"><span>Dolphin</span><span class="k"><kbd>7</kbd></span></button>
+      <button type="button" class="hb" data-act="wreck"><span>Shipwreck</span><span class="k"><kbd>8</kbd></span></button>
       <button type="button" class="hb" data-act="next"><span>Next view</span><span class="k"><kbd>0</kbd></span></button>
     </div></div>
     <div class="sec"><h3>On foot</h3><div class="btns">
-      <button type="button" class="hb" data-act="fly" data-t><span>Fly</span><span class="k"><kbd>Space</kbd><kbd>Space</kbd></span></button>
+      <button type="button" class="hb" data-act="fly" data-t><span>Fly</span><span class="k"><kbd>9</kbd></span></button>
       <button type="button" class="hb" data-act="jump"><span>Jump in the sea</span><span class="k"><kbd>J</kbd></span></button>
       <button type="button" class="hb" data-act="sit"><span>Sit</span><span class="k"><kbd>X</kbd></span></button>
       <button type="button" class="hb" data-act="camp" data-t><span>Camp</span><span class="k"><kbd>R</kbd></span></button>
@@ -280,19 +279,8 @@ function goThereShow(src,fov,aspect){
       <div class="row"><span><kbd>X</kbd></span><span>Sit</span></div>
       <div class="row"><span>Mouse</span><span>Look</span></div>
     </div>
-<div class="group"><h3>Aerial view</h3>
-      <div class="row"><span>Drag</span><span>Move over the land</span></div>
-      <div class="row"><span>Right-drag, <kbd>Shift</kbd>-drag</span><span>Turn and tilt</span></div>
-      <div class="row"><span>Wheel, pinch</span><span>Zoom</span></div>
-      <div class="row"><span>Two-finger scroll</span><span>Move over the land</span></div>
-      <div class="row"><span><kbd>Shift</kbd> two-finger scroll</span><span>Turn and tilt</span></div>
-      <div class="row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
-      <div class="row"><span><kbd>Q</kbd><kbd>E</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Turn</span></div>
-      <div class="row"><span><kbd>↑</kbd><kbd>↓</kbd></span><span>Tilt</span></div>
-      <div class="row"><span>Double click</span><span>Go down there</span></div>
-    </div>
 <div class="group"><h3>Flight</h3>
-      <div class="row"><span><kbd>Space</kbd><kbd>Space</kbd></span><span>Take off or land</span></div>
+      <div class="row"><span><kbd>9</kbd>, <kbd>Space</kbd><kbd>Space</kbd></span><span>Take off or land</span></div>
       <div class="row"><span><kbd>W</kbd><kbd>S</kbd></span><span>Forward and back</span></div>
       <div class="row"><span><kbd>A</kbd><kbd>D</kbd></span><span>Sideways</span></div>
       <div class="row"><span><kbd>Space</kbd></span><span>Rise</span></div>
@@ -300,7 +288,6 @@ function goThereShow(src,fov,aspect){
       <div class="row"><span><kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd></span><span>Rise and descend</span></div>
       <div class="row"><span><kbd>Shift</kbd></span><span>Three times as fast</span></div>
       <div class="row"><span><kbd>Shift</kbd><kbd>Ctrl</kbd></span><span>Ten times as fast (Mac)</span></div>
-      <div class="row"><span><kbd>2</kbd></span><span>Land</span></div>
     </div>
 <div class="group"><h3>Swimming</h3>
       <div class="row"><span><kbd>J</kbd></span><span>Jump in</span></div>
@@ -338,7 +325,7 @@ function goThereShow(src,fov,aspect){
     </div>
     <div class="group"><h3>Views</h3>
       <div class="row"><span>X</span><span>Cycle view</span></div>
-      <div class="row"><span>Y</span><span>Aerial</span></div>
+      <div class="row"><span>Y</span><span>Take off or land</span></div>
       <div class="row"><span>Bumpers</span><span>Distance</span></div>
     </div>
     <div class="group"><h3>Camera mode</h3>
@@ -3383,9 +3370,7 @@ function buildCitadel(gb,ch,cx,cz){
     const yw=spring+r+1.4;
     if (yw<g.top-1.2) for (const fz of [-1,1]) for (const s of [-1,1]) gb.add(T.boxC, mm(H,mat(s*1.1,yw+(g.main&&fz===so?2.4:0),fz*(D/2+0.02),0.32,1.2,0.1)), C_.win, null);
     if (g.main){ const rotF=so>0?g.rot:g.rot+Math.PI, HF=mat(g.x,0,g.z,1,1,1,rotF), fz=D/2+0.02, y=Math.min(g.top-1.2,spring+r+1.6);
-      gb.add(T.cylC, mm(HF,mat(0,y,fz,1.35,0.08,1.35,0,Math.PI/2)), C_.white, null);
-      gb.add(T.cylC, mm(HF,mat(0,y,fz-0.02,1.55,0.08,1.55,0,Math.PI/2)), C_.teal, null);
-      gb.add(T.cylC, mm(HF,mat(0,y,fz+0.1,0.1,0.04,0.1,0,Math.PI/2)), C_.ink, null);
+      clockDial(gb,HF,y,fz);
       const [wx,wz]=localToWorld({x:g.x,z:g.z,rot:rotF},0,fz+0.07), F={x:wx,y,z:wz,rot:rotF};
       (ch.clockFaces||(ch.clockFaces=[])).push(F); clockFaces.add(F);
       (ch.snd||(ch.snd=[])).push({id:'clock_bell',x:g.x,y:g.top-1,z:g.z}); } }
@@ -5596,11 +5581,59 @@ const fountMat=new THREE.ShaderMaterial({
   transparent:true, depthWrite:false, fog:true, side:THREE.DoubleSide,
   polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2 });
 
-/* ---------- clock hands, shared by every clock face in view and set to the hour of the day ---------- */
+/* ---------- a tower clock's dial: an ivory face 1.35 m across in a black bezel with a gilt edge, black Roman numerals
+   set radially (IIII at four, as on old tower clocks), a minute track of two rings with a tick for each minute, and a
+   black boss at the centre. H places the tower's face, y the dial's centre and fz the face of the wall; the hands are
+   drawn apart (updateClocks). Away from the eye (lod 1 and over) the numerals and the track give way to a bar at each
+   hour ---------- */
+const DIAL_IVORY=hex('#efe6cf'), DIAL_BLACK=hex('#1c1916'), DIAL_GILT=hex('#b58d3d');
+const ROMAN=['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+function clockDial(gb,H,y,fz){
+  const z0=fz+0.045;   // the front of the face
+  gb.add(T.cylC, mm(H,mat(0,y,fz-0.035,1.62,0.07,1.62,0,Math.PI/2)), DIAL_GILT, null);
+  gb.add(T.cylC, mm(H,mat(0,y,fz-0.015,1.53,0.07,1.53,0,Math.PI/2)), DIAL_BLACK, null);
+  gb.add(T.cylC, mm(H,mat(0,y,fz,1.35,0.09,1.35,0,Math.PI/2)), DIAL_IVORY, null);
+  gb.add(T.cylC, mm(H,mat(0,y,fz+0.075,0.09,0.03,0.09,0,Math.PI/2)), DIAL_BLACK, null);
+  // a stroke on the face from (ax,ay) to (bx,by), measured from the dial's centre
+  const bar=(ax,ay,bx,by,w)=>{ const dx=bx-ax, dy=by-ay;
+    gb.add(T.boxC, mm(H,mat((ax+bx)/2,y+(ay+by)/2,z0,w,Math.hypot(dx,dy),0.016,0,0,Math.atan2(-dx,dy))), DIAL_BLACK, null); };
+  if ((gb.lod|0)>=1){ for (let k=0;k<12;k++){ const t=k/12*Math.PI*2, s=Math.sin(t), c=Math.cos(t); bar(s*0.47,c*0.47,s*0.6,c*0.6,k%3?0.04:0.07); } return; }
+  // the minute track: two rings, and a tick for each minute, heavier at the hours
+  const R1=0.6, R2=0.645, NS=48;
+  for (const r of [R1,R2]) for (let i=0;i<NS;i++){ const a0=i/NS*Math.PI*2, a1=(i+1)/NS*Math.PI*2;
+    bar(Math.sin(a0)*r,Math.cos(a0)*r,Math.sin(a1)*r,Math.cos(a1)*r,0.01); }
+  for (let m=0;m<60;m++){ const t=m/60*Math.PI*2, s=Math.sin(t), c=Math.cos(t), r0=m%5?R1:R1-0.015;
+    bar(s*r0,c*r0,s*R2,c*R2,m%5?0.007:0.018); }
+  // the numerals, upright when read from the centre, their feet towards it
+  const h=0.12, rIn=0.43, w=0.02, hv=0.042, gap=0.012;
+  for (let k=0;k<12;k++){ const t=k/12*Math.PI*2, ox=Math.sin(t), oy=Math.cos(t), tx=oy, ty=-ox, g=ROMAN[k];
+    const wid=ch=>ch==='I'?w:2*hv+w*0.6;
+    let u=-(g.split('').reduce((q,ch)=>q+wid(ch),0)+gap*(g.length-1))/2;
+    const P=(uu,v)=>[tx*uu+ox*(rIn+v), ty*uu+oy*(rIn+v)];
+    for (const ch of g){ const cu=u+wid(ch)/2;
+      if (ch==='I') bar(...P(cu,0),...P(cu,h),w);
+      else if (ch==='V'){ bar(...P(cu-hv,h),...P(cu,0),w*0.9); bar(...P(cu+hv,h),...P(cu,0),w*0.55); }
+      else { bar(...P(cu-hv,0),...P(cu+hv,h),w*0.9); bar(...P(cu+hv,0),...P(cu-hv,h),w*0.55); }
+      u+=wid(ch)+gap; } }
+}
+/* ---------- clock hands, shared by every clock face in view and set to the hour of the day: black spade hands, the
+   hour hand's spade pierced, the minute hand long and fine with a round counterweight ---------- */
 const clockFaces=new Set(), MAX_FACES=512;
-const handGeo=(w,l)=>new THREE.BoxGeometry(w,l,0.03).translate(0,l/2-0.08,0);
-const clockMat=new THREE.MeshLambertMaterial({color:C_.ink});
-const hourHands=new THREE.InstancedMesh(handGeo(0.09,0.42),clockMat,MAX_FACES), minHands=new THREE.InstancedMesh(handGeo(0.06,0.6),clockMat,MAX_FACES);
+function handGeo(hour){
+  const S=new THREE.Shape(), more=[];
+  if (hour){
+    S.moveTo(-0.022,-0.11); S.lineTo(0.022,-0.11); S.lineTo(0.014,0); S.lineTo(0.013,0.22);
+    S.quadraticCurveTo(0.075,0.25,0.06,0.31); S.quadraticCurveTo(0.045,0.36,0,0.41);
+    S.quadraticCurveTo(-0.045,0.36,-0.06,0.31); S.quadraticCurveTo(-0.075,0.25,-0.013,0.22); S.lineTo(-0.014,0); S.closePath();
+    const O=new THREE.Path(); O.absellipse(0,0.295,0.026,0.036,0,Math.PI*2,true); S.holes.push(O);
+  } else {
+    S.moveTo(-0.009,-0.07); S.lineTo(-0.008,0.5); S.lineTo(-0.028,0.535); S.lineTo(0,0.61); S.lineTo(0.028,0.535);
+    S.lineTo(0.008,0.5); S.lineTo(0.009,-0.07); S.closePath();
+    const W=new THREE.Shape(); W.absarc(0,-0.1,0.036,0,Math.PI*2,false); more.push(W);
+  }
+  const g=new THREE.ExtrudeGeometry([S,...more],{depth:0.016,bevelEnabled:false,curveSegments:8}); g.translate(0,0,-0.008); return g; }
+const clockMat=new THREE.MeshLambertMaterial({color:hex('#1c1916')});
+const hourHands=new THREE.InstancedMesh(handGeo(true),clockMat,MAX_FACES), minHands=new THREE.InstancedMesh(handGeo(false),clockMat,MAX_FACES);
 for (const h of [hourHands,minHands]){ h.count=0; h.frustumCulled=false; }
 let clockKey='';
 function updateClocks(){
@@ -5655,6 +5688,15 @@ GB.prototype.triOut=function(a,b,c,hint,color,surf=0){
   for (const p of [a,b,c]){ this.p.push(p[0],p[1]+this.oy,p[2]); this.n.push(nx,ny,nz); this.c.push(color.r,color.g,color.b); this.s.push(surf); }
 };
 GB.prototype.quadOut=function(a,b,c,d,hint,color,surf=0){ this.triOut(a,b,c,hint,color,surf); this.triOut(a,c,d,hint,color,surf); };
+/* The railway's ballast on open track, as a template along z from -0.5 to 0.5 (scaled to a segment's length): a top
+   3 m wide 0.25 m above the segment's middle, and shoulders sloping down at about 1 in 1.4 to 1 m below it, where the
+   bed is 6.5 m wide, so that the slope meets the ground beside the line wherever the ground lies within that depth;
+   the ends are closed, where the bed meets a viaduct or a portal. There is no underside */
+const BALLAST_BED=(()=>{ const A=[], P=[[-3.25,-1.0],[-1.5,0.25],[1.5,0.25],[3.25,-1.0]];
+  for (let i=0;i<P.length-1;i++){ const [x0,y0]=P[i], [x1,y1]=P[i+1], nx=y1-y0, ny=-(x1-x0);
+    q3n(A,[x0,y0,-0.5],[x1,y1,-0.5],[x1,y1,0.5],[x0,y0,0.5],[-nx,-ny,0]); }
+  for (const z of [-0.5,0.5]){ q3n(A,[-3.25,-1.0,z],[3.25,-1.0,z],[1.5,0.25,z],[-1.5,0.25,z],[0,0,z]); }
+  return triTpl(A); })();
 function segBox(gb,p,q,w,h,color,surf=0){
   const dx=q[0]-p[0], dy=q[1]-p[1], dz=q[2]-p[2], len=Math.hypot(dx,dy,dz);
   gb.add(T.boxC, mat((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2,w,h,len+0.02,Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz))), color, null, surf);
@@ -6479,9 +6521,7 @@ function genChunk(cx,cz,lod=0){
       gb.add(T.box, mat(px,0.9+sh,pz,S+0.35,2.1,S+0.35), C_.stone, null, SS);
       gb.add(T.boxC, mat(px,0.9+sh+2.15,pz,S+0.55,0.18,S+0.55), C_.trim, null);
       for (let s=0;s<4;s++){ const H=mat(px,0,pz,1,1,1,s*Math.PI/2), fz=(S+0.35)/2+0.02, y=0.9+sh+1.05;
-        gb.add(T.cylC, mm(H,mat(0,y,fz,1.35,0.08,1.35,0,Math.PI/2)), C_.white, null);
-        gb.add(T.cylC, mm(H,mat(0,y,fz-0.02,1.55,0.08,1.55,0,Math.PI/2)), C_.teal, null);
-        gb.add(T.cylC, mm(H,mat(0,y,fz+0.1,0.1,0.04,0.1,0,Math.PI/2)), C_.ink, null);
+        clockDial(gb,H,y,fz);
         // the hands themselves are shared meshes, turned to the time of day
         const [wx,wz]=localToWorld({x:px,z:pz,rot:s*Math.PI/2},0,fz+0.07); (ch.clockFaces||(ch.clockFaces=[])).push({x:wx,y:y+gb.oy,z:wz,rot:s*Math.PI/2}); }
       for (const f of ch.clockFaces) clockFaces.add(f);
@@ -7059,6 +7099,8 @@ function genChunk(cx,cz,lod=0){
           else { for (let i=0;i<5;i++){ const a=i/5*6.28, r=i?0.7:0; gb.add(T.cyl, mat(px+Math.cos(a)*r,py,pz+Math.sin(a)*r,0.6,0.9,0.6), hex('#7a5a3a'), null, SW); }
             ch.circles.push({x:px,z:pz,r:1.1,top:Infinity}); } } } } }
   /* --- railway: ballast, sleepers and rails; viaducts over valleys; portals where it enters the hill --- */
+  // (on open track the ballast is a bed 3 m wide across its top whose shoulders slope down at about 1 in 1.4 and run
+  // on below the ground, so that its edge meets the ground beside the line; see BALLAST_BED)
   { const step=2, ballast=hex('#9b8f7f'), sleeper=hex('#4a3a2c'), steel=hex('#7d8086'), stoneR=shade(C_.stone,R,0.04), lining=hex('#3a332c'), brick=shade(hex('#8a5a42'),R,0.05);
     const PA=2.6, PS=4.6, PT=8.8, PW=6.7; // opening half-width, springing height, parapet top and wing width of a portal
     let prev=railState(x0-step/2);
@@ -7096,7 +7138,9 @@ function genChunk(cx,cz,lod=0){
       // from the nearer portal (boreSurf), so that the daylight reaching them dies away within the bore
       let bd=-1; if (st==='tunnel'){ bd=0; while (bd<32 && railState(xm-bd-2)==='tunnel' && railState(xm+bd+2)==='tunnel') bd+=2; }
       const bs=sf=>bd<0?sf:boreSurf(sf,bd);
-      segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,bd<0?BALLAST:bs(SS));
+      if (st==='open'){ const dx=xb-xa, dy=yb-ya, dz=zb-za;
+        gb.add(BALLAST_BED,mat((xa+xb)/2,(ya+yb)/2-0.05,(za+zb)/2,1,1,Math.hypot(dx,dy,dz)+0.02,Math.atan2(dx,dz),-Math.atan2(dy,Math.hypot(dx,dz))),ballast,null,BALLAST); }
+      else segBox(gb,[xa,ya-0.05,za],[xb,yb-0.05,zb],3.0,0.5,ballast,bd<0?BALLAST:bs(SS));
       for (const o of [-0.72,0.72]) segBox(gb,[xa+nx*o,ya+0.3,za+nz*o],[xb+nx*o,yb+0.3,zb+nz*o],0.08,0.13,steel,bs(0));
       for (let k=0;k<3;k++){ const t=(k+0.5)/3; gb.add(T.boxC, mat(lerp(xa,xb,t),lerp(ya,yb,t)+0.2,lerp(za,zb,t),2.5,0.12,0.26,rot), sleeper, null, bs(SW)); }
       if (st==='tunnel'){
@@ -12701,7 +12745,7 @@ ${GLSL} uniform float uPx; attribute vec2 aPar; varying float vA;
   }
   const clip=(T,R)=>{ if (!R){ T.scissorTest=false; return; } T.scissor.set(Math.floor(R[0]*T.width),Math.floor(R[1]*T.height),Math.ceil((R[2]-R[0])*T.width)+1,Math.ceil((R[3]-R[1])*T.height)+1); T.scissorTest=true; };
   // drawAbove(target): the host's own frame above the water, drawn into target (needed for the split view)
-  function render(r,scene,camera,drawAbove){
+  function render(r,scene,camera,drawAbove,out=null){
     if (!st.under) return false;
     const split=st.lens==='split' && !!drawAbove;
     const SR=split?splitRT:sceneRT, sc=split?O.splitScale:O.sceneScale;
@@ -12724,10 +12768,10 @@ ${GLSL} uniform float uPx; attribute vec2 aPar; varying float vA;
       quad.material=compMat; clip(underRT,st.rW); r.setRenderTarget(underRT); r.render(postScene,postCam);
       // the host's frame above the water, to the screen as it always draws it; then the water laid over it
       // the host's frame above the water is drawn exactly as it is drawn when the view is wholly above it
-      const uo=U.uUnderOn.value; U.uUnderOn.value=0; surf.visible=parts.visible=false; drawAbove(null); surf.visible=parts.visible=true; U.uUnderOn.value=uo;
+      const uo=U.uUnderOn.value; U.uUnderOn.value=0; surf.visible=parts.visible=false; drawAbove(out); surf.visible=parts.visible=true; U.uUnderOn.value=uo;
       PU.uPInv.value.copy(camera.projectionMatrixInverse); PU.uCamW.value.copy(camera.matrixWorld);
-      const ac=r.autoClear; r.autoClear=false; quad.material=mixMat; r.setRenderTarget(null); r.render(postScene,postCam); r.autoClear=ac;
-    } else { quad.material=compMat; r.setRenderTarget(null); r.render(postScene,postCam); }
+      const ac=r.autoClear; r.autoClear=false; quad.material=mixMat; r.setRenderTarget(out); r.render(postScene,postCam); r.autoClear=ac;
+    } else { quad.material=compMat; r.setRenderTarget(out); r.render(postScene,postCam); }
     if (st.bub<1.8){ const ac=r.autoClear; r.autoClear=false; r.render(bubScene,camera); r.autoClear=ac; }
     return true;
   }
@@ -13365,7 +13409,7 @@ function createSwimmer(opts={}){
    ripples on the sea. Each harbour within reach of the player keeps a dinghy at its berth (dinghyBerth). Y takes
    the player to the quay beside the nearest one, boards a dinghy within 6 m, and steps ashore from it within 3 m of
    a quay or a beach. While sailing the mode is 'dinghy': the eye is at the helm, the mouse looks round, A and D
-   steer, W and S paddle when she is nearly stopped, and V rises to the bird's-eye view over the boat. */
+   steer, W and S paddle when she is nearly stopped. */
 function windShelter(x,z){
   let s=0;
   for (const sd of SIDES){ const o=sd*(coastZ(sd,x)-z); if (o<-30 || o>140) continue;
@@ -13443,7 +13487,7 @@ function dgyHarbourNear(x,z){
 function dgyNearest(x,z){ let best=null, bd=1e9; for (const e of dinghies.values()){ const d=Math.hypot(e.D.state.x-x,e.D.state.z-z); if (d<bd){ bd=d; best=e; } } return best&&{e:best,d:bd}; }
 // Y: step ashore while sailing near land, or out at sea return to the quay beside the dinghy's berth; board a dinghy
 // within 6 m; otherwise go to the quay beside the nearest one
-// the underwater view (6): from wherever the player is, down to the nearest wreck on the sand offshore, some 6.5 m from
+// the underwater view (8): from wherever the player is, down to the nearest wreck on the sand offshore, some 6.5 m from
 // it and 2.6 m above the seabed, facing it; where no wreck lies within reach, the nearest open water between 4.5 and 9 m
 // deep, facing the shore. 6 again brings the player back to where they were before, at street level
 let uwReturn=null;
@@ -13550,7 +13594,7 @@ function followStep(dt){
 // 9: back to where the player first stood on this island, at street level
 function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null; mode='street';
   camera.fov=FOV; camera.near=0.1; camera.far=3600; camera.updateProjectionMatrix(); glowScale(); homeTravel(); }
-// the journey back to the start: where the blocks round it are not yet built, 'Travelling…' is shown on the same panel
+// the journey back to the start: where the blocks round it are not yet built, 'Travelling' is shown on the same panel
 // as a new island while those within about 200 m are built, the world waiting, and the player is then set down where
 // spawnPlayer put them; where they are built already, the player is there at once
 // (a journey begun while another is still waiting takes its place: the earlier one stops, so that the two never build
@@ -13562,7 +13606,7 @@ async function homeTravel(){
   // before the panel was shown)
   queueOnly=true; try{ updateChunks(X,Z,0,true); } finally { queueOnly=false; }
   if (!queue.some(q=>q[2]<=near)){ if (homeBusy){ homeBusy=false; seeding=false; seedEl.hidden=true; last=performance.now(); } return; }
-  seeding=true; homeBusy=true; const W='Travelling…';
+  seeding=true; homeBusy=true; const W='Travelling';
   try{
     seedShow(0,W,false); await nextPaint(); let total=0;
     for (;;){ if (gen!==homeGen) return; player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=3;
@@ -13585,13 +13629,13 @@ function dinghyToLand(){
   return false; }
 function dinghyKey(){
   // sailing: ashore where she lies within reach of land; in a harbour, moored at its berth; out at sea, the dinghy is left
-  // afloat and the view rises to the bird's-eye view, as 5 does
-  if (sailD){ if (!dinghyAshore(false)){ const HB=dgyHarbourAt(sailD.state.x,sailD.state.z); if (HB) dinghyDock(HB); else if (!dinghyToLand()) toggleView(); } return; }
+  // afloat and the player takes off from her, as 9 does
+  if (sailD){ if (!dinghyAshore(false)){ const HB=dgyHarbourAt(sailD.state.x,sailD.state.z); if (HB) dinghyDock(HB); else if (!dinghyToLand()) flyStart(); } return; }
   const N=dgyNearest(player.x,player.z);
   if (mode==='swim' && dinghySummon(N)) return;
   if (mode==='street' && N && N.e.D.canBoard(player.x,player.z)){ dinghyBoard(N.e); return; }
   if (mode==='street' && wading() && dinghySummon(N)) return;
-  // within 100 m of a dinghy (from the street, the water or the bird's-eye view), the player takes her helm where she
+  // within 100 m of a dinghy (from the street, the water or in flight), the player takes her helm where she
   // lies, rather than travelling to a harbour
   if (N && N.d<100 && (mode==='street'||mode==='swim'||mode==='above')){
     if (mode==='swim') swimLeaveHere(); const S=N.e.D.state; ridden=null;
@@ -13602,7 +13646,7 @@ function dinghyKey(){
 function wading(){ return player.y<tideY-0.02 && heightAt(player.x,player.z)<tideY; }
 // swimming, or standing in shallow water: the nearest dinghy within 100 m, or else the dinghy of the nearest harbour,
 // is brought to the player, heading the way they face, and they take her helm. In water shallower than 0.8 m she is
-// brought to the nearest point within 40 m where it is deeper; failing one, 6 does what it does on land
+// brought to the nearest point within 40 m where it is deeper; failing one, 5 does what it does on land
 function dinghySummon(N){
   const S=swimmer.state; let x=mode==='swim'?S.x:player.x, z=mode==='swim'?S.z:player.z;
   if (heightAt(x,z)>-0.8){ let f=null;
@@ -13704,18 +13748,18 @@ function dinghyGo(){
 let dgyHint=false;   // the hint shown on arriving beside a dinghy, cleared once she is boarded
 async function dgyTravel(H,B){
   if (seeding) return; seeding=true;
-  const what=`Travelling to ${H.name}:`;
+  const what='Travelling';
   try{
     player.x=B.quay.x; player.z=B.quay.z; player.vy=0; player.holdT=3; descent.t=ascent.t=-1;
-    seedShow(0,what); await nextPaint();
+    seedShow(0,what,false); await nextPaint();
     const near=(LOD0+3)*(LOD0+3); let total=0;
     for (;;){ updateChunks(player.x,player.z,30,true); const left=queue.filter(q=>q[2]<=near).length; total=Math.max(total,left);
-      if (!left) break; seedShow(0.95*(1-left/Math.max(1,total)),what); await nextPaint(); }
+      if (!left) break; seedShow(0.95*(1-left/Math.max(1,total)),what,false); await nextPaint(); }
     const P=dgyArrival(B); player.x=P.x; player.z=P.z; player.y=P.y; player.vy=0; player.grounded=true; player.holdT=3; eyeY=null;
     yaw=Math.atan2(-(B.x-player.x),-(B.z-player.z)); fpPitch=-0.32;
-    seedShow(1,what); await nextPaint();
+    seedShow(1,what,false); await nextPaint();
     // set down beside her: how to take her out
-    toast('',TOUCH?'Tap dinghy to sail':'Press 6 to sail',5000); dgyHint=true;
+    toast('',TOUCH?'Tap dinghy to sail':'Press 5 to sail',5000); dgyHint=true;
   } finally { seeding=false; seedEl.hidden=true; last=performance.now(); }
 }
 // the nearest point to the berth's quay point, out to 8 m, that is dry ground or paving no lower than the terrain and
@@ -13931,6 +13975,28 @@ function carSteps(gb,sx,W,z,dark,inset){
     if (inset) gb.add(T.cyl8, mat(sx*(W/2-0.03),1.45,z+dz*0.84,0.04,1.4,0.04), hex('#c9c2b4'), null);
     else gb.add(T.cyl8, mat(sx*(W/2+0.07),1.4,z+dz*1.08,0.04,1.5,0.04), hex('#c9c2b4'), null); }
 }
+/* ---------- furnishing shapes, shared by the ferry's saloon and the coaches' ----------
+   Rounded parts are templates of their own: a profile drawn in a plane and extruded (extT), its normals running
+   smoothly round its curves and breaking at its corners; a profile turned about the upright (latT); and a tube along a
+   curve (tubeT). rr is a rectangle with rounded corners, as a profile, and turn turns a profile and moves it. */
+const FURN=(()=>{
+  const rr=(u0,v0,u1,v1,r,n=4)=>{ const P=[]; for (const [cu,cv,a0] of [[u1-r,v1-r,0],[u0+r,v1-r,Math.PI/2],[u0+r,v0+r,Math.PI],[u1-r,v0+r,Math.PI*1.5]]) for (let i=0;i<=n;i++){ const a=a0+i/n*Math.PI/2; P.push([cu+r*Math.cos(a),cv+r*Math.sin(a)]); } return P; };
+  const turn=(P,a,du,dv)=>P.map(([u,v])=>[u*Math.cos(a)-v*Math.sin(a)+du,u*Math.sin(a)+v*Math.cos(a)+dv]);
+  // the profile P, anticlockwise in (u,v): along 'x' it lies in (z,y) and runs from x -0.5 to 0.5; along 'y' it lies in
+  // (x,z) and stands from y 0 to 1
+  const extT=(P,ax)=>{ const n=P.length, p=[], nm=[], f=ax==='x'?(u,v,w)=>[w,v,u]:(u,v,w)=>[u,w,v], w0=ax==='x'?-0.5:0, w1=ax==='x'?0.5:1;
+    const en=P.map((a,i)=>{ const q=P[(i+1)%n], du=q[0]-a[0], dv=q[1]-a[1], l=Math.hypot(du,dv)||1; return [dv/l,-du/l]; });
+    const vn=(i,e)=>{ const o=en[e], k=en[(i===e?e+n-1:e+1)%n]; if (o[0]*k[0]+o[1]*k[1]<0.7) return o; const l=Math.hypot(o[0]+k[0],o[1]+k[1])||1; return [(o[0]+k[0])/l,(o[1]+k[1])/l]; };
+    const tri=(A,B,C,NA,NB,NC,N)=>{ const ux=B[0]-A[0], uy=B[1]-A[1], uz=B[2]-A[2], vx=C[0]-A[0], vy=C[1]-A[1], vz=C[2]-A[2];
+      if ((uy*vz-uz*vy)*N[0]+(uz*vx-ux*vz)*N[1]+(ux*vy-uy*vx)*N[2]>=0){ p.push(...A,...B,...C); nm.push(...NA,...NB,...NC); } else { p.push(...A,...C,...B); nm.push(...NA,...NC,...NB); } };
+    for (let i=0;i<n;i++){ const j=(i+1)%n, a=P[i], q=P[j], na=vn(i,i), nq=vn(j,i), NA=f(na[0],na[1],0), NQ=f(nq[0],nq[1],0), N=f(en[i][0],en[i][1],0);
+      const A0=f(a[0],a[1],w0), B0=f(q[0],q[1],w0), B1=f(q[0],q[1],w1), A1=f(a[0],a[1],w1); tri(A0,B0,B1,NA,NQ,NQ,N); tri(A0,B1,A1,NA,NQ,NA,N); }
+    const F=THREE.ShapeUtils.triangulateShape(P.map(q=>new THREE.Vector2(q[0],q[1])),[]);
+    for (const [w,s] of [[w0,-1],[w1,1]]){ const N=f(0,0,s); for (const t of F) tri(f(P[t[0]][0],P[t[0]][1],w),f(P[t[1]][0],P[t[1]][1],w),f(P[t[2]][0],P[t[2]][1],w),N,N,N,N); }
+    return {p:new Float32Array(p),n:new Float32Array(nm),smooth:true}; };
+  const latT=(P,seg=14)=>tpl(new THREE.LatheGeometry(P.map(q=>new THREE.Vector2(q[0],q[1])),seg),true);
+  const tubeT=(P,r,seg=16,rad=6)=>tpl(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.map(q=>new THREE.Vector3(...q)),false,'catmullrom',0.25),seg,r,rad,false),true);
+  return {rr,turn,extT,latT,tubeT}; })();
 // a coach is built hollow: open windows into a saloon of facing bench seats either side of the aisle, with
 // luggage racks and ceiling lamps, a vestibule at each end behind a partition, and a doorway each side of each
 // vestibule with steps below; the sliding doors themselves are separate meshes so they can open at stations
@@ -13971,9 +14037,6 @@ function buildCoach(){
       slab(CPX1,CPX2,1.25,3.3,...Z(CD1+0.08,L/2),body); slab(CPX1,X-0.08,3.3,3.6,...Z(CD1+0.08,L/2),body); slab(CPX1,CPX2,3.22,3.3,...Z(CD1,CD1+0.08),body);
       // the cream lines along the outside, broken by the doorway
       for (const [y,h] of [[1.85,0.08],[2.6,0.12]]){ slab(X,X+0.02,y,y+h,...Z(0,CD0),band); slab(X,X+0.02,y,y+h,...Z(CD1,L/2),band); } }
-    // inside: wall lining along the saloon, a luggage rack above each bay
-    slab(X-0.1,X-0.08,1.3,1.85,wz0,wz1,inner);
-    gb.add(T.box, mat(sx*(W/2-0.3),2.78,0,0.4,0.03,wz1-wz0), hex('#9a948a'), null);
   }
   // end walls with the gangway door, and partitions between vestibules and saloon with a doorway in each
   for (const e of [-1,1]){
@@ -13990,16 +14053,134 @@ function buildCoach(){
     gb.add(T.boxC, mat(0,0.75,e*(L/2+0.15),0.3,0.22,0.3), dark, null);
     for (const sx of [-1,1]) carSteps(gb,sx,W,e*CDZ,dark,true);
   }
-  // facing bench seats in each bay, either side of the aisle, and a lamp over each bay
+  return {geo:gb.geometry(),inner:buildCoachInner(),L};
+}
+/* The coach's saloon, furnished as the ferry's is, in a geometry of its own (COACH.inner), drawn only near the eye and
+   casting no shadow. In each of the five bays two benches face each other across a table under the window, either
+   side of the aisle. Each bench has two seat cushions rounded over their front edge, each with a padded back leaning
+   10 degrees and a cream cover over its head; the backs stand in a varnished wooden shell with a rounded rail along
+   its top, the bench stands on a panelled base with a heater grille in its front, and at the aisle it has an armrest
+   of chromed tube with a wooden pad and a handle on the corner of the back. The table has rounded corners and a
+   bracket under it, and carries an ashtray and, at some places, a newspaper, a bottle and a glass, or a cup on its
+   saucer. The walls are boarded to the sills under a capping rail, lined above, with frames round the windows, a roller
+   blind at the head of each (a few drawn part way down) and curtains tied back on the pillars, and a hook on each
+   pillar. Above the windows a luggage rack of chromed rods on brackets runs the length of the saloon, carrying
+   suitcases and bags. The ceiling has battens across it at the pillars, a domed lamp on a chromed ring over each bay
+   and a ventilator either side. A carpet with a darker border runs down the aisle. Each end partition is boarded to
+   dado height, has a frame round its doorway with an enamel plate over it, and carries a framed view of the coast
+   and a map of the line either side; on its far side, in the vestibule, there is an extinguisher at one end and a
+   litter bin at the other */
+function buildCoachInner(){
+  const gb=new GB(), {rr,turn,extT,latT,tubeT}=FURN, W=CW, FY=1.3, XL=W/2-0.1, wz0=-CWZ, wz1=CWZ, nw=5, bay=(wz1-wz0)/nw, LS=wz1-wz0;
+  const put=(t,x,y,z,c,sf=0,sx=1,sy=1,sz=1,ry=0)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry),c,null,sf);
+  const B=(x,y,z,sx,sy,sz,c,sf=0)=>gb.add(T.box,mat(x,y,z,sx,sy,sz),c,null,sf);
+  const BC=(x,y,z,sx,sy,sz,c,sf=0,ry=0)=>gb.add(T.boxC,mat(x,y,z,sx,sy,sz,ry),c,null,sf);
+  const rodZ=(x,y,z,r,len,c)=>gb.add(T.cylC,mat(x,y,z,r,len,r,0,Math.PI/2),c,null);
+  const uph=hex('#7a3b2e'), uphD=hex('#5c2a21'), cream=hex('#ebe4d2'), varn=hex('#8a6440'), varnD=hex('#5e4129'), chrome=hex('#b9bcbf'),
+    lining=hex('#e4dccb'), ceilD=hex('#d6cdb9'), iron=hex('#3a3632'), curtain=hex('#a7823c'), blind=hex('#d9cba6'), carpet=hex('#6e3027'), carpetD=hex('#43211b'), black=hex('#1c1e20');
+  // ---- the walls: boards to the sills with a capping rail and a skirting, the pillars between the windows lined with
+  // the same boards, framed at the windows' edges, and the wall above lined, with a rail along the windows' heads
+  for (const sx of [-1,1]){
+    B(sx*(XL+0.01),FY,0,0.02,0.55,LS,varn,SW); B(sx*(XL-0.012),FY,0,0.025,0.1,LS,varnD);
+    BC(sx*(XL-0.03),1.85,0,0.08,0.035,LS,varnD);
+    B(sx*(XL+0.01),2.6,0,0.02,0.64,LS,lining); BC(sx*(XL-0.015),2.62,0,0.05,0.04,LS,varnD);
+    for (let k=0;k<=nw;k++){ const zp=wz0+k*bay, z0=Math.max(wz0,zp-0.18), z1=Math.min(wz1,zp+0.18);
+      B(sx*(XL+0.01),1.85,(z0+z1)/2,0.02,0.75,z1-z0,varn,SW);
+      for (const ze of [zp-0.18,zp+0.18]) if (ze>wz0 && ze<wz1) BC(sx*(XL-0.005),2.225,ze,0.035,0.75,0.035,varnD);
+      // a coat hook on the pillar
+      if (k>0 && k<nw){ BC(sx*(XL-0.006),2.46,zp,0.012,0.08,0.04,chrome); segBox(gb,[sx*(XL-0.01),2.44,zp],[sx*(XL-0.07),2.43,zp],0.014,0.014,chrome); put(T.sph,sx*(XL-0.075),2.43,zp,chrome,0,0.022,0.022,0.022); } } }
+  // ---- the windows: a roller blind at the head of each, a few drawn part way down with a bar along their foot, and a
+  // curtain gathered either side and tied back
+  { const pl=[]; for (let i=0;i<=24;i++){ const v=-0.075+0.15*i/24; pl.push([0.008+0.009*Math.sin(i/24*Math.PI*6),v]); }
+    for (let i=24;i>=0;i--){ const v=-0.075+0.15*i/24; pl.push([-0.006+0.009*Math.sin(i/24*Math.PI*6),v]); }
+    const curT=extT(pl,'y');
+    for (const sx of [-1,1]) for (let k=0;k<nw;k++){ const zc=wz0+(k+0.5)*bay, wl=bay-0.36, q=hash(k,sx+3,8801);
+      rodZ(sx*(XL-0.04),2.56,zc,0.05,wl-0.02,blind); for (const e of [-1,1]) BC(sx*(XL-0.025),2.56,zc+e*(wl/2-0.005),0.05,0.06,0.01,chrome);
+      if (q<0.35){ const d=0.12+q*0.5; BC(sx*(XL-0.04),2.56-d/2,zc,0.006,d,wl-0.04,blind); rodZ(sx*(XL-0.042),2.56-d,zc,0.016,wl-0.03,chrome); }
+      for (const e of [-1,1]){ const z=zc+e*(wl/2+0.03);
+        put(curT,sx*(XL-0.02),1.83,z,curtain,0,1,0.8,1,sx>0?0:Math.PI);
+        BC(sx*(XL-0.022),2.12,z,0.03,0.035,0.17,hex('#7d5f2a')); } } }
+  // ---- the benches
+  const lean=0.18, cushT=extT(rr(-0.23,0.3,0.25,0.4,0.05),'x'), backT=extT(turn(rr(-0.05,0,0.05,0.66,0.045),lean,-0.2,0.4),'x'),
+    headT=extT(turn(rr(-0.032,0.46,0.06,0.64,0.03),lean,-0.2,0.4),'x'), shellT=extT(turn(rr(-0.085,-0.08,-0.045,0.69,0.016,2),lean,-0.2,0.4),'x'),
+    capT=extT(turn(rr(-0.095,0.66,0.055,0.71,0.022,3),lean,-0.2,0.4),'x'), padT=extT(rr(-0.14,0.615,0.17,0.645,0.014,3),'x'),
+    armT=tubeT([[0,0.3,-0.18],[0,0.55,-0.2],[0,0.62,-0.13],[0,0.62,0.13],[0,0.56,0.2],[0,0.3,0.19]],0.014,20),
+    grabT=tpl(new THREE.TorusGeometry(0.06,0.011,6,10,Math.PI),true);
   for (let k=0;k<nw;k++){ const zc=wz0+(k+0.5)*bay;
-    for (const sx of [-1,1]){ const x=sx*(W/2-0.62);
-      for (const f of [-1,1]){ const z=zc+f*(bay/2-0.32);
-        gb.add(T.box, mat(x,1.28,z-f*0.12,1.0,0.42,0.5), seat, null);
-        gb.add(T.box, mat(x,1.7,z+f*0.1,1.0,0.75,0.1), seat, null);
-        for (const dx of [-0.24,0.24]) COACH_SEATS.push({x:x+dx,y:1.7,z:z-f*0.12,fx:0,fz:-f,h:0.4,kind:'coach',back:0.06}); }
-      gb.add(T.box, mat(sx*(W/2-0.3),1.95,zc,0.4,0.04,0.3), hex('#5a4a3a'), null); }   // table under the window
-    gb.add(T.boxC, mat(0,3.17,zc,0.5,0.07,0.5), hex('#fff1c8'), null, 6); }
-  return {geo:gb.geometry(),L};
+    for (const sx of [-1,1]){ const xb=sx*(W/2-0.62), xa=sx*0.3;
+      for (const f of [-1,1]){ const zs=zc+f*0.52, fz=-f, ry=fz>0?0:Math.PI, U=u=>zs+fz*u;
+        // the base, panelled, with a heater grille in its front; the shell, its rail, and the two places
+        B(xb,FY,U(-0.02),1.0,0.3,0.42,varnD); BC(xb,FY+0.15,U(0.195),0.92,0.24,0.012,varn,SW);
+        BC(xb,FY+0.1,U(0.203),0.6,0.09,0.008,black); for (let i=0;i<4;i++) BC(xb,FY+0.065+i*0.023,U(0.208),0.58,0.008,0.006,chrome);
+        put(shellT,xb,FY,zs,varn,SW,1.0,1,1,ry); put(capT,xb,FY,zs,varnD,0,1.02,1,1,ry);
+        for (const dx of [-0.24,0.24]){ const x=xb+dx;
+          put(cushT,x,FY,zs,uph,0,0.47,1,1,ry); put(backT,x,FY,zs,uph,0,0.45,1,1,ry); put(headT,x,FY,zs,cream,0,0.32,1,1,ry);
+          BC(x,FY+0.37,U(0.252),0.42,0.008,0.006,uphD);
+          COACH_SEATS.push({x,y:1.7,z:U(0),fx:0,fz,h:0.4,kind:'coach',back:0.06}); }
+        // the aisle's armrest and the handle on the corner of the back
+        put(armT,xa,FY,zs,chrome,0,1,1,1,ry); put(padT,xa,FY,zs,varn,0,0.05,1,1,ry);
+        put(grabT,xa+sx*0.07,FY+0.4+0.69*Math.cos(lean)+0.012,U(-0.2-0.69*Math.sin(lean)),chrome,0,1,1,1,ry); } }
+    // ---- the tables: a varnished top with rounded corners on a darker lip, a bracket under it to the wall, and on it
+    // an ashtray, and at some places a newspaper, a bottle and a glass, or a cup on its saucer
+    const topT=extT(rr(-0.22,-0.26,0.22,0.26,0.06,4),'y'), ashT=latT([[0.0001,0],[0.05,0],[0.055,0.02],[0.045,0.022],[0.0001,0.012]],12),
+      botT=latT([[0.0001,0],[0.032,0],[0.034,0.16],[0.014,0.21],[0.012,0.25],[0.0001,0.252]],10), glT=latT([[0.0001,0],[0.024,0],[0.03,0.09],[0.031,0.092]],10),
+      cupT=latT([[0.0001,0],[0.022,0],[0.034,0.05],[0.036,0.055]],10), sauT=latT([[0.0001,0.004],[0.03,0.004],[0.06,0.014]],10);
+    for (const sx of [-1,1]){ const xt=sx*(XL-0.22), ty=1.97, q=hash(k,sx+7,8803), q2=hash(k,sx+9,8805);
+      put(topT,xt,ty-0.012,zc,varnD,0,1.012,0.012,1.012); put(topT,xt,ty,zc,varn,SW,1,0.026,1);
+      segBox(gb,[sx*(XL-0.01),1.7,zc],[sx*(XL-0.3),ty-0.01,zc],0.03,0.03,iron); BC(sx*(XL-0.005),1.75,zc,0.01,0.16,0.08,iron);
+      const top=ty+0.026; put(ashT,sx*(XL-0.08),top,zc+0.12*(q<0.5?1:-1),chrome);
+      if (q2<0.3){ BC(sx*(XL-0.24),top+0.004,zc-0.04,0.24,0.008,0.33,hex('#e6e0d0'),0,0.2+q*0.6); BC(sx*(XL-0.24),top+0.009,zc-0.04,0.2,0.002,0.26,hex('#9a968c'),0,0.2+q*0.6); }
+      else if (q2<0.6){ put(botT,sx*(XL-0.1),top,zc-0.05,hex('#4f7d63')); put(T.cylS,sx*(XL-0.1),top+0.252,zc-0.05,hex('#c8b25a'),0,0.026,0.015,0.026); put(glT,sx*(XL-0.2),top,zc+0.04,hex('#dfe8ea')); }
+      else if (q2<0.85){ const z=zc+(q<0.5?-0.08:0.08); put(sauT,sx*(XL-0.22),top,z,cream); put(cupT,sx*(XL-0.22),top+0.008,z,cream); } } }
+  // ---- the luggage racks: chromed rods along brackets at the pillars, the front one raised as a lip; on them
+  // suitcases and bags
+  { const caseT=extT(rr(-0.27,0,0.27,0.18,0.035,3),'x'), bagT=latT([[0.0001,0],[0.11,0.01],[0.15,0.08],[0.14,0.16],[0.09,0.21],[0.0001,0.22]],10);
+    const cases=[hex('#6b4a2e'),hex('#2e3d5a'),hex('#a77a4a'),hex('#5a5f52'),hex('#7d2f2a')];
+    for (const sx of [-1,1]){
+      for (let k=0;k<=nw;k++){ const z=Math.min(wz1-0.05,Math.max(wz0+0.05,wz0+k*bay));
+        segBox(gb,[sx*XL,2.93,z],[sx*(XL-0.4),2.86,z],0.02,0.025,chrome); segBox(gb,[sx*XL,2.7,z],[sx*(XL-0.24),2.87,z],0.016,0.016,chrome); put(T.sph,sx*(XL-0.4),2.86,z,chrome,0,0.03,0.03,0.03); }
+      for (const dx of [0.06,0.14,0.22,0.3]) rodZ(sx*(XL-dx),2.87,0,0.012,LS-0.1,chrome);
+      rodZ(sx*(XL-0.38),2.92,0,0.016,LS-0.1,chrome);
+      let z=wz0+0.4;
+      for (let i=0;z<wz1-0.6;i++){ const q=hash(i,sx+11,8807), c=cases[Math.floor(hash(i,sx+13,8809)*cases.length)%cases.length];
+        if (q<0.22){ z+=0.6+q*1.5; continue; }
+        if (q<0.78){ const w=0.36+0.1*q; put(caseT,sx*(XL-0.2),2.885,z+0.28,c,0,w,1,1);
+          segBox(gb,[sx*(XL-0.2-w/2+0.01),2.97,z+0.2],[sx*(XL-0.2-w/2+0.01),2.97,z+0.36],0.015,0.015,black); z+=0.6+hash(i,sx,8811)*0.25; }
+        else { put(bagT,sx*(XL-0.18),2.885,z+0.15,hex('#46604a'),0,1,1,0.8); z+=0.4; } } } }
+  // ---- the ceiling: battens across at the pillars, a domed lamp on a chromed ring over each bay, and a ventilator
+  // either side of it
+  { const domeT=latT([[0.0001,-0.08],[0.07,-0.074],[0.12,-0.052],[0.15,-0.022],[0.16,0]],16), ventT=latT([[0.0001,-0.03],[0.07,-0.03],[0.1,-0.015],[0.11,0]],12);
+    for (let k=0;k<=nw;k++) B(0,3.2,wz0+k*bay+(k===0?0.04:k===nw?-0.04:0),W-0.26,0.04,0.07,ceilD);
+    for (let k=0;k<nw;k++){ const zc=wz0+(k+0.5)*bay; put(domeT,0,3.236,zc,hex('#fff1c8'),6); put(T.cylS,0,3.22,zc,chrome,0,0.38,0.02,0.38);
+      for (const sx of [-1,1]){ put(ventT,sx*0.72,3.24,zc,hex('#c9c4b8')); for (const r of [0.03,0.06,0.09]) gb.add(T.cylS,mat(sx*0.72,3.206,zc,r*2,0.004,r*2),hex('#8f8b82'),null); } } }
+  // ---- the aisle's carpet, with a darker border
+  B(0,FY,0,0.6,0.012,LS-0.04,carpetD); B(0,FY,0,0.5,0.015,LS-0.08,carpet);
+  // ---- the partitions at either end of the saloon: boards to dado height under a rail, a frame round the doorway with
+  // an enamel plate over it, a framed view of the coast on one side and a map of the line on the other; behind, in
+  // the vestibule, an extinguisher at one end and a litter bin at the other
+  for (const e of [-1,1]){ const zf=e*(wz1-0.008), ze=e*(wz1+0.088), xm=(0.43+XL)/2, wm=XL-0.43;
+    for (const sx of [-1,1]){ B(sx*xm,FY,zf,wm,0.9,0.016,varn,SW); BC(sx*xm,FY+0.9,e*(wz1-0.02),wm+0.02,0.035,0.04,varnD); B(sx*xm,FY,e*(wz1-0.02),wm,0.1,0.025,varnD); }
+    for (const sx of [-1,1]) BC(sx*0.43,(FY+3.0)/2,e*(wz1-0.02),0.06,3.0-FY,0.035,varnD);
+    BC(0,3.03,e*(wz1-0.02),0.92,0.06,0.035,varnD);
+    BC(0,2.82,e*(wz1-0.012),0.36,0.09,0.012,hex('#f2efe6')); BC(0,2.82,e*(wz1-0.018),0.32,0.06,0.004,hex('#26405a'));
+    // the pictures: a dark frame, a cream mount and, within it, a view (sky, sea, a headland, a sail) or a map (the
+    // coast as a line, the railway along it in red with its stations)
+    for (const sx of [-1,1]){ const x=sx*0.86, y=2.5, z=e*(wz1-0.012), zz=k=>e*(wz1-0.012-k);
+      BC(x,y,z,0.56,0.42,0.024,varnD); BC(x,y,zz(0.014),0.5,0.36,0.006,hex('#efe8d6'));
+      if (sx*e>0){ BC(x,y+0.07,zz(0.018),0.42,0.14,0.004,hex('#9cc3d6')); BC(x,y-0.03,zz(0.018),0.42,0.07,0.004,hex('#2f6e8e'));
+        BC(x-0.1,y-0.08,zz(0.02),0.22,0.08,0.004,hex('#6c8a4a')); BC(x+0.08,y-0.1,zz(0.02),0.26,0.04,0.004,hex('#d8c08a'));
+        BC(x+0.1,y+0.0,zz(0.02),0.02,0.06,0.004,hex('#f4f1ea'),0); }
+      else { BC(x,y,zz(0.018),0.42,0.28,0.004,hex('#dce6dc'));
+        const P=[[-0.19,0.1],[-0.1,0.06],[-0.02,0.08],[0.06,0.01],[0.13,-0.03],[0.19,-0.1]];
+        for (let i=0;i<P.length-1;i++){ const [u0,v0]=P[i], [u1,v1]=P[i+1]; segBox(gb,[x+u0,y+v0-0.03,zz(0.021)],[x+u1,y+v1-0.03,zz(0.021)],0.008,0.002,hex('#b8392f'));
+          segBox(gb,[x+u0,y+v0-0.07,zz(0.02)],[x+u1,y+v1-0.07,zz(0.02)],0.006,0.002,hex('#3f6f9a')); }
+        for (const [u,v] of P) BC(x+u,y+v-0.03,zz(0.022),0.016,0.016,0.003,hex('#1c1e20')); } }
+    // in the vestibule
+    if (e>0){ const x=0.9; put(T.cylS,x,FY+0.55,ze+0.08*e,hex('#b8281f'),0,0.14,0.42,0.14); put(T.sph,x,FY+0.97,ze+0.08*e,hex('#b8281f'),0,0.14,0.08,0.14);
+      put(T.cylS,x,FY+0.99,ze+0.08*e,black,0,0.04,0.06,0.04); segBox(gb,[x,FY+1.03,ze+0.08*e],[x+0.1,FY+1.02,ze+0.08*e],0.02,0.02,black);
+      BC(x,FY+0.5,ze+0.005*e,0.1,0.06,0.01,iron); }
+    else { const x=-0.9; put(T.cylS,x,FY,ze+0.12*e,hex('#5a5f52'),0,0.3,0.5,0.3); put(T.cylS,x,FY+0.5,ze+0.12*e,hex('#3c403a'),0,0.32,0.03,0.32); } }
+  return gb.geometry();
 }
 // a pocket door: a plain slab with a window, running in the wall's pocket; the window shows on both faces
 function buildCarDoor(){
@@ -14017,6 +14198,30 @@ const END_DOOR=(()=>{ const gb=new GB(), body=hex('#3e6a50');
   gb.add(T.box, mat(0,1.25,0,0.8,0.95,0.04), body, null); gb.add(T.box, mat(0,2.65,0,0.8,0.35,0.04), body, null);
   for (const s of [-1,1]) gb.add(T.box, mat(s*0.29,2.2,0,0.22,0.45,0.04), body, null);
   return gb.geometry(); })();
+/* The doors of a coach's saloon: one in each partition, between the saloon and a vestibule, varnished on both faces,
+   and one in each end wall, to the gangway, green on its gangway face (os, the sign of z on that face, +1 or -1) and
+   varnished within. Each is a leaf in the frame of its hinge at the doorway's -x edge, running along +x, panelled below,
+   with a window of clear glass (built apart, to be drawn transparent), a kick plate and a handle on each face. They
+   swing open into the vestibule for someone walking through (updateCarDoors) */
+function buildSwingDoor(os){
+  const gb=new GB(), gl=new GB(), varn=hex('#8a6440'), varnD=hex('#5e4129'), green=hex('#3e6a50'), chrome=hex('#b9bcbf');
+  const W=0.78, x0=0.01, y0=1.31, y1=2.98, g0=2.0, g1=2.78, gx0=0.13, gx1=0.65;
+  // a piece of the leaf through its thickness (4 cm): in two skins where one face is the gangway's
+  const piece=(xa,xb,ya,yb)=>{ const x=x0+(xa+xb)/2, w=xb-xa, h=yb-ya;
+    if (!os){ gb.add(T.box,mat(x,ya,0,w,h,0.04),varn,null,SW); return; }
+    gb.add(T.box,mat(x,ya,os*0.01,w,h,0.02),green,null); gb.add(T.box,mat(x,ya,-os*0.01,w,h,0.02),varn,null,SW); };
+  piece(0,W,y0,g0); piece(0,W,g1,y1); piece(0,gx0,g0,g1); piece(gx1,W,g0,g1);
+  for (const f of [-1,1]){ const c=os&&f===os?hex('#33594a'):varnD;
+    // a raised panel below the window, a moulding round the glass, the kick plate and the handle
+    gb.add(T.box,mat(x0+W/2,1.48,f*0.022,0.56,0.42,0.006),c,null);
+    for (const [xx,yy,ww,hh] of [[x0+(gx0+gx1)/2,g0-0.012,gx1-gx0+0.03,0.025],[x0+(gx0+gx1)/2,g1-0.012,gx1-gx0+0.03,0.025]]) gb.add(T.box,mat(xx,yy,f*0.022,ww,hh,0.008),c,null);
+    for (const xx of [x0+gx0,x0+gx1]) gb.add(T.boxC,mat(xx,(g0+g1)/2,f*0.022,0.025,g1-g0,0.008),c,null);
+    gb.add(T.box,mat(x0+W/2,y0,f*0.022,W-0.04,0.14,0.004),chrome,null);
+    gb.add(T.boxC,mat(x0+W-0.08,2.0,f*0.045,0.022,0.2,0.022),chrome,null);
+    for (const yy of [1.93,2.07]) gb.add(T.boxC,mat(x0+W-0.08,yy,f*0.032,0.016,0.016,0.03),chrome,null); }
+  gl.add(T.boxC,mat(x0+(gx0+gx1)/2,(g0+g1)/2,0,gx1-gx0,g1-g0,0.006),hex('#a9bcc6'),null);
+  return {leaf:gb.geometry(),glass:gl.geometry()}; }
+const SWING_P=buildSwingDoor(0), SWING_E=[buildSwingDoor(-1),buildSwingDoor(1)];
 
 /* The locomotive: a square-fronted diesel for a branch-line service, 13 m long, in the coaches' green with a cream
    band, a red buffer beam, a flat cab front with two windscreens, radiator fans on the roof and louvred grilles along
@@ -14453,8 +14658,14 @@ for (let i=0;i<6;i++){ const loco=i===0||i===5, spec=loco?LOCO:COACH, m=new THRE
   let bdoor=null; if (loco){ bdoor=new THREE.Group(); bdoor.position.set(LOCO.bhinge[0],0,LOCO.bhinge[1]); const d=new THREE.Mesh(LOCO.bdoor,matTrain); d.castShadow=true; d.receiveShadow=true; bdoor.add(d); m.add(bdoor); }
   // and the door in the doorway of its coupled end, to the gangway
   let edoor=null; if (loco){ edoor=new THREE.Group(); edoor.position.set(LOCO.ehinge[0],0,LOCO.ehinge[1]); const d=new THREE.Mesh(LOCO.edoor,matTrain); d.castShadow=true; d.receiveShadow=true; edoor.add(d); m.add(edoor); }
-  train.cars.push({m,L:spec.L,doors,cabDoors,cabOpen:0,bdoor,bOpen:0,edoor,eOpen:0,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle});
-  m.traverse(o=>o.layers.enable(REFL_L)); }   // seen in the sea's reflection, doors and lamps with it
+  m.traverse(o=>o.layers.enable(REFL_L));   // seen in the sea's reflection, doors and lamps with it
+  // the saloon's furnishings, added after, so that the reflection leaves them out; they cast no shadow
+  let inner=null; if (!loco){ inner=new THREE.Mesh(COACH.inner,matTrain); inner.receiveShadow=true; m.add(inner); }
+  // the saloon's swinging doors: in the partitions (p) and in the end walls (g), at either end e
+  const sw=[]; if (!loco) for (const e of [-1,1]) for (const g of [0,1]){ const G=g?SWING_E[e<0?0:1]:SWING_P, h=new THREE.Group();
+    h.position.set(-0.4,0,g?e*(CL/2-0.04):e*(CWZ+0.04)); const d=new THREE.Mesh(G.leaf,matTrain); d.castShadow=true; d.receiveShadow=true; h.add(d);
+    const q=new THREE.Mesh(G.glass,matCabGlass); q.renderOrder=2; h.add(q); m.add(h); sw.push({h,e,g,zd:h.position.z,open:0,hold:0}); }
+  train.cars.push({m,L:spec.L,doors,cabDoors,cabOpen:0,bdoor,bOpen:0,edoor,eOpen:0,loco,flip:i===5,lamps:loco?locoLamps(m):null,needle,inner,sw}); }
 // the car at the front of the train, and the coaches
 const leadCar=()=>train.cars[train.lead?train.cars.length-1:0], isCoach=i=>!train.cars[i].loco;
 let doorOpen=0;
@@ -14481,7 +14692,32 @@ function updateCarDoors(dt){
       return [h>0 || (Math.abs(dz)<0.4 && Math.abs(w[0])<0.5)?1:0,h]; };
     let want; [want,c.bHold]=door(LOCO.ZB,c.bHold||0); c.bOpen+=clamp(want-c.bOpen,-dt*1.5,dt*2.0); c.bdoor.rotation.y=smooth(c.bOpen)*1.5;
     [want,c.eHold]=door(LOCO.ZE,c.eHold||0); c.eOpen+=clamp(want-c.eOpen,-dt*1.5,dt*2.0); c.edoor.rotation.y=-smooth(c.eOpen)*1.5; });
+  swingDoors(dt);
 }
+/* The coaches' swinging doors open as the locomotive's do: for someone walking towards one from either side within
+   1.4 m of it (from the next car too, across the gangway), or standing in its doorway, staying open half a second
+   after they stop or turn away; and for a passenger walking within 1.2 m of it, on the way to or from a seat. Each
+   swings into its vestibule, and is shut otherwise */
+const _sdrW=new THREE.Vector3(), _sdrD=new THREE.Vector3(), _sdrM=new THREE.Matrix4(), _sdrQ=new THREE.Quaternion();
+function swingDoors(dt){
+  // the walker, in the world, and the way they mean to go along their car
+  let walker=false;
+  if (mode==='coach' && !sit){ const wc=train.cars[co.car].m; wc.updateMatrixWorld(); walker=true;
+    _sdrW.set(co.lx,1.3,co.lz).applyMatrix4(wc.matrixWorld); _sdrD.set(0,0,co.wz||0).applyQuaternion(wc.quaternion); }
+  let pax=[]; try{ pax=PEOPLE.pax; }catch(_){}
+  train.cars.forEach((c,i)=>{ if (!c.sw) return;
+    let lx=0, lz=0, wz=0, near=walker;
+    if (walker){ c.m.updateMatrixWorld(); _sdrM.copy(c.m.matrixWorld).invert(); const L=_cvv.copy(_sdrW).applyMatrix4(_sdrM); lx=L.x; lz=L.z;
+      wz=_sdrD.clone().applyQuaternion(_sdrQ.copy(c.m.quaternion).invert()).z; near=Math.abs(L.y)<2 && Math.abs(lz)<CL/2+3; }
+    for (const D of c.sw){ const dz=D.zd-lz;
+      if (near && Math.abs(lx)<0.7 && Math.abs(dz)<1.4 && wz*Math.sign(dz)>0.3) D.hold=0.5; else D.hold=Math.max(0,D.hold-dt);
+      let want=D.hold>0 || (near && Math.abs(dz)<0.4 && Math.abs(lx)<0.5);
+      if (!want) for (const p of pax){ const v=p.veh; if (!v || v.kind!=='coach' || v.car!==i || v.state!=='walk' || !v.path) continue;
+        const a=v.path[v.i], b=v.path[v.i+1]; if (!a||!b) continue; const px=lerp(a[0],b[0],v.u), pz=lerp(a[2],b[2],v.u);
+        if (Math.abs(px)<0.7 && Math.abs(pz-D.zd)<1.2){ want=true; break; } }
+      D.open+=clamp((want?1:0)-D.open,-dt*1.5,dt*2.0);
+      // (into the vestibule: towards +e beyond a partition, towards -e within an end wall)
+      D.h.rotation.y=(D.g?D.e:-D.e)*smooth(D.open)*1.5; } }); }
 const want0=c=>train.wait>2.5 && train.psideSet && c.pside!==0;
 /* A walker in a railway tunnel is not met by a train that was not already on its way. On going in, the tunnel's two
    portals are found along the line; a train then running towards it within 900 m, or already in it, is let come,
@@ -14602,6 +14838,8 @@ function updateTrain(dt){
     const dx=xf-xr, dy=fy-ry, dz=fz-rz, back=c.flip!==!!train.lead, pt=-Math.atan2(dy,Math.hypot(dx,dz));
     c.m.position.set((xf+xr)/2,(fy+ry)/2+0.35,(fz+rz)/2); c.m.rotation.set(back?-pt:pt,Math.atan2(dx,dz)+(back?Math.PI:0),0);
     c.m.visible=((riding()&&!rideGoods)||mode==='coach') || carGround(c.m.position);
+    // (the saloon's furnishings only within 120 m of the eye, where they can be made out through the windows)
+    if (c.inner) c.inner.visible=Math.hypot(c.m.position.x-camera.position.x,c.m.position.y-camera.position.y,c.m.position.z-camera.position.z)<120;
     xf=railBack(xr,train.GAP,train.dir);
   }
   updateTrainLights(); updateSpeedos(); updateCarDoors(dt);
@@ -15056,25 +15294,8 @@ const FERRY_INT_GEO=(()=>{ const gb=new GB(0), wood=hex('#7a5a3e'), dark=hex('#4
   { const e=0.012, b0=FWB0-FD0, b1=FWB1-FD0, zb0=FSZ0+0.6, zb1=FSZ1-0.6, H=2.26;
     for (const sx of [-1,1]) panel([sx*(h-e),FD0+0.02,z0],[0,0,1],[0,1,0],z1-z0,H,[-sx,0,0],wall,0,(u,v)=>v>b0&&v<b1&&z0+u>zb0&&z0+u<zb1);
     for (const [z,nz] of [[z0+e,1],[z1-e,-1]]) panel([-h,FD0+0.02,z],[1,0,0],[0,1,0],2*h,H,[0,0,nz],wall,0,(u,v)=>{ const x=Math.abs(u-h); return (x>FDX0&&x<FDX1&&v<FDH) || (x<0.95&&v>b0&&v<b1); }); }
-  // The saloon's furnishings. Their rounded parts are templates of their own: a profile drawn in a plane and
-  // extruded (extT), its normals running smoothly round its curves and breaking at its corners; a profile turned
-  // about the upright (latT); and a tube along a curve (tubeT)
-  const rr=(u0,v0,u1,v1,r,n=4)=>{ const P=[]; for (const [cu,cv,a0] of [[u1-r,v1-r,0],[u0+r,v1-r,Math.PI/2],[u0+r,v0+r,Math.PI],[u1-r,v0+r,Math.PI*1.5]]) for (let i=0;i<=n;i++){ const a=a0+i/n*Math.PI/2; P.push([cu+r*Math.cos(a),cv+r*Math.sin(a)]); } return P; };
-  const turn=(P,a,du,dv)=>P.map(([u,v])=>[u*Math.cos(a)-v*Math.sin(a)+du,u*Math.sin(a)+v*Math.cos(a)+dv]);
-  // the profile P, anticlockwise in (u,v): along 'x' it lies in (z,y) and runs from x -0.5 to 0.5; along 'y' it lies in
-  // (x,z) and stands from y 0 to 1
-  const extT=(P,ax)=>{ const n=P.length, p=[], nm=[], f=ax==='x'?(u,v,w)=>[w,v,u]:(u,v,w)=>[u,w,v], w0=ax==='x'?-0.5:0, w1=ax==='x'?0.5:1;
-    const en=P.map((a,i)=>{ const q=P[(i+1)%n], du=q[0]-a[0], dv=q[1]-a[1], l=Math.hypot(du,dv)||1; return [dv/l,-du/l]; });
-    const vn=(i,e)=>{ const o=en[e], k=en[(i===e?e+n-1:e+1)%n]; if (o[0]*k[0]+o[1]*k[1]<0.7) return o; const l=Math.hypot(o[0]+k[0],o[1]+k[1])||1; return [(o[0]+k[0])/l,(o[1]+k[1])/l]; };
-    const tri=(A,B,C,NA,NB,NC,N)=>{ const ux=B[0]-A[0], uy=B[1]-A[1], uz=B[2]-A[2], vx=C[0]-A[0], vy=C[1]-A[1], vz=C[2]-A[2];
-      if ((uy*vz-uz*vy)*N[0]+(uz*vx-ux*vz)*N[1]+(ux*vy-uy*vx)*N[2]>=0){ p.push(...A,...B,...C); nm.push(...NA,...NB,...NC); } else { p.push(...A,...C,...B); nm.push(...NA,...NC,...NB); } };
-    for (let i=0;i<n;i++){ const j=(i+1)%n, a=P[i], q=P[j], na=vn(i,i), nq=vn(j,i), NA=f(na[0],na[1],0), NQ=f(nq[0],nq[1],0), N=f(en[i][0],en[i][1],0);
-      const A0=f(a[0],a[1],w0), B0=f(q[0],q[1],w0), B1=f(q[0],q[1],w1), A1=f(a[0],a[1],w1); tri(A0,B0,B1,NA,NQ,NQ,N); tri(A0,B1,A1,NA,NQ,NA,N); }
-    const F=THREE.ShapeUtils.triangulateShape(P.map(q=>new THREE.Vector2(q[0],q[1])),[]);
-    for (const [w,s] of [[w0,-1],[w1,1]]){ const N=f(0,0,s); for (const t of F) tri(f(P[t[0]][0],P[t[0]][1],w),f(P[t[1]][0],P[t[1]][1],w),f(P[t[2]][0],P[t[2]][1],w),N,N,N,N); }
-    return {p:new Float32Array(p),n:new Float32Array(nm),smooth:true}; };
-  const latT=(P,seg=14)=>tpl(new THREE.LatheGeometry(P.map(q=>new THREE.Vector2(q[0],q[1])),seg),true);
-  const tubeT=(P,r,seg=16,rad=6)=>tpl(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.map(q=>new THREE.Vector3(...q)),false,'catmullrom',0.25),seg,r,rad,false),true);
+  // the saloon's furnishings, of the shared shapes (FURN)
+  const {rr,turn,extT,latT,tubeT}=FURN;
   const I4=new THREE.Matrix4(), put=(t,x,y,z,c,sf=0,sx=1,sy=1,sz=1,ry=0)=>gb.add(t,mat(x,y,z,sx,sy,sz,ry),c,null,sf);
   const uph=hex('#2b5f8f'), uphD=hex('#224c74'), shellC=hex('#59646d'), chrome=hex('#b9bcbf'), cream=hex('#ebe4d2'), varn=hex('#8a6440'), varnD=hex('#5e4129'), brass=hex('#c8a24a'), black=hex('#1c1e20');
   // The seats: rows of two either side of the aisle, facing forward. Each seat has a cushion rounded over its front
@@ -17180,7 +17401,7 @@ function sndUpdate(dt){
   /* footsteps: a loop for the surface underfoot, heard while the player walks on the ground, a deck or a coach floor.
      Grass uses the earth loop, and decks and floors the pavement loop */
   let fx=null, fz=null, ground=true, quiet=1, surf='pavement';
-  if (mode==='street' || (mode==='above'&&!aerFly&&dist<60)){ fx=player.x; fz=player.z; ground=player.grounded; quiet=mode==='above'?clamp(8/dist,0,0.6):1; surf=surfaceAt(player.x,player.z,player.y); }
+  if (mode==='street'){ fx=player.x; fz=player.z; ground=player.grounded; quiet=1; surf=surfaceAt(player.x,player.z,player.y); }
   else if (mode==='ferry'){ fx=fe.lx; fz=fe.lz; }
   else if (inCoach){ fx=co.lx; fz=co.lz; }
   let spd=0; if (fx!==null && SNDS.prevX!==null && dt>0){ const dd=Math.hypot(fx-SNDS.prevX,fz-SNDS.prevZ); if (dd<3) spd=dd/dt; }
@@ -17302,13 +17523,13 @@ function sndFerries(dt){
     if (F.wait>0){ S.fender=(S.fender??3)-dt; if (S.fender<=0){ S.fender=3+Math.random()*6; sndPlay('ferry_fender','ferry',at(F.side*FB/2,0.6,(Math.random()-0.5)*16),{rate:0.9+Math.random()*0.2}); } }
   }
 }
-// the views are on the number keys: 1 back to the start, 2 the bird's-eye view, 3 the passenger train, 4 the goods train,
-// 5 the ferry, 6 the dinghy, 7 following a whale, 8 following a dolphin, 9 under the water by a wreck, and 0 the next
-// view (the train followed, the ferry or the dinghy from astern). Each is translated to the name of its view; every other
+// the views are on the number keys: 1 back to the start, 2 the passenger train, 3 the goods train, 4 the ferry,
+// 5 the dinghy, 6 following a whale, 7 following a dolphin, 8 under the water by a wreck, 9 takes off or lands (as
+// Space twice does), and 0 the next view (the train followed, the ferry or the dinghy from astern). Each is translated to the name of its view; every other
 // key keeps its own code
-const VIEW_KEY={Digit1:'Start',Numpad1:'Start',Digit2:'Aerial',Numpad2:'Aerial',Digit3:'Train',Numpad3:'Train',Digit4:'Goods',Numpad4:'Goods',
-  Digit5:'Ferry',Numpad5:'Ferry',Digit6:'Dinghy',Numpad6:'Dinghy',Digit7:'Whale',Numpad7:'Whale',Digit8:'Dolphin',Numpad8:'Dolphin',
-  Digit9:'Under',Numpad9:'Under',Digit0:'Next',Numpad0:'Next'};
+const VIEW_KEY={Digit1:'Start',Numpad1:'Start',Digit2:'Train',Numpad2:'Train',Digit3:'Goods',Numpad3:'Goods',Digit4:'Ferry',Numpad4:'Ferry',
+  Digit5:'Dinghy',Numpad5:'Dinghy',Digit6:'Whale',Numpad6:'Whale',Digit7:'Dolphin',Numpad7:'Dolphin',Digit8:'Under',Numpad8:'Under',
+  Digit9:'Fly',Numpad9:'Fly',Digit0:'Next',Numpad0:'Next'};
 const toggleFullScreen=()=>{ try{ if (document.fullscreenElement) document.exitFullscreen(); else { const q=document.documentElement.requestFullscreen(); if (q&&q.catch) q.catch(()=>{}); } }catch(_){} };
 addEventListener('keydown',e=>{
   if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[0-9]$/.test(e.code)){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) setLayer(e.code==='Digit0'?10:+e.code[5]); return; }
@@ -17319,8 +17540,7 @@ addEventListener('keydown',e=>{
   const inWater=mode==='swim';
   if (inWater && !e.repeat && ['Train','Ferry','Goods'].includes(code)) swimLeaveHere();
   if (code==='KeyJ' && !e.repeat) jumpKey();
-  if (code==='Aerial' && !e.repeat && flying()) flyLand();
-  else if (code==='Aerial' && !e.repeat && !inWater) toggleView();
+  if (code==='Fly' && !e.repeat){ if (flying()) flyLand(); else flyStart(); }
   // sailing, 0 changes between the helm and a view from astern of the dinghy, and the train and ferry keys wait until
   // the player is ashore
   if (sailD && ['Train','Next','Ferry','Goods'].includes(code)){
@@ -17362,18 +17582,17 @@ addEventListener('keydown',e=>{
   else if (code==='KeyN' && !e.repeat){ hour=nightU.value>0.5?10:22; SNDS.hour=Math.floor(hour); }   // to night, or back to day, without the bells striking the jump
   if (code==='KeyM' && !e.repeat) setMuted(!muted);
   if (code==='KeyK' && !e.repeat){ setPeopleLevel(PEOPLE.level+(e.shiftKey?-1:1)); }   // 0, no one, to 9
-  if ((code==='Minus'||code==='NumpadSubtract') && (mode==='street'||(mode==='ferry'&&!feChase)) && !e.repeat) toggleView();
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(code)) e.preventDefault(); });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
 /* ---------- game controller (standard mapping): sticks move and look, buttons stand in for keys ---------- */
 const pad={x:0,y:0,lt:0,rt:0,held:new Set(),armed:true,mode:null,yCode:null,ltOn:false,dOn:{}};
 // the controller (standard mapping): the left stick walks, swims and steers, the right stick looks; A jumps (and rises
-// in the water), B crouches (and dives in the water, or lowers the camera when it is raised), X steps through the views (the 0 key), Y is the bird's-eye view
-// (2), the bumpers bring the view nearer or further (- and +), and Start shows the help panel. With the camera raised
+// in the water), B crouches (and dives in the water, or lowers the camera when it is raised), X steps through the views (the 0 key), Y takes off or lands
+// (9), the bumpers bring the view nearer or further (- and +), and Start shows the help panel. With the camera raised
 // the right trigger takes a picture, the bumpers zoom, the D-pad's up and down focus further and nearer and its left and
 // right change the exposure; with the camera lowered the right trigger takes a quick picture. At the helm the triggers
 // trim the sail. Pressing the left stick changes between running and walking
-const PAD_KEYS={0:'Space',2:'Digit0',3:'Digit2',4:'Minus',5:'Equal',9:'KeyH'};
+const PAD_KEYS={0:'Space',2:'Digit0',3:'Digit9',4:'Minus',5:'Equal',9:'KeyH'};
 // the look: its sensitivity and whether up and down are inverted, kept in the browser
 const padLook=(()=>{ let o={sens:1,invert:false}; try{ Object.assign(o,JSON.parse(localStorage.getItem('coast.padLook')||'{}')); }catch(_){} return o; })();
 function padLookSave(){ try{ localStorage.setItem('coast.padLook',JSON.stringify(padLook)); }catch(_){} }
@@ -17468,9 +17687,9 @@ function galleryGo(m){
   return true; }
 canvas.addEventListener('mousemove',e=>{ if (document.pointerLockElement===canvas){ if (canvas.style.cursor) canvas.style.cursor=''; return; }
   const c=galleryPick(e)?'pointer':''; if (canvas.style.cursor!==c) canvas.style.cursor=c; });
-canvas.addEventListener('mousedown',e=>{ if (e.button===0 && galleryClick(e)) return; dragging=true; lx=e.clientX; ly=e.clientY; if ((mode!=='above'||aerFly)&&started&&!PHOTO.on&&document.pointerLockElement!==canvas) lockPointer(); });
+canvas.addEventListener('mousedown',e=>{ if (e.button===0 && galleryClick(e)) return; dragging=true; lx=e.clientX; ly=e.clientY; if (started&&!PHOTO.on&&document.pointerLockElement!==canvas) lockPointer(); });
 addEventListener('mouseup',()=>dragging=false);
-/* a double click on the ground in the bird's-eye view goes down to street level at that spot, facing the same way */
+// the top of what stands at (x, z): the ground, or a roof, wall or step on it
 function surfaceTopAt(x,z){ let g=walkGround(x,z,1e4); const cx=Math.floor(x/C), cz=Math.floor(z/C);
   for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch) continue;
     for (const o of ch.obbs){ if (o.top===Infinity||o.top>g+12) continue; const [lu,lv]=obbLocal(o,x,z); if (Math.abs(lu)<=o.hw&&Math.abs(lv)<=o.hd) g=Math.max(g,o.top); }
@@ -17479,43 +17698,19 @@ function surfaceTopAt(x,z){ let g=walkGround(x,z,1e4); const cx=Math.floor(x/C),
 const _ray=new THREE.Raycaster(), _rp=new THREE.Vector2(), _dq=new THREE.Quaternion();
 // the camera's flight down to the eye after a double click: from where it was, with its lens and fog, to street level
 const descent={t:-1,dur:1.5,p:new THREE.Vector3(),q:new THREE.Quaternion(),fov:31,far:3600,fogN:160,fogF:1800};
-// rising into the bird's-eye view the camera keeps the heading and downward tilt it had, and eases up and back from
-// the eye to its place above the player, its field of view narrowing as it goes
+// (the rise into the withdrawn bird's-eye view: never begun now, its time is always -1)
 const ascent={t:-1,dur:1.2,p:new THREE.Vector3(),q:new THREE.Quaternion(),fov:70,fogN:90,fogF:1500};
-let aerUp=0;   // how far the bird's-eye view is raised above the player, looking out towards the sky
-function startAscent(tilt){ pitch=0.25; aerUp=0;   // the bird's-eye view opens at its shallowest tilt, looking out ahead rather than down
-  Object.assign(ascent,{t:0,fov:camera.fov,fogN:scene.fog.near,fogF:scene.fog.far}); ascent.p.copy(camera.position); ascent.q.copy(camera.quaternion); }
-canvas.addEventListener('dblclick',e=>{ if (mode==='above'&&!aerFly) aerGoDown(e.clientX,e.clientY); });
+let aerUp=0;
 // through the telescope the mouse is captured, so the double click is taken from two presses of its left button
 let teleClickT=0;
 canvas.addEventListener('mousedown',e=>{ if (e.button!==0 || !TELE.on) return; const now=performance.now();
   if (now-teleClickT<400){ teleClickT=0; if (teleGoThere()) e.stopImmediatePropagation(); } else teleClickT=now; },true);
-// the camera of the bird's-eye view, set from the point it looks at (the player), its heading, tilt and distance; it is
-// called each frame, and at once whenever the view is moved by the pointer or the fingers (dt 0)
-let aerLift=0, aerMoved='', aerRestore=null;   // how far the bird's-eye view is lifted to glide over higher ground near the camera, and where it was last frame
+// the camera in flight: the eye itself, the distance (dist) being its height above the ground beneath, so that the land
+// is drawn below it as it would be seen from that height
+
 function aerCamera(dt,moving){
-    // the view keeps one height and one angle wherever it is moved, whatever the ground beneath: the point it looks at
-    // stays at the level it had when the view was entered (or the player was last set down), and the camera stands
-    // at its distance and tilt from that point. Only where the camera itself would meet the ground or a building (as
-    // a gull would, within 2 m of a wall or roof) does the whole view glide up, at the same angle, to keep 1.5 m clear
-    // of it, rising over about a second; it settles back more slowly once past, but only while the view is being
-    // moved, so that it never moves while left alone. The camera is never let below 0.5 m above the ground directly
-    // beneath it. While the view is being moved by the pointer (dt 0) the lift is held as it is
-    // in flight the camera is the eye itself, and the distance is its height above the ground beneath, so that the
-    // land is drawn below it as the bird's-eye view draws it from that height
     if (aerFly && voy && voy.high){ dist=AER_MAX; camPos.copy(voy.cam); camera.position.copy(camPos); camera.rotation.set(fpPitch,yaw,0,'YXZ'); }
-    else if (aerFly){ dist=Math.max(7,flyY-flyGround(player.x,player.z)); camPos.set(player.x,flyY,player.z); camera.position.copy(camPos); camera.rotation.set(fpPitch,yaw,0,'YXZ'); } else {
-    if (aboveY===null || firstCam){ if (aerRestore){ aboveY=aerRestore.y; aerLift=aerRestore.lift; aerRestore=null; } else { aboveY=eyeY; aerLift=0; } }
-    const ty=aboveY+1.2, cx=player.x+Math.sin(yaw)*Math.cos(pitch)*dist, cz=player.z+Math.cos(yaw)*Math.cos(pitch)*dist, cy=ty+Math.sin(pitch)*dist;
-    if (dt>0){ const h=gullTopAt(cx,cz);
-      // it rises only where the camera would otherwise meet the ground or a building, and settles back down only
-      // while the view is moving, so that a view left alone holds its height
-      const want=Math.max(0,h+1.5-cy), mv=player.x+','+player.z+','+yaw+','+pitch+','+dist+','+aboveY, moved=mv!==aerMoved; aerMoved=mv;
-      if (want>aerLift || moved) aerLift+=(want-aerLift)*(1-Math.exp(-dt*(want>aerLift?1.6:0.5))); }
-    const lift=Math.max(aerLift,heightAt(cx,cz)+0.5-cy);
-    camTarget.set(player.x,ty+lift,player.z);
-    camPos.set(cx,cy+lift,cz);
-    camera.position.copy(camPos); camLookAt(camTarget); if (aerUp>0) camera.rotateX(aerUp); }
+    else { dist=Math.max(7,flyY-flyGround(player.x,player.z)); camPos.set(player.x,flyY,player.z); camera.position.copy(camPos); camera.rotation.set(fpPitch,yaw,0,'YXZ'); }
     // the view widens with the zoom: fog, far plane and sea grow so nothing is clipped
     const far=Math.max(3600,dist*6), fogFar=Math.max(1800,dist*4), near=Math.max(0.3,dist*0.004);
     if (camera.far!==far||camera.near!==near){ camera.far=far; camera.near=near; camera.updateProjectionMatrix(); }
@@ -17525,68 +17720,9 @@ function aerCamera(dt,moving){
     if (aerFly && voy && voy.high){ scene.fog.near=0.5; scene.fog.far=1; }
     sea.scale.setScalar(Math.max(1,dist*8/9000));
   camera.updateMatrixWorld(); }
-/* ---------- the bird's-eye view: moving over the land and turning the view ----------
-   The land is held under the pointer: a drag with the left button (one finger on a touch screen) carries it with the
-   pointer, the point first touched staying under it, and two fingers on a trackpad move it as the drag does. The
-   wheel, a pinch on a trackpad and two fingers on a touch screen zoom towards the point under the pointer or between
-   the fingers. A drag with the right button, or with Shift, Alt or Ctrl held, turns the view about the point it looks
-   at (across) and tilts it (up and down), from looking straight down to nearly level; on a touch screen two fingers
-   turn it as they twist and tilt it as they slide up or down together. W A S D move the view, Q and E (or the left
-   and right arrows) turn it, the up and down arrows tilt it (with Shift, raise and lower it) and + and − zoom; Shift
-   moves faster. A double click (a
-   double tap) goes down to the ground there. */
-const AER_PMIN=0.06, AER_PMAX=1.5;
-const aer={drag:null,touch:new Map(),one:null,two:null,tapT:0,tapX:0,tapY:0,t0:0,moved:0};
-function aerRay(cx,cy){ const r=canvas.getBoundingClientRect(); _rp.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1); camera.updateMatrixWorld(); _ray.setFromCamera(_rp,camera); _ray.ray.origin.add(ORIGIN); return _ray.ray; }
-// the point of the ground or the sea under a point of the screen, or null where the line of sight passes over the land
-function aerGround(cx,cy){ const R=aerRay(cx,cy), o=R.origin, d=R.direction; if (d.y>-1e-4) return null;
-  const st=Math.max(0.5,dist/200), reach=Math.min(camera.far,dist*12+800), above=t=>o.y+d.y*t-Math.max(tideY,heightAt(o.x+d.x*t,o.z+d.z*t));
-  let a=0, b=-1; for (let t=st;t<reach;t+=st) if (above(t)<=0){ a=t-st; b=t; break; }
-  if (b<0) return null; for (let k=0;k<10;k++){ const m=(a+b)/2; if (above(m)>0) a=m; else b=m; }
-  return {x:o.x+d.x*b,y:o.y+d.y*b,z:o.z+d.z*b}; }
-// where the line of sight through a point of the screen meets the level y
-function aerAtLevel(cx,cy,y){ const R=aerRay(cx,cy), o=R.origin, d=R.direction; if (d.y>-1e-4) return null; const t=(y-o.y)/d.y; return t>0?{x:o.x+d.x*t,z:o.z+d.z*t}:null; }
-function aerShift(dx,dz){ if (!Number.isFinite(dx)||!Number.isFinite(dz)) return; player.x+=dx; player.z+=dz; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; aerCamera(0,true); }
-// the point P is brought back under the screen point (cx,cy)
-function aerHold(P,cx,cy){ if (!P) return;
-  // (repeated, as the camera may rise or fall over the ground where the view has moved to)
-  for (let k=0;k<4;k++){ const Q=aerAtLevel(cx,cy,P.y); if (!Q) return; const dx=P.x-Q.x, dz=P.z-Q.z; if (Math.hypot(dx,dz)<0.02) return; aerShift(dx,dz); } }
-// (in Orbital mode the near world is drawn flat, and the bird's-eye view keeps low enough for it to hold, AER_MAX)
+// (in Orbital mode the near world is drawn flat, and flight keeps low enough for it to hold, AER_MAX)
 const AER_MAX=ORBITAL?5200:60000;
-function aerZoom(f,cx,cy){ const P=cx==null?null:aerGround(cx,cy); dist=clamp(dist*f,7,AER_MAX); aerCamera(0,true); if (P) aerHold(P,cx,cy); }
-function aerOrbit(dx,dy){ yaw-=dx*0.005; pitch=clamp(pitch+dy*0.005,AER_PMIN,AER_PMAX); aerUp=0; aerCamera(0,true); }
-canvas.addEventListener('mousedown',e=>{ if (mode!=='above'||aerFly) return;
-  aer.drag={x:e.clientX,y:e.clientY,orbit:e.button!==0||e.shiftKey||e.altKey||e.ctrlKey}; if (!aer.drag.orbit) aer.drag.P=aerGround(e.clientX,e.clientY); });
-addEventListener('mouseup',()=>{ aer.drag=null; });
-// touch: one finger holds the land; two pinch to zoom, twist to turn and slide up or down together to tilt
-function aerTouchSet(){ const L=[...aer.touch.values()];
-  aer.one=L.length===1?{P:aerGround(L[0].x,L[0].y)}:null;
-  aer.two=L.length>=2?{mx:(L[0].x+L[1].x)/2,my:(L[0].y+L[1].y)/2,d:Math.hypot(L[0].x-L[1].x,L[0].y-L[1].y),a:Math.atan2(L[1].y-L[0].y,L[1].x-L[0].x)}:null; }
-function aerTouchStart(e){ for (const t of e.changedTouches) aer.touch.set(t.identifier,{x:t.clientX,y:t.clientY});
-  if (aer.touch.size===1){ aer.t0=performance.now(); aer.moved=0; } else aer.moved=1e9; aerTouchSet(); }
-function aerTouchMove(e){ for (const t of e.changedTouches){ const q=aer.touch.get(t.identifier); if (q){ aer.moved+=Math.hypot(t.clientX-q.x,t.clientY-q.y); q.x=t.clientX; q.y=t.clientY; } }
-  const L=[...aer.touch.values()];
-  if (L.length===1 && aer.one) aerHold(aer.one.P,L[0].x,L[0].y);
-  else if (L.length>=2 && aer.two){ const T=aer.two, mx=(L[0].x+L[1].x)/2, my=(L[0].y+L[1].y)/2, d=Math.hypot(L[0].x-L[1].x,L[0].y-L[1].y), a=Math.atan2(L[1].y-L[0].y,L[1].x-L[0].x);
-    let da=a-T.a; if (da>Math.PI) da-=2*Math.PI; if (da<-Math.PI) da+=2*Math.PI;
-    if (d>1) aerZoom(T.d/d,mx,my);
-    yaw+=da; pitch=clamp(pitch+(my-T.my)*0.006,AER_PMIN,AER_PMAX); aerUp=0; aerCamera(0,true);
-    aer.two={mx,my,d,a}; } }
-function aerTouchEnd(e){ let tap=null;
-  for (const t of e.changedTouches){ if (aer.touch.size===1 && aer.moved<12 && performance.now()-aer.t0<300) tap=t; aer.touch.delete(t.identifier); }
-  // a double tap goes down to the ground there
-  if (tap){ const now=performance.now(); if (now-aer.tapT<350 && Math.hypot(tap.clientX-aer.tapX,tap.clientY-aer.tapY)<30){ aer.tapT=0; aerGoDown(tap.clientX,tap.clientY); } else { aer.tapT=now; aer.tapX=tap.clientX; aer.tapY=tap.clientY; } }
-  aerTouchSet(); }
-function aerGoDown(cx,cy){
-  const r=canvas.getBoundingClientRect(); _rp.set((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1); _ray.setFromCamera(_rp,camera); _ray.ray.origin.add(ORIGIN);
-  const o=_ray.ray.origin, d=_ray.ray.direction; if (d.y>=0) return;
-  // march along the ray to the ground or the sea, then close in on the crossing
-  const st=Math.max(0.5,dist/300), above=t=>o.y+d.y*t-Math.max(tideY,heightAt(o.x+d.x*t,o.z+d.z*t));
-  let a=0, b=-1; for (let t=st;t<camera.far;t+=st) if (above(t)<=0){ a=t-st; b=t; break; }
-  if (b<0) return;
-  for (let k=0;k<12;k++){ const m=(a+b)/2; if (above(m)>0) a=m; else b=m; }
-  goDownAt(o.x+d.x*b,o.z+d.z*b,d,1.5); }
-// The player is brought to the ground at (x, z), seen along the direction d, from the bird's-eye view or through the
+// The player is brought to the ground at (x, z), seen along the direction d, from flight or through the
 // telescope: the camera flies from where it is to the eye of the player standing there, over dur seconds
 function goDownAt(x,z,d,dur){
   if (ORBITAL) return goDownAtRing(x,z,d,dur);
@@ -17737,13 +17873,9 @@ function teleGoFar(P,D){
   voyBegin(Q.X,Q.Z,Math.max(0,gq));
   return true; }
 // through the telescope the mouse is captured, so the double click is taken from two presses of its left button
-canvas.addEventListener('contextmenu',e=>{ if (mode==='above') e.preventDefault(); });
 addEventListener('mousemove',e=>{
   const locked=document.pointerLockElement===canvas; if (!locked&&!dragging) return;
   const dx=locked?e.movementX:e.clientX-lx, dy=locked?e.movementY:e.clientY-ly; lx=e.clientX; ly=e.clientY; const k=PHOTO.lookScale();
-  // (in the bird's-eye view the drag holds the land, or turns and tilts the view: see aerOrbit)
-  if (mode==='above'&&!aerFly){ const D=aer.drag; if (!D) return;
-    if (D.orbit) aerOrbit(e.clientX-D.x,e.clientY-D.y); else aerHold(D.P,e.clientX,e.clientY); D.x=e.clientX; D.y=e.clientY; return; }
   look(dx*k,dy*k);
 });
 const cam={y:null,head:0}, chase={d:34,yaw:0,pitch:0.32,fresh:true,lift:0}, _cv=new THREE.Vector3();
@@ -17805,7 +17937,7 @@ function ferryView(){
   if (feChase){ feChase=false; fe.lv=0; fe.lx=0; fe.lz=FZE-2; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD0; fe.yaw=0; toast('View','Deck view'); return; }
   feChase=false; feHelm=true; fe.lv=2; fe.lx=0; fe.lz=FWZ+1.3-1.5; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD1; fe.yaw=0; fe.pitch=-0.12; toast('View','Wheelhouse view'); }
 // 3 boards the nearest ferry, and again steps ashore from any of its views
-function toggleFerry(){ if (mode==='ferry'||ridden){ sit=null; leaveFerry(mode==='above'?'above':prevModeF,true); } else boardFerry(); }
+function toggleFerry(){ if (mode==='ferry'||ridden){ sit=null; leaveFerry(prevModeF,true); } else boardFerry(); }
 function enterFerry(F,lx,lz){
   const same=ridden===F; ridden=F; mode='ferry'; fe.lx=lx; fe.lz=lz; fe.lv=0; if (!same) fe.ey=FD0;
   scene.fog.near=90; scene.fog.far=1500; sky.visible=true;
@@ -17820,7 +17952,7 @@ function boardFerry(){
   for (const G of ferries){ if (!G.R) continue; const d=Math.hypot(G.m.position.x-player.x,G.m.position.z-player.z); if (d<best){ best=d; F=G; } }
   if (!F) return;
   if (riding()) leaveTrain(prevMode);
-  prevModeF=mode==='above'?'above':'street';
+  prevModeF='street';
   if (document.pointerLockElement) document.exitPointerLock();
   fe.yaw=0; fe.pitch=-0.06; enterFerry(F,0.9,FL/2-5.4);
 }
@@ -17835,7 +17967,6 @@ function leaveFerry(to,wait){ feChase=false;
   const J=F.R.jetty, sx=st?J.nx:F.R.P.x-qx, sz=st?J.nz:F.R.P.z-qz;
   mode='street'; yaw=Math.atan2(-sx,-sz); fpPitch=-0.08;
   camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
-  if (to==='above') toggleView();
   if (wait) homeTravel();   // the far landing's blocks may not be built yet: the player waits on them, as on a return to the start
 }
 // walking along the gangway: past its middle the passenger is aboard, and beyond its far end ashore
@@ -17858,7 +17989,9 @@ function gangwayStep(){
 // and the gangways between coaches, and steps out again through an open door; the eye is carried by the coach
 const co={car:1,lx:0,lz:0,yaw:0,pitch:0}, _cm=new THREE.Matrix4(), _cvv=new THREE.Vector3();
 function coachValid(lx,lz){
-  const a=Math.abs(lz), b=Math.abs(lx), W2=CW/2-0.5;
+  const a=Math.abs(lz), b=Math.abs(lx), W2=CW/2-0.5, sw=train.cars[co.car].sw;
+  // the doorways in the end walls and the partitions are passed only while their doors stand open
+  if (sw) for (const D of sw) if (Math.sign(lz)===D.e && Math.abs(lz-D.zd)<0.3 && D.open<0.9) return false;
   if (a>CL/2-0.25) return b<0.2;                                   // the gangway door in the end wall
   if (a>=CWZ+0.25) return b<=W2 || (doorOpen>0.85 && Math.sign(lx)===train.cars[co.car].pside && Math.abs(a-CDZ)<CDW/2-0.15 && b<=CW/2+1.0);   // vestibule, and an open doorway on the platform's side
   if (a<=CWZ-0.25) return b<=0.14;                                 // the aisle between the seats
@@ -18506,30 +18639,18 @@ function tunnelLight(dt,on,RT=rideTrain()){
 function look(dx,dy){
   // through the telescope the mouse turns the view less, so that the scene moves across the eyepiece at the usual rate
   if (TELE.on){ const s=Math.tan(camera.fov*Math.PI/360)/Math.tan(TELE.base*Math.PI/360); dx*=s; dy*=s; }
-  if (mode==='dinghy'){ dgyLook.yaw-=dx*0.0026; dgyLook.pitch=clamp(dgyLook.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='coach'){ co.yaw-=dx*0.0026; co.pitch=clamp(co.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='ferry' && feChase){ feLook.yaw-=dx*0.004; feLook.pitch=clamp(feLook.pitch+dy*0.003,0.02,1.3); return; } if (mode==='ferry'){ fe.yaw-=dx*0.0026; fe.pitch=clamp(fe.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='chase'){ chase.yaw-=dx*0.004; chase.pitch=clamp(chase.pitch+dy*0.003,0.02,1.3); return; } if (mode==='follow'){ FOL.yaw-=dx*0.004; FOL.pitch=clamp(FOL.pitch+dy*0.003,-0.3,1.3); return; } if (mode==='train'){ tYaw=clamp(tYaw-dx*0.0026,-2.6,2.6); tPitch=clamp(tPitch-dy*0.0026,-1,1); return; } if (mode==='above'&&!aerFly){ aerOrbit(dx*1.25,dy*1.25); } else { const pl=mode==='swim'||aerFly?1.5:1.2; yaw-=dx*0.0026; fpPitch=clamp(fpPitch-dy*0.0026,-pl,pl); } }
-// bird's-eye: the wheel and a pinch zoom towards the pointer; two fingers on a trackpad move the land with them, and
-// with Shift or Alt held turn and tilt the view. Safari gives a trackpad's pinch and twist as gestures of their own
-let aerGest=null;
-canvas.addEventListener('gesturestart',e=>{ if (mode!=='above'||aerFly) return; e.preventDefault(); aerGest={s:1,r:0}; });
-canvas.addEventListener('gesturechange',e=>{ if (mode!=='above' || aerFly || !aerGest) return; e.preventDefault();
-  if (e.scale>0) aerZoom(aerGest.s/e.scale,e.clientX,e.clientY);
-  yaw+=(e.rotation-aerGest.r)*Math.PI/180; aerCamera(0,true); aerGest={s:e.scale,r:e.rotation}; });
-canvas.addEventListener('gestureend',e=>{ if (aerGest){ e.preventDefault(); aerGest=null; } });
-canvas.addEventListener('wheel',e=>{ e.preventDefault(); if (mode!=='above'||aerFly) return;
-  if (e.shiftKey||e.altKey){ aerOrbit(e.deltaX||0,e.deltaY||0); return; }
-  if (e.ctrlKey){ if (aerGest) return; aerZoom(Math.exp(clamp(e.deltaY,-60,60)*0.012),e.clientX,e.clientY); return; }
-  const mouseWheel=e.deltaMode===1 || (e.deltaX===0 && Math.abs(e.deltaY)>=50 && Math.abs(e.deltaY%1)<1e-6 && Math.abs(e.deltaY)%10===0);
-  if (mouseWheel){ aerZoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?33:1),-150,150)*0.0012),e.clientX,e.clientY); return; }
-  aerHold(aerGround(e.clientX,e.clientY),e.clientX-e.deltaX,e.clientY-e.deltaY); },{passive:false});
+  if (mode==='dinghy'){ dgyLook.yaw-=dx*0.0026; dgyLook.pitch=clamp(dgyLook.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='coach'){ co.yaw-=dx*0.0026; co.pitch=clamp(co.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='ferry' && feChase){ feLook.yaw-=dx*0.004; feLook.pitch=clamp(feLook.pitch+dy*0.003,0.02,1.3); return; } if (mode==='ferry'){ fe.yaw-=dx*0.0026; fe.pitch=clamp(fe.pitch-dy*0.0026,-1.1,1.1); return; } if (mode==='chase'){ chase.yaw-=dx*0.004; chase.pitch=clamp(chase.pitch+dy*0.003,0.02,1.3); return; } if (mode==='follow'){ FOL.yaw-=dx*0.004; FOL.pitch=clamp(FOL.pitch+dy*0.003,-0.3,1.3); return; } if (mode==='train'){ tYaw=clamp(tYaw-dx*0.0026,-2.6,2.6); tPitch=clamp(tPitch-dy*0.0026,-1,1); return; } const pl=mode==='swim'||aerFly?1.5:1.2; yaw-=dx*0.0026; fpPitch=clamp(fpPitch-dy*0.0026,-pl,pl); }
+// the wheel does not scroll the page (the telescope's magnification takes it in a listener of its own)
+canvas.addEventListener('wheel',e=>{ e.preventDefault(); },{passive:false});
 const joyEl=document.getElementById('joy'); const joy={id:null,x:0,y:0,ox:0,oy:0}; let lookTouch=null;
-canvas.addEventListener('touchstart',e=>{ if (mode==='above'&&!aerFly){ aerTouchStart(e); e.preventDefault(); return; } for (const t of e.changedTouches){
+canvas.addEventListener('touchstart',e=>{ for (const t of e.changedTouches){
   if (t.clientX<innerWidth*0.45&&joy.id===null){ joy.id=t.identifier; joy.ox=t.clientX; joy.oy=t.clientY; joyEl.hidden=false; joyEl.style.left=t.clientX+'px'; joyEl.style.top=t.clientY+'px'; }
   else if (lookTouch===null) lookTouch={id:t.identifier,x:t.clientX,y:t.clientY,sx:t.clientX,sy:t.clientY,t0:performance.now()}; } e.preventDefault(); },{passive:false});
-canvas.addEventListener('touchmove',e=>{ if (mode==='above'&&!aerFly){ aerTouchMove(e); e.preventDefault(); return; } for (const t of e.changedTouches){
+canvas.addEventListener('touchmove',e=>{ for (const t of e.changedTouches){
   if (t.identifier===joy.id){ let dx=t.clientX-joy.ox, dy=t.clientY-joy.oy; const l=Math.hypot(dx,dy), m=50; if (l>m){dx*=m/l;dy*=m/l;}
     joy.x=dx/m; joy.y=dy/m; joyEl.firstElementChild.style.transform=`translate(${dx}px,${dy}px)`; }
   else if (lookTouch&&t.identifier===lookTouch.id){ look((t.clientX-lookTouch.x)*1.4,(t.clientY-lookTouch.y)*1.4); lookTouch.x=t.clientX; lookTouch.y=t.clientY; } } e.preventDefault(); },{passive:false});
-const endTouch=e=>{ if (aer.touch.size){ aerTouchEnd(e); if (mode==='above'&&!aerFly) return; } for (const t of e.changedTouches){ if (t.identifier===joy.id){ joy.id=null; joy.x=joy.y=0; joyEl.hidden=true; joyEl.firstElementChild.style.transform=''; }
+const endTouch=e=>{ for (const t of e.changedTouches){ if (t.identifier===joy.id){ joy.id=null; joy.x=joy.y=0; joyEl.hidden=true; joyEl.firstElementChild.style.transform=''; }
   if (lookTouch&&t.identifier===lookTouch.id){
     // a short tap, hardly moved, on a dinghy within 100 m takes her helm, as 6 does beside her
     if (performance.now()-lookTouch.t0<350 && Math.hypot(t.clientX-lookTouch.sx,t.clientY-lookTouch.sy)<14) tapDinghy(t.clientX,t.clientY);
@@ -18557,7 +18678,9 @@ function leaveCoach(to){ if (sit) sit=null; mode='train'; rideGoods=false; cam.y
 function toggleTrain(){ if (ridden) leaveFerry(prevModeF);
   if (mode==='coach' && coachFrom!==null){ leaveCoach(); return; }
   if (riding() && !rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
-  if (riding() && rideGoods) leaveTrain(prevMode); ride('train','pass'); cabFront=true; toast('View','Forward view'); }
+  if (riding() && rideGoods) leaveTrain(prevMode); ride('train','pass'); cabFront=true; toast('View','Forward view');
+  // a train standing at a station leaves 2 s later (its doors closing meanwhile), rather than waiting out its time
+  if (train.wait>2) train.wait=2; }
 function trainSeat(){
   const i=Math.min(1,train.cars.length-1), m=train.cars[i].m, q=windowSeat(COACH_SEATS);
   yaw=m.rotation.y+Math.PI; fpPitch=-0.05;
@@ -18566,7 +18689,9 @@ function trainSeat(){
   // sitting down needs the eye placed in the coach, which the next frame does
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ if (mode==='coach' && !sit) sitWindow('coach',q,[0,q.z,1.3]); })); }
 function toggleGoods(){ if (ridden) leaveFerry(prevModeF); if (mode==='coach' && coachFrom!==null) leaveCoach(); if (riding() && rideGoods){ chase.side=false; leaveTrain(prevMode); return; }
-  const pm=riding()?prevMode:mode==='above'?'above':'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; cabFront=true; toast('View','Forward view'); }
+  const pm=riding()?prevMode:'street'; jumpToGoods(); if (!goods.R) return; ride('train','goods'); prevMode=pm; cabFront=true; toast('View','Forward view');
+  // a goods train waiting at a quay, or anywhere on its way, leaves 2 s later rather than waiting out its time
+  if (goods.wait>2) goods.wait=2; }
 // 0 with a train steps through its views: the view from the track just ahead of the locomotive, which a ride starts in,
 // the cab, in the passenger train a window seat in the first coach, following from behind and the trackside view, and
 // back to the forward view of the same train. Away from a train it follows the nearer one
@@ -18633,7 +18758,7 @@ function roofClear(RT,p,margin){ let y=-1e9;
     y=Math.max(y,m.position.y+4.2-Math.tan(m.rotation.x)*al+margin); }
   return y; }
 function ride(kind,which){
-  if (!riding()){ prevMode=mode==='above'?'above':'street'; cam.y=null;
+  if (!riding()){ prevMode='street'; cam.y=null;
     const gl=goods.R&&goods.cars[goods.lead?goods.cars.length-1:0].m.position, pl=leadCar().m.position;
     rideGoods=which?which==='goods'&&!!gl:!!gl && Math.hypot(gl.x-player.x,gl.z-player.z)<Math.hypot(pl.x-player.x,pl.z-player.z);
     if (!rideGoods && Math.abs(train.x-player.x)>250){ train.x=player.x; train.v=train.sp*0.6; train.wait=0; }
@@ -18652,37 +18777,27 @@ function leaveTrain(to){
   if (best){ player.x=best[0]; player.z=best[1]; player.y=best[2]; } player.vy=0; eyeY=null;
   mode='street'; sky.visible=true; tunnelK=0; for (const c of T.cars) c.m.visible=true; yaw=Math.atan2(-Math.sin(T.lead.rotation.y),-Math.cos(T.lead.rotation.y));
   scene.fog.near=90; scene.fog.far=1500; camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
-  if (to==='above') toggleView();
 }
+// back to the street from flight, or from a view aboard: the dinghy is left afloat where she is, a creature followed
+// is left for the place the player stood, and a train is stepped down from. (It once changed between the street and a
+// bird's-eye view, which has been withdrawn: 2 now takes off and lands, as Space twice does.)
 function toggleView(){
   if (mode==='coach') return;
   aerFly=false;
-  // sailing, the bird's-eye view leaves the dinghy where she is, afloat, and rises over her as the ordinary view does,
-  // high enough to fly over the water, so that the view can be moved and a double click goes anywhere
-  if (sailD){ const head=sailD.state.head;
-    if (mode==='dinghy'){ dinghyAshore(true); startAscent(dgyLook.pitch); mode='above'; dist=heightAt(player.x,player.z)<0?80:45; descent.t=-1;
-      scene.fog.near=160; scene.fog.far=Math.max(1800,dist*4); camera.fov=31; camera.updateProjectionMatrix(); glowScale(); yaw=head+Math.PI+dgyLook.yaw; aboveY=null; firstCam=true;
-      if (document.pointerLockElement) document.exitPointerLock(); return; }
-    // (the view from above that followed the boat, before this change, is left the same way)
-    dinghyAshore(true); }
+  if (sailD) dinghyAshore(true);
   if (mode==='follow'){ followLeave(); return; }
   if (riding()){ leaveTrain('street'); return; }
-  // aboard a ferry the bird's-eye view follows the passenger on deck, and returns to the deck
-  if (ridden){ if (mode==='ferry'){ startAscent(fe.pitch); mode='above'; dist=45; scene.fog.near=160; scene.fog.far=1800; camera.fov=31; camera.updateProjectionMatrix(); glowScale(); yaw=ridden.head+Math.PI+fe.yaw; firstCam=true; }
-    else { mode='ferry'; enterFerry(ridden,fe.lx,fe.lz); } return; }
-  if (mode!=='above') startAscent(fpPitch); else ascent.t=-1;
-  mode=mode==='above'?'street':'above'; descent.t=-1;
-  aboveY=null;
-  if (mode==='above') dist=45;   // always rise to a low view over the player, whatever the zoom was before
-  scene.fog.near=mode==='above'?160:90; scene.fog.far=mode==='above'?1800:1500;
-  camera.fov=mode==='above'?31:70; camera.updateProjectionMatrix(); glowScale();
-  if (mode==='above'&&document.pointerLockElement) document.exitPointerLock();
+  if (ridden && mode==='above'){ mode='ferry'; enterFerry(ridden,fe.lx,fe.lz); return; }
+  if (mode!=='above') return;
+  mode='street'; ascent.t=descent.t=-1;
+  scene.fog.near=90; scene.fog.far=1500;
+  camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
 }
 /* ---------- flight ----------
    Space pressed twice in quick succession takes off from wherever the view is, on foot, in the water, aboard anything
-   or from the bird's-eye view, and pressed twice again lands. The flight is seen from the eye: it is a first-person
-   form of the bird's-eye view (mode 'above' with aerFly set), its distance (dist) being the height above the ground,
-   so that the land below is drawn as the bird's-eye view draws it from that height. The mouse looks about; W and S
+   and pressed twice again lands; 9 does the same. The flight is seen from the eye: it is mode 'above' with aerFly set
+   (the mode of the bird's-eye view, since withdrawn), its distance (dist) being the height above the ground, so that
+   the land below is drawn as it would be seen from that height. The mouse looks about; W and S
    (or the up and down arrows) fly forward and back the way the view looks, up and down included, A and D sideways,
    Space rises and Z descends (as do the up and down arrows with Shift, straight up and down), Shift goes three times as fast and, on a Mac, Shift with Ctrl ten times (elsewhere Ctrl
    with W closes the browser's tab or window, and a page cannot prevent it). The pace grows with the height, from
@@ -18700,7 +18815,7 @@ function flyStart(){
   if (TELE.on) teleLower(); sit=null;
   if (mode!=='street') leaveModes();
   if (mode!=='street') return;   // (should anything have kept the player from leaving it)
-  mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0; aer.drag=null; aer.touch.clear(); aer.one=aer.two=null; crouch=false;
+  mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0; crouch=false;
   player.x=P.x; player.z=P.z; player.y=Math.max(heightAt(P.x,P.z),tideY); player.vy=0; eyeY=player.y;
   flyY=clamp(P.y,flyGround(P.x,P.z)+1.6,flyGround(P.x,P.z)+FLY_MAX);
   yaw=Math.atan2(-D.x,-D.z); fpPitch=Math.asin(clamp(D.y,-1,1));
@@ -18727,7 +18842,7 @@ function flyStep(dt,mx,mz){
   const sp=Math.max(8,(flyY-g0)*0.6)*(sh&&ct?10:sh?3:1), cp=Math.cos(fpPitch);
   // forward is the way the view looks, as the camera is turned (rotation fpPitch, yaw in the order YXZ)
   const fx=-Math.sin(yaw)*cp, fy=Math.sin(fpPitch), fz=-Math.cos(yaw)*cp, rx=Math.cos(yaw), rz=-Math.sin(yaw);
-  // the up and down arrows with Shift raise and lower the eye at the bird's-eye view's pace, which Shift does not treble
+  // the up and down arrows with Shift raise and lower the eye at a pace growing with the height, which Shift does not treble
   const ak=sh?(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0):0;
   const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, vy=(fy*mz+up)*sp+ak*Math.max(8,(flyY-g0)*0.6);
   player.x+=vx*dt; player.z+=vz*dt; flyY+=vy*dt;
@@ -18966,7 +19081,6 @@ function sceneState(){
     else { const i=(sit.fr==='coach'?(train.cars[co.car].loco?LOCO.seats:COACH_SEATS):FERRY_SEATS).indexOf(s); if (i>=0) o.x=[i,sr2(sit.L0)]; } };
   const ret=R=>{ if (R) o.r=[...P(R.x,R.y,R.z),sr2(R.yaw)]; };
   if (flying()){ o.m='fly'; o.l=[...A(yaw,fpPitch),sr1(flyY)]; }   // (a page that does not know flight opens it on foot, looking the same way)
-  else if (mode==='above'){ o.m='above'; o.l=[sr2(yaw),sr2(pitch),Math.round(dist),sr2(aerUp)]; if (aboveY!==null) o.l.push(sr1(aboveY),sr1(aerLift)); if (ridden) Fy(); }
   else if (mode==='swim'){ const S=swimmer.state; o.m='swim'; o.p=P(S.x,S.y,S.z); o.l=[...A(yaw,fpPitch),S.under?1:0]; ret(uwReturn); }
   else if (mode==='train'||mode==='chase'){
     if (rideGoods){ if (!goods.R){ o.m='walk'; o.l=A(yaw,fpPitch); return o; } G(); } else T(); o.g=rideGoods?1:0;
@@ -19027,7 +19141,7 @@ async function goThereBuild(o){
   o={...o}; delete o.z; paused=false; lastClock=null;
   seeding=true; soundFadeOut(600);
   try{
-    const W='Travelling back…', show=k=>seedShow(k,W,false);
+    const W='Travelling', show=k=>seedShow(k,W,false);
     show(0.03); if (window.__goThere) window.__goThere.place(); await nextPaint();
     for (const k in keys) keys[k]=false;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -19125,12 +19239,8 @@ function sceneRestore(o){
   // a seat in a coach or the ferry, taken at once rather than eased into
   const seatIn=(fr,list,home)=>{ const s=list[N(o.x,0,-1)]; if (!Array.isArray(o.x) || !s) return;
     const [L,p]=sitLookGet(fr); sitKey({s,fr,home}); if (!sit) return; sit.L0=N(o.x,1,sit.L0); sitLookSet(fr,L,p); sit.k=1; };
-  if (m==='above'){
-    if (F){ deck(); toggleView(); } else { walk(); toggleView(); }
-    yaw=N(l,0,yaw); pitch=clamp(N(l,1,0.25),0.06,1.5); dist=clamp(N(l,2,45),7,AER_MAX); aerUp=clamp(N(l,3),0,1.2);
-    ascent.t=descent.t=-1; firstCam=true; aboveY=null;
-    // the height the view stood at and its lift over the ground, where the scene records them
-    aerRestore=l.length>=6 && Number.isFinite(+l[4]) ? {y:+l[4],lift:Math.max(0,N(l,5))} : null; }
+  // (a scene recorded in the bird's-eye view, since withdrawn, opens on foot or on the ferry's deck, facing the same way)
+  if (m==='above'){ if (F) deck(); else { walk(); yaw=N(l,0,yaw); fpPitch=0; } }
   else if (m==='fly'){ walk(); mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0;
     fpPitch=clamp(N(l,1),-1.5,1.5); { const g=flyGround(player.x,player.z); flyY=clamp(N(l,2,g+50),g+1.6,g+FLY_MAX); }
     player.y=Math.max(heightAt(player.x,player.z),tideY); eyeY=player.y; camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); }
@@ -19168,8 +19278,11 @@ function sceneRestore(o){
     // the creature was (over the water, where a walker would fall in) until one is there, for up to four seconds, and
     // then follows the nearest one; failing that, the player is set down at the place to return to
     const R=Array.isArray(o.r)?{x:N(o.r,0),y:N(o.r,1),z:N(o.r,2),yaw:N(o.r,3)}:{x:player.x,y:player.y,z:player.z,yaw};
-    mode='street'; yaw=R.yaw; fpPitch=0; toggleView(); dist=120; ascent.t=-1; firstCam=true;
-    let k=0; const go=()=>{ if (mode!=='above') return; k++;
+    // (the wait is in flight, 120 m above the place, looking down over it)
+    player.x=R.x; player.z=R.z; player.y=Math.max(heightAt(R.x,R.z),tideY); eyeY=player.y; yaw=R.yaw; fpPitch=-0.6;
+    mode='above'; aerFly=true; ascent.t=descent.t=-1; aerUp=0; flyY=flyGround(R.x,R.z)+120;
+    camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); firstCam=true;
+    let k=0; const go=()=>{ if (!flying()) return; k++;
       if (k<240 && (k<45 || followTarget(m)===null)){ requestAnimationFrame(go); return; }
       followKey(m); if (mode!=='follow'){ mode='street'; followBack(R); return; }
       FOL.yaw=N(l,0); FOL.pitch=clamp(N(l,1,0.15),-0.3,1.3); FOL.d=clamp(N(l,2,6),4,120); FOL.ret=R; };
@@ -19236,9 +19349,11 @@ function updateHUD(){
   pk.textContent=info.label; pn.textContent=info.name; pd.textContent=info.desc;
 }
 
-/* ================= tilt-shift (bird's-eye view only) ================= */
-// The scene is rendered off-screen, then blurred horizontally and vertically with a radius that grows
-// away from a horizontal band of sharp focus through the player, which reads as a miniature model.
+/* ================= tilt-shift (every view) ================= */
+// The scene is rendered off-screen, then blurred horizontally and vertically with a radius that grows away from a
+// horizontal band of sharp focus across the middle of the picture (fitted to the train when it is chased), which reads
+// as a miniature model. It applies in every view while it is set, the views in and under the water included; only
+// the camera's lens (C), which has its own depth of field, draws without it.
 let tiltShift=false;
 try{ tiltShift=localStorage.getItem('borgo-tilt')==='1'; }catch(_){}
 function setTilt(on){ tiltShift=on;  try{ localStorage.setItem('borgo-tilt',on?'1':'0'); }catch(_){} }
@@ -19261,6 +19376,11 @@ const postMat=new THREE.ShaderMaterial({uniforms:postU,depthTest:false,depthWrit
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`});
+// the same blur for a picture already tone-mapped and encoded as the canvas is (the frame the water draws)
+const postMatEnc=new THREE.ShaderMaterial({uniforms:postU,depthTest:false,depthWrite:false,vertexShader:postMat.vertexShader,
+  fragmentShader:postMat.fragmentShader.replace('#include <tonemapping_fragment>','').replace('#include <colorspace_fragment>','')});
+// the water's frame, drawn into a target that three.js treats as it treats the canvas
+const rtDive=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true}); rtDive.isXRRenderTarget=true; rtDive.texture.colorSpace=THREE.SRGBColorSpace; rtDive.texture.internalFormat='RGBA8';
 const postScene=new THREE.Scene(), postCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const postQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat); postScene.add(postQuad);
 
@@ -19551,13 +19671,18 @@ function render0(){
 function diveRender(){
   if (window.__diveNoSplit){   // for tests: the plain frame above the water, to compare with the split's upper half
     const u=UW.uniforms.uUnderOn.value; UW.uniforms.uUnderOn.value=0; try { renderMain(); } finally { UW.uniforms.uUnderOn.value=u; } return true; }
-  if (UW.lens!=='under') return UW.render(renderer,scene,camera,diveAbove);
-  const v=[farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]; farMesh.visible=farGlow.visible=outMesh.visible=sky.visible=false;
-  try { return UW.render(renderer,scene,camera,diveAbove); } finally { [farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]=v; } }
+  let out=null;
+  if (tiltShift){ renderer.getDrawingBufferSize(_sz); out=rtDive; if (out.width!==_sz.x||out.height!==_sz.y) out.setSize(_sz.x,_sz.y); }
+  let done=false;
+  if (UW.lens!=='under') done=UW.render(renderer,scene,camera,diveAbove,out);
+  else { const v=[farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]; farMesh.visible=farGlow.visible=outMesh.visible=sky.visible=false;
+    try { done=UW.render(renderer,scene,camera,diveAbove,out); } finally { [farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]=v; } }
+  if (done && out){ const inf=renderer.info.render, calls=inf.calls, tris=inf.triangles; tiltPasses(out.texture,postMatEnc); inf.calls=calls; inf.triangles=tris; }
+  return done; }
 // the camera, while it is raised, draws the frame through its lens instead
 const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>sndPlay('camera_shutter','held',null),quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),
   // the mouse captured again on leaving the gallery, where the view it returns to is steered by it
-  onGalleryClose:()=>{ if (started && !TOUCH && !PHOTO.on && (mode!=='above'||aerFly) && document.pointerLockElement!==canvas) lockPointer(); },onCopy:ok=>toast('Picture',ok?'Copied to the clipboard':'Could not be copied to the clipboard')});
+  onGalleryClose:()=>{ if (started && !TOUCH && !PHOTO.on && document.pointerLockElement!==canvas) lockPointer(); },onCopy:ok=>toast('Picture',ok?'Copied to the clipboard':'Could not be copied to the clipboard')});
 // the galleries also look at the pictures kept once a second, so that they follow them even where the camera's
 // notice of a change does not come (a camera module kept by the browser from before it gave one)
 { let sig=''; setInterval(()=>{ let g=[]; try{ g=PHOTO.api.gallery; }catch(_){ return; }
@@ -19565,7 +19690,7 @@ const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>gl
     if (k!==sig){ const first=sig===''; sig=k; if (!first || g.length) galleryChanged(); } },1000); }
 function renderMain(){
   if (PHOTO.on && PHOTO.renderLens()) return;
-  const tilt=tiltShift && (mode==='above'||mode==='chase'), ao=aoDue();
+  const tilt=tiltShift, ao=aoDue();
   if (!tilt && !ao){ renderer.setRenderTarget(null); renderer.render(scene,camera); return; }
   renderer.getDrawingBufferSize(_sz);
   let src=tilt?rtScene:AO.scene;
@@ -19591,8 +19716,12 @@ function renderPost(src,tilt,ao){
     if (!AO.lit) AO.lit=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
     if (AO.lit.width!==_sz.x||AO.lit.height!==_sz.y) AO.lit.setSize(_sz.x,_sz.y);
     renderer.setRenderTarget(AO.lit); renderer.render(postScene,postCam); src=AO.lit; }
-  postQuad.material=postMat;
-  // the band of sharp focus runs through the player from above, and through the middle of the train when chasing it
+  tiltPasses(src.texture,postMat); }
+// the two passes of the blur, from the picture in tex to the canvas; mat is postMat, or postMatEnc for a picture
+// already encoded
+function tiltPasses(tex,mat){
+  postQuad.material=mat;
+  // the band of sharp focus runs across the middle of the picture, and through the middle of the train when chasing it
   if (mode==='chase'){
     // fit the band to the part of the train on screen: sample along each car and keep the points in view
     camera.updateMatrixWorld(); let lo=1, hi=0;
@@ -19603,10 +19732,11 @@ function renderPost(src,tilt,ao){
   } else { postU.uFocus.value=0.5; postU.uBand.value=0.09; }
   if (rtBlur.width!==_sz.x||rtBlur.height!==_sz.y) rtBlur.setSize(_sz.x,_sz.y);
   postU.uRes.value.copy(_sz); postU.uMax.value=9*renderer.getPixelRatio();
-  postU.tDiffuse.value=src.texture; postU.uDir.value.set(1,0); postU.uFinal.value=0;
+  postU.tDiffuse.value=tex; postU.uDir.value.set(1,0); postU.uFinal.value=0;
   renderer.setRenderTarget(rtBlur); renderer.render(postScene,postCam);
   postU.tDiffuse.value=rtBlur.texture; postU.uDir.value.set(0,1); postU.uFinal.value=1;
   renderer.setRenderTarget(null); renderer.render(postScene,postCam);
+  postQuad.material=postMat;
 }
 
 /* ================= swimming and diving in Coast =================
@@ -19739,7 +19869,11 @@ function diveFrame(dt,wdt){
   // following a whale or a dolphin there are no fish: the seabed's life is drawn without them
   L.update(dt,{eye:_dvEye,active:true,fish:sw,paused,surge:clamp(SEA.info().hs*0.8+0.4,0,1)}); }
 // the frame above the water, into a target, for the view split at the waterline; the shadows are already drawn
-function diveAbove(target){ const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; renderer.setRenderTarget(target); renderer.render(scene,camera); renderer.shadowMap.autoUpdate=au; }
+function diveAbove(target){ const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; renderer.setRenderTarget(target);
+  // (into rtDive, under tilt-shift, the fog's and the background's colours are encoded as three.js encodes them for the canvas)
+  const enc=target===rtDive, fog=scene.fog.color, bg=scene.background;
+  if (enc){ scene.fog.color=_aoFog.copy(fog).convertLinearToSRGB(); if (bg&&bg.isColor) scene.background=_aoBg.copy(bg).convertLinearToSRGB(); }
+  try { renderer.render(scene,camera); } finally { if (enc){ scene.fog.color=fog; scene.background=bg; } renderer.shadowMap.autoUpdate=au; } }
 // the dive and the surfacing; made here, since they have no recordings.
 // They go through the player's group, which is not muffled under the water
 let swimNoise=null;
@@ -19826,7 +19960,7 @@ function teleFieldUpdate(Z){
   let same=!!teleView && teleView.size===V.size; if (same) for (const [k,v] of V) if (teleView.get(k)!==v){ same=false; break; }
   if (!same){ teleView=V; teleViewVer++; } }
 function teleAim(){
-  const Z=viewZoom(); if (Z<3 || !started || (mode==='above'&&!aerFly)){ teleRing=null; teleView=null; return; }
+  const Z=viewZoom(); if (Z<3 || !started){ teleRing=null; teleView=null; return; }
   COVE_FAST++; try { teleFieldUpdate(Z); } finally { COVE_FAST--; }
   const P=camera.position, D=camera.getWorldDirection(_ta), ht=Math.tan(FOV*Math.PI/360)/Z, sea=y=>Math.max(0,y);
   let d=-1, y=0;
@@ -20047,7 +20181,7 @@ const SWARD=(()=>{
 })();
 wrapHooks.push(()=>SWARD.reset()); xWrapHooks.push(()=>SWARD.reset());
 const mobPerf={t:0,n:0,sum:0,good:0};
-let paused=false, last=performance.now(), time=0, firstCam=true, eyeY=null, aboveY=null; const perf={t:0,n:0,sum:0,good:0};
+let paused=false, last=performance.now(), time=0, firstCam=true, eyeY=null; const perf={t:0,n:0,sum:0,good:0};
 // a frame that fails part way is reported once and the next frame still comes, so that one fault does not stop the
 // world for good
 let frameFault=null;
@@ -20065,18 +20199,8 @@ function frame0(now){
   yaw+=turn*dt*1.8;
   if (aerFly && mode!=='above') aerFly=false;   // any change of view ends a flight
   if (voy && !flying()){ voy=null; camera.layers.set(0); }   // (Orbital mode) and cuts a long flight short
-  // in the bird's-eye view the up and down arrows tilt the view; with Shift they raise and lower it, the whole view
-  // at its tilt, faster the further out it is, the camera kept above the ground and the buildings as ever
-  if (mode==='above' && !aerFly){ const vk=(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
-    if (vk && (keys.ShiftLeft||keys.ShiftRight)){ if (aboveY!==null){ aboveY+=vk*dt*Math.max(6,dist*0.6);
-      // no lower than keeps the camera 1.5 m clear of what is beneath it
-      const cx=player.x+Math.sin(yaw)*Math.cos(pitch)*dist, cz=player.z+Math.cos(yaw)*Math.cos(pitch)*dist;
-      if (vk<0) aboveY=Math.max(aboveY,gullTopAt(cx,cz)+1.5-1.2-Math.sin(pitch)*dist); } }
-    else { if (keys.ArrowUp) pitch=clamp(pitch-dt*0.9,AER_PMIN,AER_PMAX); if (keys.ArrowDown) pitch=clamp(pitch+dt*0.9,AER_PMIN,AER_PMAX); if (vk) aerUp=0; }
-    const zk=((keys.Minus||keys.NumpadSubtract)?1:0)-((keys.Equal||keys.NumpadAdd)?1:0);
-    if (zk) dist=clamp(dist*Math.exp(zk*dt*1.8),7,AER_MAX); }
-  let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x+pad.x, mz=(keys.KeyW||((mode!=="above"||aerFly)&&keys.ArrowUp)?1:0)-(keys.KeyS||((mode!=="above"||aerFly)&&keys.ArrowDown)?1:0)-joy.y-pad.y;
-  // in flight the up and down arrows with Shift raise and lower the eye, as they do the bird's-eye view (flyStep)
+  let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x+pad.x, mz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y-pad.y;
+  // in flight the up and down arrows with Shift raise and lower the eye (flyStep)
   if (aerFly && (keys.ShiftLeft||keys.ShiftRight)) mz=(keys.KeyW?1:0)-(keys.KeyS?1:0)-joy.y-pad.y;
   if (sit && sit.dir>0 && Math.hypot(mx,mz)>0.3) sitStand();   // a step stands the sitter up
   const ml=Math.hypot(mx,mz), moving=started&&ml>0.05&&!onBoard()&&!sailD&&mode!=='swim'&&!(sit&&sit.dir>0);
@@ -20185,17 +20309,8 @@ function frame0(now){
   // be left behind and the land beyond it missing; its village lights wait for the blocks, as they did before
   farTimer-=dt; if ((farDirty&&!queue.length || farMoved(player.x,player.z)) && farTimer<=0){ rebuildFar(player.x,player.z); farDirty=queue.length>0; farTimer=0.5; }
   outMesh.visible=!(mode==='above'&&dist>300); if (outMesh.visible) rebuildOut(player.x,player.z);
-  if (mode==='above' && ridden){
-    // watched from above, the passenger stays where they stood on deck and is carried along with the ferry
-    const m=ridden.m; m.updateMatrix(); _cvv.set(fe.lx,fe.ey,fe.lz).applyMatrix4(m.matrix);
-    player.x=_cvv.x; player.z=_cvv.z; player.y=_cvv.y; eyeY=player.y; }
   if (mode==='above'){
     aerCamera(dt,moving);
-    if (ascent.t>=0){ ascent.t+=dt; const k=smooth(Math.min(1,ascent.t/ascent.dur));
-      _dq.copy(camera.quaternion); camera.position.lerpVectors(ascent.p,camera.position,k); camera.quaternion.slerpQuaternions(ascent.q,_dq,k);
-      camera.fov=lerp(ascent.fov,31,k); camera.updateProjectionMatrix(); glowScale();
-      scene.fog.near=lerp(ascent.fogN,scene.fog.near,k); scene.fog.far=lerp(ascent.fogF,scene.fog.far,k);
-      if (ascent.t>=ascent.dur) ascent.t=-1; }
   } else if (mode==='street') {
     camera.position.set(player.x,eyeY+lerp(1.62,0.95,crouchK)+(moving&&player.grounded?Math.sin(now*0.009)*0.03:0),player.z);
     camera.rotation.set(fpPitch,yaw,0,'YXZ'); camPos.copy(camera.position);
@@ -20256,7 +20371,8 @@ function frame0(now){
   // T runs the clock forty times as fast; with Shift it runs back at that rate, and the bells do not strike the hours
   // passed backwards
   const back=keys.KeyT&&(keys.ShiftLeft||keys.ShiftRight);
-  hour=(((hour+wdt/HOUR_SEC*(back?-40:keys.KeyT?40:1))%24)+24)%24; if (back) SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); if (ORBITAL) ORB.updateWalls();
+  // (T and Shift+T turn the clock by the real time, so that they work while the world is paused)
+  hour=(((hour+(back?-40*dt:keys.KeyT?40*dt:wdt)/HOUR_SEC)%24)+24)%24; if (back) SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); if (ORBITAL) ORB.updateWalls();
   if (mode==='ferry'){
     // walking about the main deck relative to where one looks; the eye rides the ferry's gentle motion
     fe.yaw+=turn*dt*1.8;
@@ -21323,7 +21439,7 @@ if (new URLSearchParams(location.search).has('perf')){
 // world can be explored; the rest of the blocks build in as the player moves about.
 requestAnimationFrame(()=>setTimeout(async ()=>{
   // arriving by Go there, the bar says where the player is going rather than what is being done
-  const GO=!!window.__goThere, W=GO?'Travelling back…':'Building the world:', show=(k,w)=>seedShow(k,w,!GO), ld=document.getElementById('loading'); if (ld) ld.remove();
+  const GO=!!window.__goThere, W=GO?'Travelling':'Building the world:', show=(k,w)=>seedShow(k,w,!GO), ld=document.getElementById('loading'); if (ld) ld.remove();
   show(0.03,W); if (GO && window.__goThere) window.__goThere.place(); await nextPaint();
   spawnPlayer();
   // a shared scene (L) puts the player where it was before the first blocks are built round them
@@ -21347,7 +21463,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ railState, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ railState, clockFaces, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
@@ -21408,9 +21524,9 @@ window.__village={ railState, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ 
   // mouse itself; set: a setting, the panel staying open
   const go=f=>()=>{ close(); f(); if (started && !TOUCH) lockPointer(); }, open=f=>()=>{ close(); f(); }, set=f=>f;
   const ACT={
-    origin:go(()=>press('Digit1')), aerial:go(()=>press('Digit2')), ptrain:go(()=>press('Digit3')), gtrain:go(()=>press('Digit4')),
-    ferry:go(()=>press('Digit5')), dinghy:go(()=>press('Digit6')), whale:go(()=>press('Digit7')), dolphin:go(()=>press('Digit8')),
-    wreck:go(()=>press('Digit9')), next:go(()=>press('Digit0')),
+    origin:go(()=>press('Digit1')), ptrain:go(()=>press('Digit2')), gtrain:go(()=>press('Digit3')),
+    ferry:go(()=>press('Digit4')), dinghy:go(()=>press('Digit5')), whale:go(()=>press('Digit6')), dolphin:go(()=>press('Digit7')),
+    wreck:go(()=>press('Digit8')), next:go(()=>press('Digit0')),
     fly:go(()=>{ if (flying()) flyLand(); else flyStart(); }), jump:go(()=>press('KeyJ')), sit:go(()=>sitKey()), camp:go(()=>campKey()), torch:set(()=>press('KeyY')),
     island:open(()=>openIsland()), share:open(()=>openShare()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
@@ -21476,9 +21592,9 @@ if (TOUCH){
     return {sync(){ const v=get(); inp.value=v; out.textContent=fmt(v); }}; };
 
   const places=sec('Places');
-  item(places,'Start',()=>press('Digit1')); item(places,'Aerial',()=>press('Digit2')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying()}); item(places,'Passenger train',()=>press('Digit3'));
-  item(places,'Freight train',()=>press('Digit4')); item(places,'Ferry',()=>press('Digit5')); item(places,'Sailing dinghy',()=>press('Digit6'));
-  item(places,'Whale',()=>press('Digit7')); item(places,'Dolphin',()=>press('Digit8')); item(places,'Shipwreck',()=>press('Digit9'));
+  item(places,'Start',()=>press('Digit1')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying()}); item(places,'Passenger train',()=>press('Digit2'));
+  item(places,'Freight train',()=>press('Digit3')); item(places,'Ferry',()=>press('Digit4')); item(places,'Sailing dinghy',()=>press('Digit5'));
+  item(places,'Whale',()=>press('Digit6')); item(places,'Dolphin',()=>press('Digit7')); item(places,'Shipwreck',()=>press('Digit8'));
   item(places,'Next view',()=>press('Digit0')); item(places,'Jump in the sea',()=>press('KeyJ')); item(places,'Torch',()=>press('KeyY'));
   item(places,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c});
   const pics=sec('Pictures');
