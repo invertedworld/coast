@@ -6737,6 +6737,14 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  // The loose rocks of open country are set down after the houses scattered among them: a rock is chosen, with its
+  // collider, in its turn, so that every later choice is as it was, but it is built only once the houses stand, and a
+  // rock that would lie within a metre of a wall, a step or a post is left out with its collider. A rock chosen before
+  // a house, which knows nothing of it, lay in the house's wall or across its door
+  const rocksLater=[], rockLater=(tpl,m,col,x,z,rad,circle)=>{ ch.circles.push(circle); rocksLater.push({tpl,m,col,x,z,rad,circle}); };
+  const rocksFlush=()=>{ for (const q of rocksLater){
+      if (ch.obbs.some(o=>obbCircleDist(o,q.x,q.z)<q.rad+1.0)){ const i=ch.circles.indexOf(q.circle); if (i>=0) ch.circles.splice(i,1); continue; }
+      gb.add(q.tpl,q.m,q.col,null,12); } rocksLater.length=0; };
   // on the mountains, outcrops of limestone: a few great angular crags on the steeper ground above 200 m
   if (ch.kind==='mount') for (let t=0;t<14;t++){ const x=x0+4+R()*(C-8), z=z0+4+R()*(C-8), rot=R()*6.28, s=3+R()*5;
     const h=heightAt(x,z), sl=Math.hypot(heightAt(x+3,z)-heightAt(x-3,z),heightAt(x,z+3)-heightAt(x,z-3))/6;
@@ -6756,15 +6764,14 @@ function genChunk(cx,cz,lod=0){
       else if (r<0.55*veg+0.3){ const s=0.5+R()*R()*2.2, rp=railPerp(x,z);
         if (rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z)){
           // rounded stones among the scrub, angular blocks of limestone higher up
-          if (h<230) gb.add(T.sphLo, mat(x,h-s*0.3,z,s*1.6,s*0.9,s*1.3,rot), shade(MT_ROCK,R,0.1), null, 12);
-          else gb.add(T.crag, mat(x,h-s*0.25,z,s*1.7,s*1.1,s*1.4,rot,(R()-0.5)*0.6,(R()-0.5)*0.6), shade(MT_ROCK,R,0.12), null, 12);
-          ch.circles.push({x,z,r:s*0.6,top:h+s*0.2}); } }
+          if (h<230) rockLater(T.sphLo, mat(x,h-s*0.3,z,s*1.6,s*0.9,s*1.3,rot), shade(MT_ROCK,R,0.1), x,z,s*0.8, {x,z,r:s*0.6,top:h+s*0.2});
+          else rockLater(T.crag, mat(x,h-s*0.25,z,s*1.7,s*1.1,s*1.4,rot,(R()-0.5)*0.6,(R()-0.5)*0.6), shade(MT_ROCK,R,0.12), x,z,s*0.85, {x,z,r:s*0.6,top:h+s*0.2}); } }
       continue;
     }
     if (ch.kind==='wild'){
       if (r<0.5){ if (canPlace({x,z,hw:0.7,hd:0.7,rot:0},0,{maxRange:9})){ const sc=0.7+R()*0.5, k=wildKind(ch,x,z,R()), f=treeFit(x,z,k,k in FLORA?sc*1.15:sc,sc);
         if (f){ addTree(gb,ch,x,z,R,f[1],undefined,f[0]); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0,reach:f[2]}); } } }
-      else if (r<0.76){ const s=0.8+R()*1.8, h=heightAt(x,z), rp=railPerp(x,z); if (h>1 && rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z) && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r)){ gb.add(T.sphLo, mat(x,h-s*0.25,z,s*1.6,s,s*1.3,rot), shade(C_.rock,R,0.08), null, 12); ch.circles.push({x,z,r:s*0.6,top:h+s*0.25}); } }
+      else if (r<0.76){ const s=0.8+R()*1.8, h=heightAt(x,z), rp=railPerp(x,z); if (h>1 && rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z) && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r))rockLater(T.sphLo, mat(x,h-s*0.25,z,s*1.6,s,s*1.3,rot), shade(C_.rock,R,0.08), x,z,s*0.8, {x,z,r:s*0.6,top:h+s*0.25}); }
       else if (r<0.79){ const w=3.6, d=5.5; if (canPlace({x,z,hw:w/2,hd:d/2,rot},0.04,{maxRange:5,building:true})) house({x,z,rot,w,d,h:4.2,roof:'front',stoneWalls:R()<0.6}); }
       else if (heightAt(x,z)>1 && !coveCore(x,z) && roadDist(x,z)>1 && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r) && !ch.place.some(o=>obbCircleDist(o,x,z)<1.2)){
         addFlora(gb,ch,x,z,0.8+R()*0.6,undefined,'maquis'); ch.place.push({x,z,hw:0.8,hd:0.8,rot:0}); }
@@ -6778,6 +6785,8 @@ function genChunk(cx,cz,lod=0){
       if (canPlace({x,z,hw:w/2,hd:d/2,rot},0.04,{building:true})) house({x,z,rot,w,d,h:(3.2+R()*2.6)*hMul,roof:R()<0.5?'hip':'side',noDoor:R()<0.4,stoneWalls:R()<0.3});
     }
   }
+
+  rocksFlush();
 
   /* --- wild flowers and lavender in open country, on their own random sequence --- */
   if (COUNTRY.has(ch.kind) && ch.kind!=='farm' && gb.lod===0){

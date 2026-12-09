@@ -158,7 +158,9 @@ export function createFauna(ctx){
     if (far || (ctx.chunkVer()!==ver && clock-lastGather>4)) relocate();
     uTime.value+=dt;
     const night=ctx.night();
-    fctx.t=uTime.value; fctx.dt=dt; fctx.player.set(P.x-A.x,P.y,P.z-A.z); if (api.calm) fctx.player.set(1e5,P.y,1e5);   // calm: for checks close up, the creatures do not see the player fctx.daylight=1-night; fctx.hour=ctx.hour();
+    // (calm: for checks close up, the creatures do not see the player)
+    fctx.t=uTime.value; fctx.dt=dt; fctx.player.set(P.x-A.x,P.y,P.z-A.z); if (api.calm) fctx.player.set(1e5,P.y,1e5);
+    fctx.daylight=1-night; fctx.hour=ctx.hour();
     ctx.wind(fctx.wind); fctx.seaY=ctx.tide(); fctx.lampsOn=night>0.3;
     for (const m of mods) m.update(dt,fctx);
     for (const k of KINDS) k.commit();
