@@ -14801,6 +14801,13 @@ function buildJetty(gb,ch,R0,J){
 const PON_MAT={hull:new THREE.MeshLambertMaterial({color:0x3e4a55}),deck:new THREE.MeshLambertMaterial({color:0x8b7a62}),rail:new THREE.MeshLambertMaterial({color:0xd8d4cb}),
   fender:new THREE.MeshLambertMaterial({color:0x1d1d1f}),ramp:new THREE.MeshLambertMaterial({color:0x6f6a62})};
 const PON_BOX=new THREE.BoxGeometry(1,1,1);
+// a life ring: red, 0.74 m across, with four white bands (lifeRing gives one as a group, its axis along z)
+const LIFE_R=0.285, LIFE_T=0.085;
+let LIFE_GEO=null; const LIFE_MAT={red:new THREE.MeshLambertMaterial({color:0xc8281e}),white:new THREE.MeshLambertMaterial({color:0xf2efe8})};
+function lifeRing(){ const g=new THREE.Group(); LIFE_GEO=LIFE_GEO||new THREE.TorusGeometry(LIFE_R,LIFE_T,8,24);
+  const m=new THREE.Mesh(LIFE_GEO,LIFE_MAT.red); m.castShadow=true; m.layers.enable(1); g.add(m); const b=LIFE_T*2.25;
+  for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const w=new THREE.Mesh(PON_BOX,LIFE_MAT.white); w.position.set(dx*LIFE_R,dy*LIFE_R,0); w.scale.set(dx?b:0.15,dy?b:0.15,b); w.layers.enable(1); g.add(w); }
+  return g; }
 function buildPontoon(ch,hx,hz,ux,uz){
   if (GEN_LOD>=2) return;
   const yaw=Math.atan2(ux,uz), tx=uz, tz=-ux, QY=1.6, NS=40;   // (ten strips, each a step of 6 cm at low water, jolted the eye at every one)
@@ -14822,6 +14829,11 @@ function buildPontoon(ch,hx,hz,ux,uz){
   for (const sx of [-1,1]){ for (const yy of [1.0,0.5]) box(Rm,PON_MAT.rail,sx*PON_W/2,yy,PON_R/2,0.05,0.05,PON_R);
     for (let k=0;k<=4;k++) box(Rm,PON_MAT.rail,sx*PON_W/2,0.5,k*PON_R/4,0.06,1.0,0.06); }
   world.add(Rm);
+  // a life ring on a post on the quay, beside the head of the ramp, facing along the quay
+  { const Lp=new THREE.Group(); Lp.position.set(hx+tx*(PON_W/2+0.7)-ux*0.45,QY,hz+tz*(PON_W/2+0.7)-uz*0.45); Lp.rotation.y=yaw;
+    box(Lp,PON_MAT.rail,0,0.8,0,0.1,1.6,0.1); box(Lp,PON_MAT.rail,0,1.2,0,0.5,0.62,0.04);
+    const r=lifeRing(); r.position.set(0,1.2,-(LIFE_T+0.02)); Lp.add(r); world.add(Lp); (ch.floats||(ch.floats=[])).push({m:Lp,up:()=>{}});
+    ch.obbs.push({x:Lp.position.x,z:Lp.position.z,hw:0.08,hd:0.08,rot:yaw,top:Infinity}); }
   // colliders: the deck, the ramp's strips and the rails of both
   const W=(lx,lz)=>[cx+tx*lx+ux*lz,cz+tz*lx+uz*lz];
   const deck={x:cx,z:cz,hw:PON_L/2,hd:PON_B/2,rot:yaw,top:tideY+PON_F,float:true}; ch.obbs.push(deck);
@@ -14877,6 +14889,12 @@ function buildFerry(){
     const E=sec(zs); for (let i=0;i<E.length-1;i++){ const a=E[i], b=E[i+1];
       gb.quadOut([-a[0],a[1],zs],[a[0],a[1],zs],[b[0],b[1],zs],[-b[0],b[1],zs],[0,-0.5,zs+3],anti,0); } }
   gb.add(T.box, mat(0,1.1,hc,FB+0.03,0.32,hl+0.02), blue, null);
+  // life rings on the side decks, two on each wall of the saloon under its windows: red, with four white bands
+  { const ringT=tpl(new THREE.TorusGeometry(LIFE_R,LIFE_T,8,24).rotateY(Math.PI/2),true), lr=hex('#c8281e'), lw=hex('#f2efe8'), b=LIFE_T*2.25;
+    for (const sx of [-1,1]) for (const z of [FSZ0+1.6,FSZ1-1.6]){ const x=sx*(FSW/2+LIFE_T+0.03), y=FD0+0.5;
+      gb.add(ringT, mat(x,y,z,1,1,1), lr, null);
+      for (const [dy,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) gb.add(T.boxC, mat(x,y+dy*LIFE_R,z+dz*LIFE_R,b,dy?b:0.15,dz?b:0.15), lw, null);
+      gb.add(T.boxC, mat(sx*(FSW/2+0.02),y+LIFE_R+0.02,z,0.05,0.07,0.1), dark, null); } }
   // the bow: one smooth surface lofted through sections from the end of the hull to the stem, narrowing as ferryBW
   // and with the sheer rising towards the stem; each section has a rounded bilge, the white topsides, the blue band
   // and the foredeck over it, and the stem is closed by a narrow face

@@ -44,7 +44,9 @@ function personGeometry(hi=false){
   const finer=st=>{ if (st.length<3) return st; const o=[], n=st.length, g=i=>st[clamp(i,0,n-1)];
     for (let i=0;i<n-1;i++) for (let j=0;j<3;j++){ const t=j/3, a=g(i-1), b=g(i), c=g(i+1), d=g(i+2);
       const r=[0,1,2,3,4].map(k=>cr(a[k]||0,b[k]||0,c[k]||0,d[k]||0,t)), lo=k=>Math.min(b[k],c[k]), hi2=k=>Math.max(b[k],c[k]);
-      r[1]=clamp(r[1],lo(1)*0.98,hi2(1)*1.04); r[2]=clamp(r[2],lo(2)*0.98,hi2(2)*1.04); o.push(r); }
+      r[1]=clamp(r[1],lo(1)*0.98,hi2(1)*1.04); r[2]=clamp(r[2],lo(2)*0.98,hi2(2)*1.04);
+      for (const k of [0,3,4]) r[k]=clamp(r[k],Math.min(b[k]||0,c[k]||0),Math.max(b[k]||0,c[k]||0));   // no ring beyond the two it lies between
+      o.push(r); }
     o.push(st[n-1]); return o; };
   function tri(a,b,c,seg,role,part,h){
     const ux=b[0]-a[0], uy=b[1]-a[1], uz=b[2]-a[2], vx=c[0]-a[0], vy=c[1]-a[1], vz=c[2]-a[2];
@@ -134,21 +136,21 @@ function personGeometry(hi=false){
   } else {
     loft(2,ROLE.skin,0,HEAD,12);
     loft(2,ROLE.skin,0,[[0.138,0.017,0.012,0.1],[0.154,0.015,0.02,0.105],[0.2,0.008,0.009,0.098]],6);
-    for (const s of [-1,1]){ box(2,ROLE.eyes,0,s*0.033,0.196,0.091,0.02,0.012,0.012); box(2,ROLE.hair,0,s*0.033,0.213,0.09,0.026,0.006,0.012); }
+    for (const s of [-1,1]){ shadeNow=3; box(2,ROLE.skin,0,s*0.0355,0.192,0.091,0.02,0.011,0.012); shadeNow=1; box(2,ROLE.hair,0,s*0.0355,0.211,0.09,0.028,0.006,0.012); }
   }
   for (const s of [-1,1]) loft(2,ROLE.skin,0,[[0.142,0.006,0.012,-0.004,s*0.086],[0.17,0.012,0.02,-0.008,s*0.09],[0.198,0.007,0.014,-0.006,s*0.087]],6);
   // hair: a cap over the crown and the back of the head, long hair to the shoulders, a bun, a balding fringe
   // (its lower edge is the hairline: high over the brow, down behind the ears and low on the nape)
-  const hairline=p=>{ const k=1-smooth((p[1]-0.168)/0.13); return [p[0],p[1]+0.62*p[2]*k,p[2]<0?p[2]*(1-0.3*k):p[2]]; };
+  const hairline=p=>{ const k=1-smooth((p[1]-0.168)/0.13); const y=p[1]+0.62*p[2]*k; return [p[0],y,p[2]<0?p[2]*(1-0.26*smooth((0.15-y)/0.05)):p[2]]; };
   loft(2,ROLE.hair,PART.hair,[[0.168,0.092,0.106,0],[0.2,0.095,0.109,-0.001],[0.24,0.096,0.11,-0.003],[0.278,0.085,0.099,-0.006],[0.304,0.062,0.072,-0.008],[0.32,0.03,0.035,-0.01],[0.325,0,0,-0.01]],12,[true,false],hairline);
-  loft(2,ROLE.hair,PART.long,[[0.25,0.086,0.055,-0.055],[0.13,0.098,0.06,-0.065],[0.0,0.104,0.045,-0.07],[-0.07,0.094,0.03,-0.065]],10);
+  loft(2,ROLE.hair,PART.long,[[0.25,0.086,0.048,-0.05],[0.13,0.098,0.06,-0.065],[0.0,0.104,0.045,-0.07],[-0.07,0.094,0.03,-0.065]],10);
   loft(2,ROLE.hair,PART.bun,[[0.215,0,0,-0.115],[0.232,0.036,0.036,-0.122],[0.272,0.04,0.04,-0.122],[0.302,0,0,-0.115]],8);
   loft(2,ROLE.hair,PART.fringe,[[0.12,0.09,0.094,-0.026],[0.205,0.096,0.103,-0.012]],12,[false,false]);
   // a flat cap, a straw hat, a headscarf
-  loft(2,ROLE.hat,PART.cap,[[0.225,0.099,0.108,-0.004],[0.275,0.095,0.106,0],[0.305,0.06,0.075,0.006],[0.315,0,0,0.01]],8,[true,false]);
-  box(2,ROLE.hat,PART.cap,0,0.232,0.118,0.15,0.014,0.07,-0.15);
-  loft(2,ROLE.hat,PART.straw,[[0.235,0.2,0.21,-0.005],[0.247,0.2,0.21,-0.005]],12);
-  loft(2,ROLE.hat,PART.straw,[[0.24,0.096,0.106,-0.004],[0.33,0.088,0.098,-0.004],[0.335,0,0,0]],10,[false,true]);
+  loft(2,ROLE.hat,PART.cap,[[0.222,0.104,0.119,-0.002],[0.278,0.103,0.118,-0.002],[0.316,0.078,0.092,0],[0.335,0.032,0.038,0],[0.339,0,0,0]],12,[true,false]);
+  box(2,ROLE.hat,PART.cap,0,0.23,0.13,0.15,0.014,0.07,-0.15);
+  loft(2,ROLE.hat,PART.straw,[[0.233,0.205,0.215,-0.003],[0.245,0.205,0.215,-0.003]],12);
+  loft(2,ROLE.hat,PART.straw,[[0.238,0.104,0.119,-0.002],[0.335,0.097,0.11,-0.002],[0.343,0,0,0]],12,[false,true]);
   loft(2,ROLE.hat,PART.scarf,[[0.03,0.07,0.07,-0.04],[0.12,0.096,0.096,-0.03],[0.2,0.099,0.104,-0.018],[0.26,0.088,0.096,-0.014],[0.3,0.05,0.056,-0.012],[0.325,0,0,-0.01]],8,[true,false]);
   // arms: the round of the shoulder, the hem of a sleeve, the elbow, and a hand with a thumb
   for (const [ua,fa] of [[3,4],[5,6]]){

@@ -11,7 +11,7 @@
 </style></head><body>
 <div id="names"><span>Coast, as it is</span><span>Coast, reworked</span><span>Taxi</span></div>
 <div id="bar">
-  <label>View <select id="view"><option value="side">Side</option><option value="front">Front</option><option value="quarter">Three-quarter</option><option value="back">Back</option><option value="close">Close</option><option value="face">Face</option><option value="front1">Face, front</option><option value="prof">Face, profile</option></select></label>
+  <label>View <select id="view"><option value="side">Side</option><option value="front">Front</option><option value="quarter">Three-quarter</option><option value="back">Back</option><option value="close">Close</option><option value="face">Face</option><option value="front1">Face, front</option><option value="prof">Face, profile</option><option value="backhead">Head, from behind</option></select></label>
   <label>Person <select id="kind"><option value="man">Man</option><option value="woman">Woman</option><option value="eman">Older man</option><option value="ewoman">Older woman</option><option value="boy">Boy</option><option value="girl">Girl</option></select></label>
   <label>Speed <input id="speed" type="range" min="0.4" max="2" step="0.05" value="1.25"><span id="speedV"></span></label>
   <label>Rate <select id="rate"><option value="1">1</option><option value="0.5">1/2</option><option value="0.25">1/4</option><option value="0.1">1/10</option></select></label>
@@ -42,7 +42,7 @@ function coast(P,layer){
   const pm=P.createPeopleMesh(scene,4); pm.mesh.traverse(o=>o.layers.set(layer)); if (pm.setNear) pm.setNear(0,!Q.has('far'));
   const W={P,pm,Q:P.newPose(),p:null};
   W.make=(kind,seed)=>{ const R=P.rng(seed); P.setR(R); const k={man:['man',34],woman:['woman',31],eman:['man',74],ewoman:['woman',72],boy:['boy',8],girl:['girl',9]}[kind];
-    const look=P.makeLook(k[0],k[1],R), gait=P.makeGait(look);
+    const look=P.makeLook(k[0],k[1],R), gait=P.makeGait(look); if (Q.get('part')) look.mask|=P.PART[Q.get('part')];
     W.p={id:7,look,gait,child:look.child,elder:look.elder,x:0,y:0,z:0,yaw:0,vx:0,vz:0,speedSm:0,phase:0,walkW:1,turnStep:0,yawRate:0,canRun:false,lockFeet:true,climb:0,
       mode:'walk',seed:seed%100,sitW:0,seat:null,armMode:'free',armW:0,hY:0,hP:0,ground:()=>0}; };
   W.step=(dt,t,v)=>{ const p=W.p; p.speedSm=v; p.vz=v; p.z+=v*dt; if (p.z>LANE){ p.z-=LANE; if (p.pinL) p.pinL.z-=LANE, p.pinL.tz-=LANE, p.pinL.fz-=LANE; if (p.pinR) p.pinR.z-=LANE, p.pinR.tz-=LANE, p.pinR.fz-=LANE; }
@@ -61,7 +61,7 @@ taxi.step=(dt,v)=>{ const k=taxi.kind, o=taxi.root[k]; taxi.root.man.visible=k==
 
 /* ---- views ---- */
 const cams=[1,2,3].map(l=>{ const c=new THREE.PerspectiveCamera(26,1,0.1,200); c.layers.enable(l); return c; });
-const VIEW={side:[5.4,1.0,0.25],front:[0,1.05,5.6],quarter:[3.6,1.35,4.0],back:[0,1.05,-5.6],close:[1.3,1.35,2.2,1.2],face:[0.42,1.62,0.95,1.56],front1:[0,1.6,0.8,1.6],prof:[0.8,1.6,0.08,1.6]};
+const VIEW={side:[5.4,1.0,0.25],front:[0,1.05,5.6],quarter:[3.6,1.35,4.0],back:[0,1.05,-5.6],close:[1.3,1.35,2.2,1.2],face:[0.42,1.62,0.95,1.56],front1:[0,1.6,0.8,1.6],prof:[0.8,1.6,0.08,1.6],backhead:[0.35,1.85,-0.8,1.6]};
 const ui=id=>document.getElementById(id);
 let seed=+(Q.get('seed')||11), paused=false, time=0, zs=[0,0,0];
 function remake(){ const k=ui('kind').value; A.make(k,seed); B.make(k,seed); taxi.kind=/woman|girl/.test(k)?'woman':'man'; }
