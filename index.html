@@ -15105,11 +15105,13 @@ for (let z=FSZ0+SWT+2.6; z<FSZ1-SWT-0.9; z+=1.1) for (const sx of [-1,1]) FERRY_
   const wh=FWH/2, z0=FWZ-1.4, z1=FWZ+1.4, U=FERRY_SOLID[2];
   U.push([-wh,-wh+t,z0,z1],[wh-t,wh,z0,z1],[-wh,wh,z1-t,z1],[-wh,-FWD,z0,z0+t],[FWD,wh,z0,z0+t]); }
 // the doors: hinged at the outer side of each saloon doorway and on the left of the wheelhouse door
-const FERRY_LEAF=(w,hgt)=>{ const gb=new GB(), wood=hex('#6a4a32');
-  gb.add(T.boxC, mat(w/2,hgt/2,0,w,hgt,0.05), wood, null, SW);
-  gb.add(T.boxC, mat(w/2,hgt*0.68,0,w*0.6,hgt*0.3,0.06), hex('#30363c'), null, 5);
+// (the leaf is built round the opening of its window, which holds a pane of clear glass, a mesh of its own on the leaf)
+const FERRY_LEAF=(w,hgt)=>{ const gb=new GB(), gl=new GB(), wood=hex('#6a4a32'), x0=w*0.2, x1=w*0.8, y0=hgt*0.53, y1=hgt*0.83;
+  const wb=(xa,xb,ya,yb)=>gb.add(T.boxC, mat((xa+xb)/2,(ya+yb)/2,0,xb-xa,yb-ya,0.05), wood, null, SW);
+  wb(0,w,0,y0); wb(0,w,y1,hgt); wb(0,x0,y0,y1); wb(x1,w,y0,y1);
   for (const z of [-1,1]) gb.add(T.sph, mat(w-0.08,hgt*0.48,z*0.05,0.06,0.06,0.06), hex('#c8a24a'), null);
-  return gb.geometry(); };
+  gl.add(T.boxC, mat(w/2,(y0+y1)/2,0,x1-x0,y1-y0,0.012), hex('#30363c'), null, 5);
+  return {leaf:gb.geometry(),pane:gl.geometry()}; };
 const FERRY_LEAF_S=FERRY_LEAF(FDX1-FDX0,FDH), FERRY_LEAF_W=FERRY_LEAF(2*FWD,FWDH);
 // the light inside the ferry, as in a house: daylight through the saloon's window bands (three lights a side) and its
 // end windows, and through the wheelhouse's windows, falling off with distance and with the angle to the window; and
@@ -15136,7 +15138,8 @@ for (const F of ferries){
   inside.onBeforeRender=()=>{ ferryLights(F,fm.userData.U); fm.uniformsNeedUpdate=true; };   // uploaded afresh each time she is drawn
   const gl=new THREE.Mesh(FERRY_GLASS,glassMat); gl.renderOrder=5; F.m.add(gl);
   F.doors=[];
-  const add=(hx,hz,s,lw,lv,geo,y)=>{ const m=new THREE.Mesh(geo,matDL); m.castShadow=true; m.position.set(hx,y,hz); F.m.add(m);
+  const add=(hx,hz,s,lw,lv,geo,y)=>{ const m=new THREE.Mesh(geo.leaf,matDL); m.castShadow=true; m.position.set(hx,y,hz); F.m.add(m);
+    const pane=new THREE.Mesh(geo.pane,glassMat); pane.renderOrder=5; m.add(pane);
     const D={hx,hz,s,lw,lv,rot:0,a:0,av:0,idle:9,y,m}; F.doors.push(D); m.rotation.y=s>0?0:Math.PI; };
   for (const [z,dz] of [[FSZ0+SWT/2,0],[FSZ1-SWT/2,0]]) for (const sx of [-1,1]) add(sx*FDX1,z,sx>0?-1:1,FDX1-FDX0,0,FERRY_LEAF_S,FD0);
   add(-FWD,FWZ-1.4+SWT/2,1,2*FWD,2,FERRY_LEAF_W,FD1);
