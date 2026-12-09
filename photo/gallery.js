@@ -373,7 +373,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       try { navigator.clipboard.writeText(JSON.stringify(m, null, 2)).then(() => mark(true), () => mark(false)); } catch (e) { mark(false); }
       return; }
     // the PNG is given to the clipboard as a promise, so that the write starts within the click (Safari requires it)
-    const blob = item.blob ? Promise.resolve(item.blob) : new Promise((ok, no) => item.canvas.toBlob(b => b ? ok(b) : no(new Error('PNG')), 'image/png'));
+    const blob = pngOf(item);
     try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => mark(true), () => mark(false)); }
     catch (e) { mark(false); }
   }
@@ -468,6 +468,22 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     if (!gal.hidden) build();
   }
 
+  /* A picture's PNG. A Blob read back from IndexedDB is backed by a file of the browser's, which Safari removes when the
+     record is written again (as it is whenever an artwork is added or removed), after which reading the Blob fails
+     with NotFoundError ("The object can not be found here"). The Blob is therefore tried first, and where it cannot
+     be read the PNG is made again from the picture's canvas, which holds the same pixels, and kept in its place.
+     pngOf tries the first byte only; pngBytes reads the whole of it. */
+  const canvasPng = c => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('The picture could not be made into a PNG image.')), 'image/png'));
+  const stale = e => console.warn('A kept picture could not be read, and is made again from its canvas:', e);
+  async function pngOf(it) {
+    if (it.blob) try { await it.blob.slice(0, 1).arrayBuffer(); return it.blob; } catch (e) { stale(e); }
+    return (it.blob = await canvasPng(it.canvas));
+  }
+  async function pngBytes(it) {
+    if (it.blob) try { return new Uint8Array(await it.blob.arrayBuffer()); } catch (e) { stale(e); }
+    it.blob = await canvasPng(it.canvas); return new Uint8Array(await it.blob.arrayBuffer());
+  }
+
   /* ---------- keeping the pictures: the photos and their artworks are kept in the browser's IndexedDB as PNG images,
      so that they are still there when the browser is closed and opened again ---------- */
   const store = (() => {
@@ -476,14 +492,13 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const db = () => dbp || (dbp = new Promise((res, rej) => { const q = indexedDB.open(DB, 1);
       q.onupgradeneeded = () => q.result.createObjectStore(OS, { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }));
     const tx = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = d.transaction(OS, mode), r = fn(t.objectStore(OS)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }));
-    const png = c => new Promise(res => c.toBlob(res, 'image/png'));
     const clean = m => { const o = { ...m }; delete o.depth; return JSON.parse(JSON.stringify(o)); };
     const idOf = p => p.id || (p.id = `${p.time}-${p.n}`);
     // each photo is written once with its own picture; its artworks are written with it whenever one is added or removed
     async function put(p) {
       try {
-        if (!p.blob) p.blob = await png(p.canvas);
-        for (const w of p.works) if (!w.blob) w.blob = await png(w.canvas);
+        // (a Blob that can no longer be read would fail the whole write, and is made again first)
+        await pngOf(p); for (const w of p.works) await pngOf(w);
         const rec = { id: idOf(p), n: p.n, time: p.time, meta: clean(p.meta), png: p.blob, show: p.show,
           works: p.works.map(w => ({ time: w.time, style: w.style, meta: clean(w.meta || {}), png: w.blob, show: w.show })) };
         await tx('readwrite', s => s.put(rec));
@@ -562,7 +577,6 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
      its newest KEEP photos. */
   const BK_FORMAT = 'coast-gallery';
   const stamp = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-  const pngOf = it => it.blob ? Promise.resolve(it.blob) : new Promise((ok, no) => it.canvas.toBlob(b => b ? ok(b) : no(new Error('PNG')), 'image/png'));
   const cleanMeta = m => { const o = { ...(m || {}) }; delete o.depth; return JSON.parse(JSON.stringify(o)); };
   const workKey = w => `${w.time}-${w.style}`;
   async function backupBlob() {
@@ -570,10 +584,10 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const files = [], list = [];
     for (const p of photos) {
       const id = p.id || (p.id = `${p.time}-${p.n}`), file = `pictures/${id}.png`;
-      files.push({ name: file, data: await pngOf(p), time: p.time });
+      files.push({ name: file, data: await pngBytes(p), time: p.time });
       const works = [];
       for (let k = 0; k < p.works.length; k++) { const w = p.works[k], wf = `pictures/${id}-${k + 1}-${w.style}.png`;
-        files.push({ name: wf, data: await pngOf(w), time: w.time }); works.push({ time: w.time, style: w.style, meta: cleanMeta(w.meta), file: wf, show: w.show }); }
+        files.push({ name: wf, data: await pngBytes(w), time: w.time }); works.push({ time: w.time, style: w.style, meta: cleanMeta(w.meta), file: wf, show: w.show }); }
       list.push({ id, n: p.n, time: p.time, meta: cleanMeta(p.meta), file, works, show: p.show });
     }
     const manifest = { format: BK_FORMAT, version: 1, made: Date.now(), photos: list };
