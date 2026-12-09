@@ -20291,13 +20291,18 @@ const SWARD=(()=>{
     const m=new THREE.InstancedMesh(geo,material(sway),CAP[k]); m.count=0; m.frustumCulled=false; m.receiveShadow=true; m.castShadow=false;
     m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(CAP[k]*3),3); geo.setAttribute('aFade',new THREE.InstancedBufferAttribute(new Float32Array(CAP[k]),1));
     grp.add(m); kinds[k]={m,n:0}; }
-  // what stands on a block's ground, in cells of half a metre: 1 where a collider covers the cell's middle
-  function occOf(ch){ if (ch.swOcc) return ch.swOcc; const n=80, o=new Uint8Array(n*n), x0=ch.cx*C, z0=ch.cz*C;
+  // what stands on a block's ground, in cells of half a metre: 1 where a collider covers the cell's middle, or where
+  // the ground is hidden inside a room (its clip boxes: a church's apse reaches beyond its collider, into the hillside
+  // behind it), the rooms of the blocks round it included; made again whenever a block round the patch is built
+  function occOf(ch){ if (ch.swOcc && ch.swOccV===sgV) return ch.swOcc; const n=80, o=new Uint8Array(n*n), x0=ch.cx*C, z0=ch.cz*C;
     const mark=(xa,xb,za,zb,inside)=>{ const i0=Math.max(0,Math.floor((xa-x0)*2)), i1=Math.min(n-1,Math.floor((xb-x0)*2)), j0=Math.max(0,Math.floor((za-z0)*2)), j1=Math.min(n-1,Math.floor((zb-z0)*2));
       for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) if (inside(x0+(i+0.5)/2,z0+(j+0.5)/2)) o[j*n+i]=1; };
     for (const b of ch.obbs){ if (b.bot!==undefined && !b.stair) continue; const r=Math.hypot(b.hw,b.hd)+0.3; mark(b.x-r,b.x+r,b.z-r,b.z+r,(x,z)=>{ const [u,v]=obbLocal(b,x,z); return Math.abs(u)<=b.hw+0.22 && Math.abs(v)<=b.hd+0.22; }); }
     for (const c of ch.circles){ const r=c.r+0.2; mark(c.x-r,c.x+r,c.z-r,c.z+r,(x,z)=>Math.hypot(x-c.x,z-c.z)<=r); }
-    return ch.swOcc=o; }
+    for (let dz=-1;dz<=1;dz++) for (let dx=-1;dx<=1;dx++){ const nb=chunks.get(key(ch.cx+dx,ch.cz+dz)); if (!nb || !nb.rooms) continue;
+      for (const D of nb.rooms) for (const b of (D.clip||[])){ const [cx,cz]=localToWorld(D,b[0],b[1]), q={x:cx,z:cz,hw:b[2]+0.3,hd:b[3]+0.3,rot:D.rot}, r=Math.hypot(q.hw,q.hd);
+        mark(cx-r,cx+r,cz-r,cz+r,(x,z)=>{ const [u,v]=obbLocal(q,x,z); return Math.abs(u)<=q.hw && Math.abs(v)<=q.hd; }); } }
+    ch.swOccV=sgV; return ch.swOcc=o; }
   let bx=1e9, bz=1e9, bver=-1, since=1, shown=false; const _e=new THREE.Vector3(), _w={x:0,z:0,speed:0,dir:0}, last=new THREE.Vector3(1e9,0,0);
   function build(ex,ez){
     const cx0=Math.round(ex/SW_CELL)*SW_CELL, cz0=Math.round(ez/SW_CELL)*SW_CELL; grp.position.set(cx0,0,cz0); grp.updateMatrixWorld(true);
