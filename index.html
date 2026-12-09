@@ -4331,9 +4331,46 @@ function downhill(x,z){ const gx=heightAt(x+2,z)-heightAt(x-2,z), gz=heightAt(x,
   return l>1e-3?[-gx/l,-gz/l,l/4]:[0,0,0]; }
 // whether (x,z) stands at least as high as the ground 9 m away all round: a crest or the top of a knoll
 function onCrest(x,z){ const h=heightAt(x,z)+0.4; for (let a=0;a<6.28;a+=0.785) if (heightAt(x+Math.cos(a)*9,z+Math.sin(a)*9)>h) return false; return true; }
+/* ---------- pine forests ----------
+   On the steep hillsides inland, the wild ground above the villages and the lower slopes of the mountains carry close
+   stands of Aleppo pine, with holm oak among them, over a floor of fallen needles. How thickly the forest stands at a
+   point, from 0 to 1 (forestAt), is the product of a broad noise, which gathers it into woods some hundreds of metres
+   across with open hillside between them; the steepness of the ground over 28 m, the forest beginning at about 17
+   degrees and standing full from about 25; the distance from the sea, from 170 m inland; and the height above the sea,
+   from 30 m up to about 300 m, above which it thins out under the tree line of the mountains. Only wild and mountain
+   blocks are wooded, and the forest thins out over 12 m towards the edge of a block of any other kind beside them. The
+   far terrain and the whole island's mesh read the same field, so that the woods are seen from a distance. */
+const FOREST_KINDS=new Set(['wild','mount']);
+// On the mountains firs come in among the pines from about 150 m and are most of the forest above about 280 m, which
+// then climbs to about 400 m (while the fir is in FLORA_OK)
+const forestFir=()=>FLORA_OK.has('fir');
+const firShare=hr=>forestFir()?0.9*smooth((hr-150)/130):0;
+const forestKindAt=(x,z)=>FOREST_KINDS.has(chunkKind(Math.floor(x/C),Math.floor(z/C)));
+function forestAt(x,z){
+  const h=baseH(x,z), hr=ORBITAL?h-wallBase(z):h; if (hr<30 || hr>(forestFir()?420:340)) return 0;
+  if (ORBITAL && wallE(z)>wallEdgeE(x)-200) return 0;
+  const n=fbm(x*0.0032+11.3,z*0.0032+4.1,7501,3), fn=smooth((n-0.47)/0.1); if (fn<=0) return 0;
+  const fh=smooth((hr-30)/30)*(1-smooth(forestFir()?(hr-350)/70:(hr-260)/80)); if (fh<=0) return 0;
+  const fs=smooth((seaDist(x,z)-170)/80); if (fs<=0) return 0;
+  const d=14, sl=Math.hypot(baseH(x+d,z)-baseH(x-d,z),baseH(x,z+d)-baseH(x,z-d))/(2*d), fsl=smooth((sl-0.3)/0.17); if (fsl<=0) return 0;
+  if (!forestKindAt(x,z)) return 0;
+  // towards the edge of a block of another kind
+  const ex=x-Math.floor(x/C)*C, ez=z-Math.floor(z/C)*C; let fe=1;
+  if (ex<12 && !forestKindAt(x-C/2,z)) fe*=smooth(ex/12); else if (ex>C-12 && !forestKindAt(x+C/2,z)) fe*=smooth((C-ex)/12);
+  if (ez<12 && !forestKindAt(x,z-C/2)) fe*=smooth(ez/12); else if (ez>C-12 && !forestKindAt(x,z+C/2)) fe*=smooth((C-ez)/12);
+  return fn*fh*fs*fsl*fe;
+}
+// the floor of a pine forest: fallen needles, a warm grey-brown; and a wood's colour seen from afar, the pines' crowns
+const LITTER=hex('#6e6446'), FOREST_FAR=hex('#56633a');
+// the forest's thickness over a block, read on a lattice of 4 m and drawn between its points, for the block's ground
+function forestField(x0,z0){ const G=new Float32Array(121); let any=false;
+  for (let j=0;j<=10;j++) for (let i=0;i<=10;i++){ const f=forestAt(x0+i*4,z0+j*4); G[j*11+i]=f; if (f>0) any=true; }
+  if (!any) return null;
+  return (x,z)=>{ const u=clamp((x-x0)/4,0,9.999), v=clamp((z-z0)/4,0,9.999), i=Math.floor(u), j=Math.floor(v), a=u-i, b=v-j, o=j*11+i;
+    return lerp(lerp(G[o],G[o+1],a),lerp(G[o+11],G[o+12],a),b); }; }
 // the leaves' colours are of the brightness of the olive and the round broadleaf, never near black
 const FLC={
-  pine:hex('#6f8e3e'), pineBark:hex('#8e5c44'), aleppo:hex('#879a58'), aleppoBark:hex('#7a6a5c'),
+  pine:hex('#6f8e3e'), pineBark:hex('#8e5c44'), aleppo:hex('#879a58'), aleppoBark:hex('#7a6a5c'), fir:hex('#5f8458'), firBark:hex('#6e6660'),
   holm:hex('#5e7440'), holmBark:hex('#5f5850'), carob:hex('#4f7d2f'), carobBark:hex('#6a5646'),
   fig:hex('#6f9a3c'), figBark:hex('#a7a296'), oliveBark:hex('#857c70'), almond:hex('#93a873'), almondBark:hex('#4f3f34'),
   opuntia:hex('#6f9248'), pear:hex('#b0304a'), agave:hex('#8db0a2'), agave2:hex('#9fb58c'), spike:hex('#8e7c55'), bloom:hex('#e0c84a'),
@@ -4367,9 +4404,9 @@ function foliage(gb,i0,cx,cy,cz,amt,y0,y1,seed,lo=0.76,hi=1.18,tint=null,tk=0){
    their cut-out edges need a material that discards. LEAF_KIND gives, for each kind, its sprays' place in the sheet,
    a card's width in metres, how many layers of cards cover the mass, and how far a spray hangs (droop above 0) or
    stands up (below 0). */
-const BARK=40, LEAFY=41, BALLAST=42;   // (BALLAST: the gravel of the railway)
+const BARK=40, LEAFY=41, BALLAST=42, LEAF_ROWS=5;   // (LEAF_ROWS: the rows of sprays in the leaves' sheet, LEAF)   // (BALLAST: the gravel of the railway)
 const LEAF_KIND={olive:{cell:0,size:0.55,dens:3.4,droop:0.2}, cypress:{cell:2,size:0.5,dens:3.0,droop:-1.3}, stonepine:{cell:4,size:0.8,dens:2.6,droop:-0.3}, aleppo:{cell:4,size:0.75,dens:2.2,droop:0.1},
-  holm:{cell:6,size:0.62,dens:2.8,droop:0.15}, carob:{cell:8,size:0.7,dens:2.7,droop:0.35}, fig:{cell:10,size:0.85,dens:2.0,droop:0.3}, almond:{cell:12,size:0.6,dens:1.6,droop:0.1}, round:{cell:14,size:0.72,dens:2.6,droop:0.3},
+  holm:{cell:6,size:0.62,dens:2.8,droop:0.15}, fir:{cell:16,size:0.6,dens:2.4,droop:0.45}, carob:{cell:8,size:0.7,dens:2.7,droop:0.35}, fig:{cell:10,size:0.85,dens:2.0,droop:0.3}, almond:{cell:12,size:0.6,dens:1.6,droop:0.1}, round:{cell:14,size:0.72,dens:2.6,droop:0.3},
   lentisk:{cell:6,size:0.42,dens:2.4,droop:-0.3}, rosemary:{cell:0,size:0.36,dens:2.2,droop:-0.9}};
 function leafCards(gb,kind,cx,cy,cz,sx,sy,sz,col,y0,y1,seed,o={}){
   const L=gb.lf, K=LEAF_KIND[kind]||LEAF_KIND.round, R=rng((seed*2654435761)>>>0), rx=sx/2, ry=sy/2, rz=sz/2, oy=gb.oy;
@@ -4390,9 +4427,9 @@ function leafCards(gb,kind,cx,cy,cz,sx,sy,sz,col,y0,y1,seed,o={}){
     let sxn=ox*0.75+nx*0.25, syn=oyv*0.75+ny*0.25+0.3, szn=oz*0.75+nz*0.25; l=Math.hypot(sxn,syn,szn)||1; sxn/=l; syn/=l; szn/=l;
     const t=clamp((py-y0)/Math.max(0.1,y1-y0),0,1), up=oyv*0.5+0.5, k=lerp(lo,hi,0.5*t+0.5*up)*(0.5+0.5*clamp((f-0.42)/0.58,0,1))*(0.88+0.24*R())*1.3, wm=0.22*t*up;
     const cr=lerp(col.r,FLC.warm.r,wm)*k, cg=lerp(col.g,FLC.warm.g,wm)*k, cb=lerp(col.b,FLC.warm.b,wm)*k;
-    const cell=K.cell+(R()<0.5?1:0), u0=(cell%4)/4, v0=Math.floor(cell/4)/4, fl=R()<0.5, ua=u0+(fl?0.246:0.004), ub=u0+(fl?0.004:0.246), sw=0.35+0.65*R();
+    const cell=K.cell+(R()<0.5?1:0), u0=(cell%4)/4, v0=Math.floor(cell/4)/LEAF_ROWS, fl=R()<0.5, ua=u0+(fl?0.246:0.004), ub=u0+(fl?0.004:0.246), sw=0.35+0.65*R(), vA=v0+0.984/LEAF_ROWS, vB=v0+0.016/LEAF_ROWS;
     L.p.push(bx-ux*hw,by-uy*hw+oy,bz-uz*hw, bx+ux*hw,by+uy*hw+oy,bz+uz*hw, bx+ux*hw+tx*w,by+uy*hw+ty*w+oy,bz+uz*hw+tz*w, bx-ux*hw+tx*w,by-uy*hw+ty*w+oy,bz-uz*hw+tz*w);
-    L.u.push(ua,v0+0.246, ub,v0+0.246, ub,v0+0.004, ua,v0+0.004);
+    L.u.push(ua,vA, ub,vA, ub,vB, ua,vB);
     for (let q=0;q<4;q++){ L.n.push(sxn,syn,szn); L.c.push(cr,cg,cb); L.w.push(q<2?sw*0.5:sw); } }
 }
 function leafGeometry(L,ox,oz){ const g=new THREE.BufferGeometry(), nv=L.p.length/3, P=new Float32Array(L.p.length), N=new Int8Array(L.n.length), I=new Uint32Array(nv/4*6);
@@ -4402,15 +4439,18 @@ function leafGeometry(L,ox,oz){ const g=new THREE.BufferGeometry(), nv=L.p.lengt
   g.setAttribute('position',new THREE.BufferAttribute(P,3)); g.setAttribute('normal',new THREE.BufferAttribute(N,3,true)); g.setAttribute('color',new THREE.Float32BufferAttribute(L.c,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(L.u,2)); g.setAttribute('sway',new THREE.Float32BufferAttribute(L.w,1)); g.setIndex(new THREE.BufferAttribute(I,1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; }
 // the kinds addFlora builds; trees take a collision circle at the trunk and are heard in the wind (treeSpots)
-const FLORA={stonepine:1,aleppo:1,holm:1,carob:1,fig:1,almond:1,opuntia:0,agave:0,maquis:0};
+const FLORA={fir:1,stonepine:1,aleppo:1,holm:1,carob:1,fig:1,almond:1,opuntia:0,agave:0,maquis:0};
 // The species that may be placed. A kind not yet approved by Mark is not placed as itself: a tree falls back to the
 // original rounded tree, and a shrub is left out. Kinds are added here only once approved in testbench/trees.html.
-const FLORA_OK=new Set(['stonepine','aleppo','holm','carob','fig','almond','agave','opuntia','maquis']);
+const FLORA_OK=new Set(['fir','stonepine','aleppo','holm','carob','fig','almond','agave','opuntia','maquis']);
+// (for judging a kind not yet approved in the game itself: ?flora=<kind> places it as though it were)
+try { for (const k of (new URLSearchParams(location.search).get('flora')||'').split(',')) if (k in FLORA) FLORA_OK.add(k); } catch(_){}
 const FLORA_SHRUBS=new Set(['agave','opuntia','maquis','oleander']);
 function addFlora(gb,...a){ const own=gb.treeBegin(); try { return addFlora0(gb,...a); } finally { if (own) gb.treeEnd(); } }
 function addFlora0(gb,ch,x,z,s=1,base,kind,lean,sub=null){
   if (!sub && !FLORA_OK.has(kind)){ if (FLORA_SHRUBS.has(kind)) return;
     return addTree(gb,ch,x,z,rng(Math.floor(hash(Math.round(x*16),Math.round(z*16),977)*4294967296)),s,base,'round'); }
+  if (globalThis.__treeLog && gb.lod===0 && !sub && FLORA[kind]) globalThis.__treeLog.push([kind,x,z,s]);
   if (base===undefined) base=heightAt(x,z)-gb.oy;
   const r=rng(Math.floor(hash(Math.round(x*16),Math.round(z*16),kind.length*131+7)*4294967296)), lod=gb.lod, seed=Math.floor(r()*1e6);
   const sh=(c,a=0.06)=>c.clone().multiplyScalar(1+(r()-0.5)*2*a), Y=base;
@@ -4486,18 +4526,37 @@ function addFlora0(gb,ch,x,z,s=1,base,kind,lean,sub=null){
   } else if (kind==='aleppo'){
     // a slender grey trunk leaning over and bending as it rises, with an uneven crown in its upper part: broad, flat
     // masses of foliage held out on short crooked branches, overlapping, with the sky showing through at the edges
-    const H=(6.5+r()*2.8)*s, k=0.2+r()*0.3, d=0.42*s, w=(r()-0.5)*0.9*s, pts=[[x,Y-0.3,z]];
+    // (a pine of the forest, crowded by its neighbours, grows taller, leans less and keeps its branches only towards
+    // the top: lean[3] scales the lean, lean[4] the height and lean[5] is where the crown begins up the trunk)
+    const H=(6.5+r()*2.8)*s*(lean?.[4]??1), k=(0.2+r()*0.3)*(lean?.[3]??1), c0=lean?.[5]??0.52, d=0.42*s*Math.sqrt(lean?.[4]??1), w=(r()-0.5)*0.9*s, pts=[[x,Y-0.3,z]];
     for (let i=1;i<=3;i++){ const f=i/3, b=k*Math.pow(f,1.3+r()*0.4); pts.push([x+lx*H*b+(-lz*w)*Math.sin(f*3.1),Y+H*f*(1-0.12*k),z+lz*H*b+(lx*w)*Math.sin(f*3.1)]); }
     for (let i=0;i<3;i++) limb(pts[i],pts[i+1],d*(1-i*0.24),FLC.aleppoBark);
     const at=(f)=>{ const t=f*3, i=Math.min(2,Math.floor(t)), u=t-i, A=pts[i], B=pts[i+1]; return [A[0]+(B[0]-A[0])*u,A[1]+(B[1]-A[1])*u,A[2]+(B[2]-A[2])*u]; };
-    const c=sh(FLC.aleppo,0.06), y0=Y+H*0.45, y1=Y+H+1.2*s, nb=4+Math.floor(r()*2);
-    for (let i=0;i<nb;i++){ const f=0.52+0.46*(i+r())/nb, P=at(f), a=i*2.4+r()*0.9, out=(0.7+r()*0.9)*s*(1.3-f*0.6);
+    const c=sh(FLC.aleppo,0.06), y0=Y+H*(c0-0.07), y1=Y+H+1.2*s, nb=4+Math.floor(r()*2);
+    for (let i=0;i<nb;i++){ const f=c0+(0.98-c0)*(i+r())/nb, P=at(f), a=i*2.4+r()*0.9, out=(0.7+r()*0.9)*s*(1.3-f*0.6);
       const q=[P[0]+Math.cos(a)*out+lx*out*0.3,P[1]+(0.3+r()*0.5)*s,P[2]+Math.sin(a)*out+lz*out*0.3];
       limb(P,q,0.15*s,FLC.aleppoBark,TV.limb);
       const m=2; for (let j=0;j<m;j++){ const b=a+(r()-0.5)*1.6, rr=(0.3+r()*0.8)*s, tw=(2.0+r()*0.9)*s;
         clump(q[0]+Math.cos(b)*rr,q[1]+(r()-0.3)*0.5*s,q[2]+Math.sin(b)*rr,tw,tw*(0.42+r()*0.15),tw*(0.8+r()*0.3),c.clone().multiplyScalar(0.92+r()*0.16),y0,y1,{lump:0.16}); } }
     const tp=pts[3]; clump(tp[0],tp[1]+0.3*s,tp[2],2.0*s,1.1*s,1.8*s,c,y0,y1,{keep:true,lump:0.18});
     if (ch) ch.circles.push({x,z,r:0.25*s,top:Infinity});
+  } else if (kind==='fir'){
+    // a fir of the mountains (Greek fir): a straight trunk tapering to a spire, under a narrow, dark, pointed crown of
+    // level tiers of branches whorled about the trunk, each tier shorter than the one below; in a forest the lowest
+    // tiers are shed (lean[5], the bare part of the trunk, and lean[4], the height). In the outlines it is one cone
+    const H=(12+r()*4)*s*(lean?.[4]??1), bare=lean?.[5]??0.12, R0=(2.4+r()*0.5)*s, c=sh(FLC.fir,0.05), d=0.5*s, a0=r()*6.28;
+    const yb=Y+H*bare, top=Y+H, y0=yb-1.2*s, y1=top+0.5*s, nt=Math.max(6,Math.round((top-yb)/(1.45*s)));
+    limb([x,Y-0.3,z],[x,Y+H*0.55,z],d,FLC.firBark); limb([x,Y+H*0.55,z],[x,top+0.2*s,z],d*0.55,FLC.firBark);
+    if (lod>=2){ const i0=gb.p.length, ch0=top-yb+1.2*s; gb.add(T.cone,mat(x,yb-0.3*s,z,R0*2.1,ch0,R0*2.1),c.clone().multiplyScalar(0.92),null); foliage(gb,i0,x,yb+ch0*0.3,z,0.1,y0,y1,seed,0.7,1.12); }
+    else for (let t=0;t<nt;t++){ const f=t/nt, ty=yb+(top-yb)*f+(0.3+(r()-0.5)*0.35)*s, rt=R0*Math.pow(1-f,0.95)+0.35*s, m=rt>1.2*s?4:3;
+      // each branch angles down from the trunk, the lower ones more steeply (from about 35 degrees at the foot of the
+      // crown to 15 near the top), and carries two flat clumps along it, the outer one lower
+      const dip=0.7-0.42*f;
+      for (let k=0;k<m;k++){ const a=a0+t*1.1+k*6.28/m+(r()-0.5)*0.4, ca=Math.cos(a), sa=Math.sin(a), w=rt*(0.62+r()*0.12), cc=c.clone().multiplyScalar(0.9+0.12*f+r()*0.1);
+        if (cards) limb([x,ty+0.1*s,z],[x+ca*rt*0.95,ty+0.1*s-dip*rt*0.95,z+sa*rt*0.95],0.09*s,FLC.firBark,TV.limb);
+        for (const [u,hk] of [[0.36,0.6],[0.74,0.5]]) clump(x+ca*rt*u,ty-dip*rt*u,z+sa*rt*u,w,(hk+r()*0.15)*s,w*0.85,cc,y0,y1,{keep:true,lump:0.12,lo:0.68,hi:1.14,core:0.42}); } }
+    if (lod<2) clump(x,top-0.1*s,z,0.8*s,1.9*s,0.8*s,c,y0,y1,{keep:true,lump:0.1});
+    if (ch) ch.circles.push({x,z,r:0.3*s,top:Infinity});
   } else if (kind==='holm'){
     // a short stout trunk dividing into three or four limbs under a dense, rounded, dark grey-green crown, a little
     // wider than it is tall, built of many clumps
@@ -4578,7 +4637,7 @@ function addFlora0(gb,ch,x,z,s=1,base,kind,lean,sub=null){
 // how far a tree's crown reaches out from its trunk, for a scale of 1 (the most its clumps reach, with a little over
 // for the eaves of a house beside it): a tree in a village or in the wild is planted only where its crown is clear of
 // every building, and a house built there afterwards keeps clear of the crowns already planted
-const TREE_REACH={fig:4.2,almond:2.9,holm:3.6,carob:4.2,aleppo:4.5,stonepine:4.3,olive:1.6,cypress:1,round:1.9};
+const TREE_REACH={fir:3.4,fig:4.2,almond:2.9,holm:3.6,carob:4.2,aleppo:4.5,stonepine:4.3,olive:1.6,cypress:1,round:1.9};
 const treeReach=(k,s)=>(TREE_REACH[k]||TREE_REACH.round)*s+0.4;
 function villageKind(ch,x,z,q){
   if (ch.kind==='shore') return q<0.25?'fig':q<0.5?'cypress':undefined;
@@ -4595,8 +4654,8 @@ function countryKind(ch,x,z,q){
 }
 function addTree(gb,...a){ const own=gb.treeBegin(); try { return addTree0(gb,...a); } finally { if (own) gb.treeEnd(); } }
 function addTree0(gb,ch,x,z,R,s=1,base,kind){
-  if (globalThis.__treeLog && gb.lod===0) globalThis.__treeLog.push([kind||'',x,z,s]);   // for the checks: which tree stands where
   if (kind in FLORA) return addFlora(gb,ch,x,z,s,base,kind);
+  if (globalThis.__treeLog && gb.lod===0) globalThis.__treeLog.push([kind||'',x,z,s]);   // for the checks: which tree stands where (addFlora0 records its own)
   if (ch) (ch.treeSpots||(ch.treeSpots=[])).push([x,z,s]);
   if (base===undefined) base=heightAt(x,z)-gb.oy;
   kind=kind||(R()<0.18?'cypress':'round');
@@ -6735,6 +6794,8 @@ function genChunk(cx,cz,lod=0){
   if (ch.kind==='coast'){ ch.name='Spiaggia di '+saint; ch.label='Shore'; ch.desc='Open beach and rocks between the villages.'; }
   if (ch.kind==='wild'){ ch.name='Monte '+saint.replace(/^Sant[oa’]* ?/,'').replace(/^San /,''); ch.label='Hillside'; ch.desc='Steep slopes above the village with Aleppo pines, holm oaks, cypress, maquis and bare rock.'; }
   if (ch.kind==='mount'){ ch.name='Monte '+saint.replace(/^Sant[oa’]* ?/,'').replace(/^San /,''); ch.label='Mountain'; ch.desc='Mountainside of the interior: maquis and scattered pines on the lower slopes, scree and bare limestone higher up.'; }
+  if ((ch.kind==='wild'||ch.kind==='mount') && forestAt(xc,zc)>0.4){ ch.name='Pineta di '+saint; ch.label='Pine forest'; ch.desc='Aleppo pines growing close together on a steep hillside, with holm oaks among them and fallen needles underfoot.'; }
+  if (ch.kind==='mount' && forestAt(xc,zc)>0.4 && firShare(ORBITAL?baseH(xc,zc)-wallBase(zc):baseH(xc,zc))>0.5){ ch.name='Abetina di '+saint; ch.label='Fir forest'; ch.desc='Firs growing close together on a steep mountainside, with Aleppo pines among them and fallen needles underfoot.'; }
 
   /* --- terrace (bastion) with stairs --- */
   if (ch.kind==='quarter' && !sparse && R()<0.45+k*0.25){
@@ -6941,6 +7002,22 @@ function genChunk(cx,cz,lod=0){
     if ((ORBITAL ? h-wallBase(z)<180 || wallE(z)>wallEdgeE(x)-200 : h<180) || sl<0.35 || R()>0.55 || railPerp(x,z)<20+s*2 || ch.place.some(o=>obbCircleDist(o,x,z)<s)) continue;
     gb.add(T.crag, mat(x,h-s*0.45,z,s*1.5,s*(0.9+0.5*sl),s*1.2,rot,(R()-0.5)*0.5,(R()-0.5)*0.5), shade(MT_SCREE,R,0.12).lerp(MT_ROCK,0.5), null, 12);
     ch.circles.push({x,z,r:s*0.65,top:h+s*0.4}); ch.place.push({x,z,hw:s*0.7,hd:s*0.7,rot:0}); }
+  // the pine forest (forestAt), planted before the scattered trees, rocks and houses of the hillside, on a random
+  // sequence of its own: a tree is tried in each cell of about 5.7 m, shaken within it, and stands there with the chance the
+  // forest's thickness gives. Most are Aleppo pines, taller and straighter than those that grow alone and leaning
+  // every way about the fall of the ground; one in seven is a holm oak
+  let forested=false;
+  if (FOREST_KINDS.has(ch.kind)){ const RW=rng(Math.floor(hash(cx,cz,7502)*4294967296)), nf=7;
+    for (let j=0;j<nf;j++) for (let i=0;i<nf;i++){
+      const x=x0+(i+0.5)*C/nf+(RW()-0.5)*4.8, z=z0+(j+0.5)*C/nf+(RW()-0.5)*4.8, p=RW(), q=RW(), sc=0.85+RW()*0.45, la=(RW()-0.5)*1.8, lk=0.35+RW()*0.4;
+      const f=forestAt(x,z); if (f<0.05) continue; forested=true; if (p>f*0.9) continue;
+      const g=heightAt(x,z), rp=railPerp(x,z);
+      if (g<1 || rp<9*(railState(x)==='tunnel'?1.6:1) || roadDist(x,z)<2.5 || coveShaped(x,z) || (ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r+3)) continue;
+      if (!canPlace({x,z,hw:0.7,hd:0.7,rot:0},0,{maxRange:9})) continue;
+      const fr=ch.kind==='mount'?firShare(ORBITAL?g-wallBase(z):g):0, k=q<fr?'fir':q<fr+(1-fr)*0.86?'aleppo':'holm', F=treeFit(x,z,k,k==='holm'?sc*0.95:sc,sc); if (!F || F[0]!==k) continue;
+      let lean; if (k==='aleppo'){ const [dx,dz]=downhill(x,z), ca=Math.cos(la), sa=Math.sin(la); lean=[dx*ca-dz*sa,dx*sa+dz*ca,1,lk,1.45+(1-lk)*0.35,0.64+(1-lk)*0.1]; }
+      else if (k==='fir') lean=[0,0,0,1,0.95+lk*0.3,0.22+lk*0.3];
+      addFlora(gb,ch,x,z,F[1],undefined,k,lean); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0,reach:F[2]}); } }
   const tries=ch.kind==='mount'?90:COUNTRY.has(ch.kind)&&ch.kind!=='wild'?0:ch.kind==='wild'?55:70;
   for (let t=0;t<tries;t++){
     const x=x0+R()*C, z=z0+R()*C, rot=R()*6.28, r=R();
@@ -6949,19 +7026,19 @@ function genChunk(cx,cz,lod=0){
     if (ch.kind==='mount'){
       const h=heightAt(x,z), veg=ORBITAL?(1-smooth((h-wallBase(z)-110)/310))*(1-smooth((wallE(z)-WALL_TOWN_E)/800)):1-smooth((h-110)/310), q=R(); if (h<1 || (ORBITAL && wallE(z)>wallEdgeE(x)-200)) continue;
       if (r<0.55*veg){ if (!canPlace({x,z,hw:0.7,hd:0.7,rot:0},0,{maxRange:12})) continue;
-        if (q<0.4*veg*veg){ const k=q<0.22*veg*veg?'aleppo':'holm'; addTree(gb,ch,x,z,R,(0.6+R()*0.4)*(k in FLORA?1.1:1),undefined,k); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0}); }
+        if (q<0.4*veg*veg){ if (forested && forestAt(x,z)>0.25) continue; const k=q<0.22*veg*veg?'aleppo':'holm'; addTree(gb,ch,x,z,R,(0.6+R()*0.4)*(k in FLORA?1.1:1),undefined,k); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0}); }
         else { addFlora(gb,ch,x,z,(0.5+R()*0.6)*(0.6+0.4*veg),undefined,'maquis'); ch.place.push({x,z,hw:0.8,hd:0.8,rot:0}); } }
       else if (r<0.55*veg+0.3){ const s=0.5+R()*R()*2.2, rp=railPerp(x,z);
-        if (rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z)){
+        if (rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z) && !(forested && ch.place.some(o=>obbCircleDist(o,x,z)<s*0.8))){
           // rounded stones among the scrub, angular blocks of limestone higher up
           if (h<230) rockLater(T.sphLo, mat(x,h-s*0.3,z,s*1.6,s*0.9,s*1.3,rot), shade(MT_ROCK,R,0.1), x,z,s*0.8, {x,z,r:s*0.6,top:h+s*0.2});
           else rockLater(T.crag, mat(x,h-s*0.25,z,s*1.7,s*1.1,s*1.4,rot,(R()-0.5)*0.6,(R()-0.5)*0.6), shade(MT_ROCK,R,0.12), x,z,s*0.85, {x,z,r:s*0.6,top:h+s*0.2}); } }
       continue;
     }
     if (ch.kind==='wild'){
-      if (r<0.5){ if (canPlace({x,z,hw:0.7,hd:0.7,rot:0},0,{maxRange:9})){ const sc=0.7+R()*0.5, k=wildKind(ch,x,z,R()), f=treeFit(x,z,k,k in FLORA?sc*1.15:sc,sc);
+      if (r<0.5){ if (!(forested && forestAt(x,z)>0.25) && canPlace({x,z,hw:0.7,hd:0.7,rot:0},0,{maxRange:9})){ const sc=0.7+R()*0.5, k=wildKind(ch,x,z,R()), f=treeFit(x,z,k,k in FLORA?sc*1.15:sc,sc);
         if (f){ addTree(gb,ch,x,z,R,f[1],undefined,f[0]); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0,reach:f[2]}); } } }
-      else if (r<0.76){ const s=0.8+R()*1.8, h=heightAt(x,z), rp=railPerp(x,z); if (h>1 && rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z) && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r))rockLater(T.sphLo, mat(x,h-s*0.25,z,s*1.6,s,s*1.3,rot), shade(C_.rock,R,0.08), x,z,s*0.8, {x,z,r:s*0.6,top:h+s*0.25}); }
+      else if (r<0.76){ const s=0.8+R()*1.8, h=heightAt(x,z), rp=railPerp(x,z); if (h>1 && rp>6+s*1.6*(railState(x)==='tunnel'?2:1) && !coveCore(x,z) && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r) && !(forested && ch.place.some(o=>obbCircleDist(o,x,z)<s*0.8))) rockLater(T.sphLo, mat(x,h-s*0.25,z,s*1.6,s,s*1.3,rot), shade(C_.rock,R,0.08), x,z,s*0.8, {x,z,r:s*0.6,top:h+s*0.25}); }
       else if (r<0.79){ const w=3.6, d=5.5; if (canPlace({x,z,hw:w/2,hd:d/2,rot},0.04,{maxRange:5,building:true})) house({x,z,rot,w,d,h:4.2,roof:'front',stoneWalls:R()<0.6}); }
       else if (heightAt(x,z)>1 && !coveCore(x,z) && roadDist(x,z)>1 && !(ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r) && !ch.place.some(o=>obbCircleDist(o,x,z)<1.2)){
         addFlora(gb,ch,x,z,0.8+R()*0.6,undefined,'maquis'); ch.place.push({x,z,hw:0.8,hd:0.8,rot:0}); }
@@ -7291,6 +7368,7 @@ function genChunk(cx,cz,lod=0){
   // on the diagonal; the shader draws them from the square's centre and radius, given to every vertex of the block
   const plz=P && !P.small ? [P.x,P.z,P.r,1+Math.floor(hash(ch.cx,ch.cz,505)*4)+10*Math.floor(hash(ch.cx,ch.cz,506)*3)] : [0,0,0,0];
   const cvNear=[[x0,z0],[x0+C,z0],[x0,z0+C],[x0+C,z0+C],[xc,zc]].some(([a,b])=>coveAtXZ(a,b));
+  const fF=FOREST_KINDS.has(ch.kind)?forestField(x0,z0):null;
   for (let j=0;j<=N;j++) for (let i=0;i<=N;i++){
     const x=x0+i*step, z=z0+j*step, gi=(j+1)*G+(i+1), h=hg[gi];
     let dx=(hg[gi+1]-hg[gi-1])/(2*step), dz=(hg[gi+G]-hg[gi-G])/(2*step), nl=Math.hypot(dx,1,dz), slope=Math.hypot(dx,dz);
@@ -7342,6 +7420,11 @@ function genChunk(cx,cz,lod=0){
     // station's forecourt keeps its stone at any height
     if (hr>120 && pv<1){ mtTint(_gMt.copy(cA),hr,slope,n1,vnoise(x*0.025,z*0.025,995)); cA.lerp(_gMt,1-pv);
       const t=Math.max(smooth((hr-170)/200),smooth((slope-0.7)/0.6)*smooth((hr-120)/60)*0.9)*(1-pv); gR=Math.max(gR,t); gG*=1-t; }
+    // under the pines the ground is their fallen needles, which cover whatever it would otherwise be (scrub, grass and
+    // most of the rock), so that a wood on wild ground and on the mountain beside it has one floor across the edge
+    // between their blocks. The needles are tinted with the crowns' colour, more beyond full detail, where the crowns
+    // are fewer and coarser and the floor shows between them, so that a wood is green and not brown from a distance
+    if (fF && pv<1){ const f=fF(x,z); if (f>0.01){ const t=smooth(f*1.6)*0.92*(1-pv); _gMt.copy(LITTER).lerp(C_.scrub,n2*0.45).multiplyScalar(0.9+n1*0.15); _gMt.lerp(FOREST_FAR,GEN_LOD>1?0.65:GEN_LOD?0.45:0.25); cA.lerp(_gMt,t); gR=lerp(gR,0.08,t); gG=lerp(gG,0.35,t); gS*=1-t; } }
     if (hr!==h) wallTint(cA,x,z,h,n1);
     const seaRock=ch.kind==='isle' && h>-1 && !islandNear(x,z);
     if (seaRock){ cA.copy(C_.rock).lerp(GREY_ROCK,0.5+0.5*n1).multiplyScalar(0.92+n2*0.14); gR=1; gG=0; }
@@ -9029,15 +9112,15 @@ function addFade(mat,f,inv){
           if (uFadeInv>0.5 ? dz<uFade : dz>=uFade) discard; }`); };
   return mat;
 }
-/* The leaves' sheet and material. The sheet holds sixteen sprays, four across, two to a kind, each drawn once on a
-   canvas with its twig rising from the middle of the foot of its square: narrow paired leaves for the olive, fans of
-   scale-leaved shoots for the cypress, brushes of needles for the pines, small oval leaves for the holm oak, leaves of
-   paired round leaflets for the carob, broad lobed leaves for the fig, long sparse leaves for the almond and ovate
-   leaves for the round tree. The sprays are pale, and a card's own colour makes them its tree's green. Where the
+/* The leaves' sheet and material. The sheet holds eighteen sprays, four across in five rows (LEAF_ROWS), two to a
+   kind, each drawn once on a canvas with its twig rising from the middle of the foot of its square: narrow paired
+   leaves for the olive, fans of scale-leaved shoots for the cypress, brushes of needles for the pines, small oval
+   leaves for the holm oak, leaves of paired round leaflets for the carob, broad lobed leaves for the fig, long sparse
+   leaves for the almond, ovate leaves for the round tree and flat fronds of short needles for the fir. The sprays are pale, and a card's own colour makes them its tree's green. Where the
    sheet is clear a fragment is discarded, at a threshold that falls with the distance, as the sheet's coarser levels
    lose the gaps between the leaves. */
 const LEAF=(()=>{
-  const S=MOBILE?256:512, W=S*4, cv=document.createElement('canvas'); cv.width=cv.height=W; const g=cv.getContext('2d',{willReadFrequently:true});
+  const S=MOBILE?256:512, W=S*4, HH=S*LEAF_ROWS, cv=document.createElement('canvas'); cv.width=W; cv.height=HH; const g=cv.getContext('2d',{willReadFrequently:true});
   const col=(t,h=0)=>`rgb(${Math.round(clamp(t*(0.9+h),0,1)*255)},${Math.round(clamp(t,0,1)*255)},${Math.round(clamp(t*(0.8-h),0,1)*255)})`, TW='rgb(150,122,92)';
   // a leaf from (x,y) along a, len long and w to either side of its rib, one half of it in shade
   const leaf=(x,y,a,len,w,tone,o={})=>{ const b0=o.b0??0.25, b1=o.b1??0.7, tp=o.t??0.8; g.save(); g.translate(x,y); g.rotate(a);
@@ -9068,12 +9151,22 @@ const LEAF=(()=>{
     fig:R=>twigs(R,3,1.6,0.55,0.15,0.016,(x,y,a,i,k)=>{ const b=a+(i%2?1:-1)*(0.9+0.4*R())*(i===k?0.2:1), st=0.13, lx=x+Math.cos(b)*st, ly=y+Math.sin(b)*st, tn=lerp(0.72,1.0,R()), sz=0.3*(0.8+0.35*R());
         line([[x,y],[lx,ly]],0.008,col(0.8)); for (const [da,ls,lw] of [[1.25,0.55,0.05],[-1.25,0.55,0.05],[0.65,0.85,0.06],[-0.65,0.85,0.06],[0,1,0.07]]) leaf(lx,ly,b+da,sz*ls,sz*lw*3.2,tn,{b0:0.45,b1:0.8,t:1.0}); }),
     almond:R=>leafy(R,6,2.1,0.84,0.07,0.008,0.17,0.022,0.75,false,0.74,1.0,{b0:0.3,b1:0.7,t:0.7},0.1),
-    round:R=>leafy(R,6,2.3,0.82,0.085,0.011,0.19,0.07,0.95,false,0.7,1.0,{b0:0.2,b1:0.62,t:0.75},0.05)};
-  const order=['olive','cypress','pine','holm','carob','fig','almond','round'];
-  for (let c=0;c<16;c++){ const R=rng(7001+c*131); g.save(); g.beginPath(); g.rect((c%4)*S,Math.floor(c/4)*S,S,S); g.clip(); g.translate((c%4)*S+S/2,Math.floor(c/4)*S+S); g.scale(S,-S); DRAW[order[c>>1]](R); g.restore(); }
+    round:R=>leafy(R,6,2.3,0.82,0.085,0.011,0.19,0.07,0.95,false,0.7,1.0,{b0:0.2,b1:0.62,t:0.75},0.05),
+    // a flat frond of the fir: shoots branching in one plane, each set on both sides with short, flat, blunt needles
+    // like the teeth of a comb
+    fir:R=>{ const shoot=(x,y,a,len,dep)=>{ const m=Math.max(3,Math.floor(len/0.02)), pts=[[x,y]]; let px=x, py=y, b=a; const bend=(R()-0.5)*0.4;
+        for (let i=1;i<=m;i++){ b+=bend/m; px+=Math.cos(b)*len/m; py+=Math.sin(b)*len/m; pts.push([px,py,b]); }
+        line(pts,dep?0.011:0.007,TW);
+        for (let i=1;i<pts.length;i++){ const [qx,qy,qb]=pts[i], f=i/m, nl=0.06*(0.8+0.35*R())*(1-0.35*f);
+          for (const sd of [1,-1]){ const na=qb+sd*(1.2+0.25*R()); line([[qx,qy],[qx+Math.cos(na)*nl,qy+Math.sin(na)*nl]],0.013,col(lerp(0.66,1.0,R()),-0.05+(R()-0.5)*0.04)); }
+          if (dep && i%3===0 && f<0.85) shoot(qx,qy,qb+(i%6?1:-1)*(0.7+0.2*R()),len*0.42*(1-0.5*f),dep-1); }
+        line([[px,py],[px+Math.cos(b)*0.03,py+Math.sin(b)*0.03]],0.016,col(0.95,-0.04)); };
+      for (let t=0;t<3;t++) shoot((t-1)*0.04,0.01,Math.PI/2+(t-1)*0.55+(R()-0.5)*0.1,t===1?0.88:0.62,1); }};
+  const order=['olive','cypress','pine','holm','carob','fig','almond','round','fir'];
+  for (let c=0;c<order.length*2;c++){ const R=rng(7001+c*131); g.save(); g.beginPath(); g.rect((c%4)*S,Math.floor(c/4)*S,S,S); g.clip(); g.translate((c%4)*S+S/2,Math.floor(c/4)*S+S); g.scale(S,-S); DRAW[order[c>>1]](R); g.restore(); }
   // where the sheet is clear it is given the leaves' mean colour, so that no dark fringe shows at a leaf's edge
-  const im=g.getImageData(0,0,W,W), D=im.data; for (let i=0;i<D.length;i+=4){ const a=D[i+3]/255; D[i]=Math.round(D[i]*a+170*(1-a)); D[i+1]=Math.round(D[i+1]*a+190*(1-a)); D[i+2]=Math.round(D[i+2]*a+150*(1-a)); }
-  const tex=new THREE.DataTexture(new Uint8Array(D.buffer),W,W,THREE.RGBAFormat); tex.colorSpace=THREE.SRGBColorSpace; tex.generateMipmaps=true; tex.minFilter=THREE.LinearMipmapLinearFilter; tex.magFilter=THREE.LinearFilter; tex.anisotropy=4; tex.needsUpdate=true;
+  const im=g.getImageData(0,0,W,HH), D=im.data; for (let i=0;i<D.length;i+=4){ const a=D[i+3]/255; D[i]=Math.round(D[i]*a+170*(1-a)); D[i+1]=Math.round(D[i+1]*a+190*(1-a)); D[i+2]=Math.round(D[i+2]*a+150*(1-a)); }
+  const tex=new THREE.DataTexture(new Uint8Array(D.buffer),W,HH,THREE.RGBAFormat); tex.colorSpace=THREE.SRGBColorSpace; tex.generateMipmaps=true; tex.minFilter=THREE.LinearMipmapLinearFilter; tex.magFilter=THREE.LinearFilter; tex.anisotropy=4; tex.needsUpdate=true;
   const U={uLfT:{value:0},uLfW:{value:new THREE.Vector3()}}, _w={x:0,z:0,speed:0,dir:0};
   function make(){ const m=new THREE.MeshLambertMaterial({vertexColors:true,map:tex,side:THREE.DoubleSide});
     m.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,U);
@@ -10126,6 +10219,8 @@ function farPoint(gi,gj){
   else { c.copy(C_.scrub).lerp(C_.rock,clamp((hr-80)/80,0,0.5)).multiplyScalar(0.9); if (hash(gi,gj,903)<0.45) c.lerp(FLC.holm,0.32*(1-clamp((hr-80)/140,0,1)));   // the stands of Aleppo pine and holm oak on the lower hills
     // the mountains as the blocks colour them, from the slope across the cell
     if (hr>110){ const sl=Math.hypot(baseH(x+FS/2,z)-baseH(x-FS/2,z),baseH(x,z+FS/2)-baseH(x,z-FS/2))/FS; mtTint(c,hr,sl,hash(gi,gj,904),vnoise(x*0.025,z*0.025,995)); } }
+  // the pine forests, dark with their crowns
+  if (h>=1.6){ const f=forestAt(x,z); if (f>0) c.lerp(FOREST_FAR,smooth(f*1.5)*0.85*(0.92+0.16*hash(gi,gj,908))); }
   if (hr!==h) wallTint(c,x,z,h,hash(gi,gj,904));
   let lights=null;
   if (h>=1.6 && hr<=80 && isVillage(Math.floor(x/C),Math.floor(z/C)) && hash(gi,gj,905)<=0.55){ lights=[];
@@ -10202,6 +10297,7 @@ function updateIsland0(){
       else if (h<220 && isVillage(Math.floor(x/C),Math.floor(z/C))){ c.copy(C_.olive).lerp(C_.leaf[1],0.3).lerp(C_.roofs[3],0.2); }
       else if (h<80) c.copy(hash(Math.round(x/20),Math.round(z/20),901)<0.5?C_.olive:DRYGRASS).lerp(C_.leaf[1],0.15).multiplyScalar(0.92);
       else c.copy(C_.scrub).lerp(C_.leaf[1],0.2).lerp(C_.rock,clamp((h-80)/80,0,0.4)).multiplyScalar(0.9);
+      if (h>=1.6){ const f=forestAt(x,z); if (f>0) c.lerp(FOREST_FAR,smooth(f*1.5)*0.85); }
       if (h>=1.6) c.multiplyScalar(0.85);   // lit full on from above it would stand out paler than the blocks
       Co[o]=c.r; Co[o+1]=c.g; Co[o+2]=c.b; K.c[j*3]=c.r; K.c[j*3+1]=c.g; K.c[j*3+2]=c.b;
     }
@@ -21657,7 +21753,7 @@ if (TOUCH){
   },250);
 }
 // the shape of the land, for tests: the mountains, the islands and how each block is used
-window.__village.terrain={tunMoveOk,basinInfo,basinAt,BS_SP,onRoomFloor,isGalleryBlock,gallerySites,get galSpawn(){ return galSpawn; },baseH,mtnH,mtLevel,mtSpine,mtCrest,halfW,ridgeZ,coastZ,highGround,isVillage,chunkKind,villageOf,islandInfo,islandRoute,islandLight,ISL,WRAP_Z,railZ,railY,railState,stationInfo,ST_SP};
+window.__village.terrain={forestAt,tunMoveOk,basinInfo,basinAt,BS_SP,onRoomFloor,isGalleryBlock,gallerySites,get galSpawn(){ return galSpawn; },baseH,mtnH,mtLevel,mtSpine,mtCrest,halfW,ridgeZ,coastZ,highGround,isVillage,chunkKind,villageOf,islandInfo,islandRoute,islandLight,ISL,WRAP_Z,railZ,railY,railState,stationInfo,ST_SP};
 // the boats' footprints, for tests: no two moored or anchored boats may overlap, nor lie off a beach with sunbeds
 window.__village.boats={BOATS,boatBox,fishBoats,nearSunbeds,obbOverlap,beachStretch,BCH_SP,harbourInfo,HARB};
 </script>
