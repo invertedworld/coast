@@ -14063,7 +14063,7 @@ function buildCoach(){
    of chromed tube with a wooden pad and a handle on the corner of the back. The table has rounded corners and a
    bracket under it, and carries an ashtray and, at some places, a newspaper, a bottle and a glass, or a cup on its
    saucer. The walls are boarded to the sills under a capping rail, lined above, with frames round the windows, a roller
-   blind at the head of each (a few drawn part way down) and curtains tied back on the pillars, and a hook on each
+   blind rolled up at the head of each and curtains tied back on the pillars, and a hook on each
    pillar. Above the windows a luggage rack of chromed rods on brackets runs the length of the saloon, carrying
    suitcases and bags. The ceiling has battens across it at the pillars, a domed lamp on a chromed ring over each bay
    and a ventilator either side. A carpet with a darker border runs down the aisle. Each end partition is boarded to
@@ -14089,14 +14089,13 @@ function buildCoachInner(){
       for (const ze of [zp-0.18,zp+0.18]) if (ze>wz0 && ze<wz1) BC(sx*(XL-0.005),2.225,ze,0.035,0.75,0.035,varnD);
       // a coat hook on the pillar
       if (k>0 && k<nw){ BC(sx*(XL-0.006),2.46,zp,0.012,0.08,0.04,chrome); segBox(gb,[sx*(XL-0.01),2.44,zp],[sx*(XL-0.07),2.43,zp],0.014,0.014,chrome); put(T.sph,sx*(XL-0.075),2.43,zp,chrome,0,0.022,0.022,0.022); } } }
-  // ---- the windows: a roller blind at the head of each, a few drawn part way down with a bar along their foot, and a
+  // ---- the windows: a roller blind at the head of each, always rolled up, and a
   // curtain gathered either side and tied back
   { const pl=[]; for (let i=0;i<=24;i++){ const v=-0.075+0.15*i/24; pl.push([0.008+0.009*Math.sin(i/24*Math.PI*6),v]); }
     for (let i=24;i>=0;i--){ const v=-0.075+0.15*i/24; pl.push([-0.006+0.009*Math.sin(i/24*Math.PI*6),v]); }
     const curT=extT(pl,'y');
     for (const sx of [-1,1]) for (let k=0;k<nw;k++){ const zc=wz0+(k+0.5)*bay, wl=bay-0.36, q=hash(k,sx+3,8801);
       rodZ(sx*(XL-0.04),2.56,zc,0.05,wl-0.02,blind); for (const e of [-1,1]) BC(sx*(XL-0.025),2.56,zc+e*(wl/2-0.005),0.05,0.06,0.01,chrome);
-      if (q<0.35){ const d=0.12+q*0.5; BC(sx*(XL-0.04),2.56-d/2,zc,0.006,d,wl-0.04,blind); rodZ(sx*(XL-0.042),2.56-d,zc,0.016,wl-0.03,chrome); }
       for (const e of [-1,1]){ const z=zc+e*(wl/2+0.03);
         put(curT,sx*(XL-0.02),1.83,z,curtain,0,1,0.8,1,sx>0?0:Math.PI);
         BC(sx*(XL-0.022),2.12,z,0.03,0.035,0.17,hex('#7d5f2a')); } } }
@@ -14155,14 +14154,13 @@ function buildCoachInner(){
       for (const sx of [-1,1]){ put(ventT,sx*0.72,3.24,zc,hex('#c9c4b8')); for (const r of [0.03,0.06,0.09]) gb.add(T.cylS,mat(sx*0.72,3.206,zc,r*2,0.004,r*2),hex('#8f8b82'),null); } } }
   // ---- the aisle's carpet, with a darker border
   B(0,FY,0,0.6,0.012,LS-0.04,carpetD); B(0,FY,0,0.5,0.015,LS-0.08,carpet);
-  // ---- the partitions at either end of the saloon: boards to dado height under a rail, a frame round the doorway with
-  // an enamel plate over it, a framed view of the coast on one side and a map of the line on the other; behind, in
+  // ---- the partitions at either end of the saloon: boards to dado height under a rail, a frame round the doorway, a
+  // framed view of the coast on one side and a map of the line on the other; behind, in
   // the vestibule, an extinguisher at one end and a litter bin at the other
   for (const e of [-1,1]){ const zf=e*(wz1-0.008), ze=e*(wz1+0.088), xm=(0.43+XL)/2, wm=XL-0.43;
     for (const sx of [-1,1]){ B(sx*xm,FY,zf,wm,0.9,0.016,varn,SW); BC(sx*xm,FY+0.9,e*(wz1-0.02),wm+0.02,0.035,0.04,varnD); B(sx*xm,FY,e*(wz1-0.02),wm,0.1,0.025,varnD); }
     for (const sx of [-1,1]) BC(sx*0.43,(FY+3.0)/2,e*(wz1-0.02),0.06,3.0-FY,0.035,varnD);
     BC(0,3.03,e*(wz1-0.02),0.92,0.06,0.035,varnD);
-    BC(0,2.82,e*(wz1-0.012),0.36,0.09,0.012,hex('#f2efe6')); BC(0,2.82,e*(wz1-0.018),0.32,0.06,0.004,hex('#26405a'));
     // the pictures: a dark frame, a cream mount and, within it, a view (sky, sea, a headland, a sail) or a map (the
     // coast as a line, the railway along it in red with its stations)
     for (const sx of [-1,1]){ const x=sx*0.86, y=2.5, z=e*(wz1-0.012), zz=k=>e*(wz1-0.012-k);
@@ -14367,7 +14365,7 @@ function buildLoco(cut=false){
     A(T.cylC,0,CE-0.005,(ZB+ZF)/2-0.2,0.36,0.01,0.36,chromeC);
     A(T.boxC,0,CE-0.01,ZB+0.45,0.5,0.02,0.3,hex('#3a3e40'));
     for (let k=0;k<5;k++) A(T.boxC,0,CE-0.022,ZB+0.33+k*0.06,0.46,0.01,0.012,black);
-    // the roller blinds over the windscreens, the driver's drawn a little down, and the wipers' motors
+    // the roller blinds over the windscreens, rolled up, and the wipers' motors
     for (const sx of [-1,1]){ A(T.cylC,sx*0.62,3.06,ZF-0.04,0.045,1.02,0.045,hex('#5e6b55'),0,0,0,Math.PI/2);
       A(T.boxC,sx*1.2,3.14,ZF-0.06,0.1,0.08,0.08,hex('#8a8f8c')); } }
   // lower lining along the front under the windscreens, between the desks: a heater grille
