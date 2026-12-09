@@ -68,5 +68,5 @@ fi
 
 git -C "$SITE" add -A -- play/coast
 git -C "$SITE" commit -q -m "Update Coast to commit $SHA of the village repository" -m "$log" -m "Coast commit $SHA" -- play/coast
-git -C "$SITE" push -q origin "$BR" "$BR:master"
+if [ "$BR" = master ]; then git -C "$SITE" push -q origin master; else git -C "$SITE" push -q origin "$BR" "$BR:master"; fi
 echo "publish-site: published Coast $SHA to markhammond.me from $BR (the site's Deploy action takes a minute or two)"
