@@ -1062,10 +1062,10 @@ function peakInChunk(cx,cz){ const P=peakNear(cx*C+C/2,cz*C+C/2,0.5); return P&&
    and the rim's height wander with the bearing from the centre, and the inner wall rises to meet any higher ground
    beyond it, so that the valley is closed all round. */
 const BS_SP=2600, bsCache=new Map();
-// the line's level at x as railYs takes it, at one knot, from the ground without the basins or the coves: the basin
-// is shaped from it, and the coves look up the stations and so the line's level, so it cannot be railY itself
-function basinLevel(x){ NO_COVE++; try{ const a=KW=>{ let s=0, n=0; for (let k=-KW;k<=KW;k++){ const xk=x+k*10, z=railZ(xk), w=1-Math.abs(k)/(KW+1); s+=w*Math.max(3,baseHr(xk,z,true)-mtnH(xk,z)); n+=w; } return s/n; };
-  return Math.max(4,Math.max(a(32),a(10))-3); } finally{ NO_COVE--; } }
+// the line's level at x as railYs takes it, from the ground without the basins or the coves and with no basin
+// counted among the valleys (railLevel, pass 0): the basin is shaped from it, and the coves look up the stations and
+// so the line's level, so it cannot be railY itself
+function basinLevel(x){ const f=x/10, i=Math.floor(f); return lerp(railLevel(1,0,i),railLevel(1,0,i+1),f-i); }
 function basinInfo(n){
   let v=bsCache.get(n); if (v!==undefined) return v; v=null;
   const hh=q=>hash(n,q,2101);
@@ -1073,7 +1073,9 @@ function basinInfo(n){
     const Rf=80+hh(1)*35, Wl=55+hh(2)*15, Rc=Rf+Wl, D=24+hh(3)*10, up=46+hh(4)*16, out=up*1.9, off=Rf*(0.3+hh(5)*0.3);
     for (let k=0;k<10 && !v;k++){
       const xr=n*BS_SP+300+((hh(6)+k*0.618)%1)*(BS_SP-600), zr=railZ(xr), sd=shoreSide(xr,zr);
-      const x=xr, z=zr+sd*off, Y0=basinLevel(xr);
+      // (the line is held level across the basin, at the lowest its level would otherwise be within it: see railEnv)
+      let Y0=1e9; for (let j=Math.ceil((xr-Rc-10)/10); j*10<=xr+Rc+10; j++) Y0=Math.min(Y0,railEnv(1,0,j));
+      const x=xr, z=zr+sd*off;
       if (Y0-D<10 || Math.abs(basinLevel(xr-Rc)-Y0)>24 || Math.abs(basinLevel(xr+Rc)-Y0)>24) continue;
       // the rim keeps 75 m from the shore, and its outer slope, steeper towards the sea, ends 45 m from it, clear of
       // the coast road and the coves' ravines
@@ -2457,17 +2459,40 @@ function railZ(x){ const i=Math.floor(x/2), t=x/2-i; let a=rzCache.get(i), b=rzC
 function mainPerp(x,z){ const s=(railZ(x+1)-railZ(x-1))/2; return Math.abs(z-railZ(x))/Math.sqrt(1+s*s); }
 // distance from the nearest track, main line or branch
 function railPerp(x,z){ return Math.min(mainPerp(x,z),branchPerp(x,z)); }
-const ryCache=new Map(), raCache=new Map();
+const ryCache=new Map();
+/* The line's level is worked out at knots 10 m apart, in three steps. The ground under the line (without the
+   mountains, so that the line passes under them in tunnel) is averaged over 320 m either side of the knot, and over
+   100 m either side, and the higher of the two taken, less 3 m, so that the line rises over a hill in a cutting and
+   crosses a valley on a viaduct (railRaw0). That level alone follows the land as steeply as the land runs, a viaduct
+   included. So the grade is then limited (railEnv): to RAIL_GV across a valley, where the ground lies more than 4.5 m
+   below that level, or the floor of a basin does, and to RAIL_G elsewhere. The level taken is the highest that
+   nowhere stands above the first and keeps within those grades. A viaduct is thus very nearly level, at the height
+   of its lower end, and the line comes to its upper end lower than before, in a deeper cutting or in tunnel, and
+   climbs from there within the hill. Lastly the level is averaged over 40 m either side, which rounds the summits and
+   the hollows. v is 0 for the line itself (the ground without the basins) and 1 for the level the basins are shaped
+   from (without the basins or the coves, see basinLevel); pass 1, the line's, counts the basins among the valleys,
+   which pass 0, the basins' own, cannot. */
+const RAIL_G=0.10, RAIL_GV=0.004, RAIL_GW=300, rlCache=[0,1].map(()=>[0,1,2,3].map(()=>new Map()));
+const rlMemo=(m,i,f)=>{ let v=m.get(i); if (v===undefined){ v=f(); if (m.size>200000) m.clear(); m.set(i,v); } return v; };
+function railGround(v,i){ return rlMemo(rlCache[v][0],i,()=>{ const x=i*10, z=railZ(x);
+  if (!v) return Math.max(3,baseHnb(x,z)-mtnH(x,z));
+  NO_COVE++; try{ return Math.max(3,baseHr(x,z,true)-mtnH(x,z)); } finally{ NO_COVE--; } }); }
 // the ground under the line, weighted towards the knot, over KW knots either side
-function railAvg(i,KW){ const key=i*64+KW; let v=raCache.get(key); if (v!==undefined) return v;
-  let s=0, n=0; for (let k=-KW;k<=KW;k++){ const x=(i+k)*10, z=railZ(x), w=1-Math.abs(k)/(KW+1); s+=w*Math.max(3,baseHnb(x,z)-mtnH(x,z)); n+=w; }
-  v=s/n; if (raCache.size>100000) raCache.clear(); raCache.set(key,v); return v; }
+function railAvg(i,KW,v=0){ let s=0, n=0; for (let k=-KW;k<=KW;k++){ const w=1-Math.abs(k)/(KW+1); s+=w*railGround(v,i+k); n+=w; } return s/n; }
+function railRaw0(v,i){ return rlMemo(rlCache[v][1],i,()=>Math.max(4,Math.max(railAvg(i,32,v),railAvg(i,10,v))-3)); }
+// the grade allowed at a knot, as a rise over its 10 m
+function railGr(v,pass,i){
+  for (let j=i-1;j<=i+1;j++) if (railGround(v,j)<railRaw0(v,j)-4.5) return RAIL_GV*10;
+  if (pass){ const x=i*10, n=Math.floor(x/BS_SP); for (let k=n-1;k<=n+1;k++){ const B=basinInfo(k); if (B && Math.abs(x-B.x)<B.Rc+10) return RAIL_GV*10; } }
+  return RAIL_G*10; }
+function railEnv(v,pass,i){ return rlMemo(rlCache[v][2+pass],i,()=>{ let y=railRaw0(v,i); const top=y-4;
+  for (const sg of [-1,1]){ let d=railGr(v,pass,i)/2;
+    for (let k=1;k<=RAIL_GW && d<top;k++){ const j=i+sg*k, g=railGr(v,pass,j); d+=g/2; const r=railRaw0(v,j)+d; if (r<y) y=r; d+=g/2; } }
+  return y; }); }
+function railLevel(v,pass,i){ let s=0, n=0; for (let k=-4;k<=4;k++){ const w=5-Math.abs(k); s+=w*railEnv(v,pass,i+k); n+=w; } return s/n; }
 function railYs(i){
   let v=ryCache.get(i); if (v!==undefined) return v;
-  // the level is taken from the ground without the mountains, so that the line passes under them in tunnel: the
-  // ground averaged over 320 m either side, and over hills, where it stands higher, over 100 m either side, so that
-  // the line rises over a hill in a cutting rather than passing under it in tunnel, and crosses a valley on a viaduct
-  v=Math.max(4,Math.max(railAvg(i,32),railAvg(i,10))-3); if (ryCache.size>50000) ryCache.clear(); ryCache.set(i,v); return v;
+  v=railLevel(0,1,i); if (ryCache.size>50000) ryCache.clear(); ryCache.set(i,v); return v;
 }
 // Catmull-Rom through the 10 m knots, so the grade changes smoothly rather than kinking at each knot
 function railY(x){ const i=Math.floor(x/10), t=x/10-i, p0=railYs(i-1), p1=railYs(i), p2=railYs(i+1), p3=railYs(i+2);
@@ -7117,7 +7142,8 @@ function genChunk(cx,cz,lod=0){
           ch.obbs.push({x:xm,z:zs,hw:1.95,hd:(hi-lo)*L/2,rot,top:Infinity}); }
         { const xc=Math.floor(xa/span)*span+span/2;
           if (xc>=xa && xc<xb && archOk(xc)){ const r=rx*L, yc=railY(xc), zc=railZ(xc), sp=yc-1.45-r-0.6;
-            archFill(gb,mat(xc,sp,zc,1,1,1,rotA),r,r,3.9,yc-1.45-sp,stoneR,SS,stoneR,SS); } }
+            // (the masonry over the arch has a level top: it is kept under the deck at the span's lower end)
+            archFill(gb,mat(xc,sp,zc,1,1,1,rotA),r,r,3.9,Math.min(yc,railY(xc-rx),railY(xc+rx))-1.45-sp,stoneR,SS,stoneR,SS); } }
       }
     }
   }
@@ -10464,7 +10490,7 @@ function resetWorld(){ spawnMemo=null; chunkState=''; islandCols.m.clear(); isla
   brZones.clear(); brBucket.clear(); isCache.clear(); itCache.clear(); fpCache.clear(); irCache.clear(); hgCache.clear(); sgCache.clear(); mtxCache.clear();
   // and so do the ground under the main line, its cuttings and tunnels, the bridges that carry streets over it and the
   // beaches' furniture, each kept by its place along the island alone
-  raCache.clear(); cwCache.clear(); pdCache.clear(); rbCache.clear(); rgCache.clear(); bchCache.clear();
+  for (const q of rlCache) for (const m of q) m.clear(); cwCache.clear(); pdCache.clear(); rbCache.clear(); rgCache.clear(); bchCache.clear();
   goods.R=null; goods.check=0; for (const c of goods.cars) c.m.visible=false;
   for (const F of ferries) if (F!==ridden){ F.R=null; F.m.visible=false; }
   beams.t=0; train.init=false; farDirty=true; if (ORBITAL) ORB.buildRingMap(); }
@@ -21321,7 +21347,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ railState, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, aerGround:(x,y)=>aerGround(x,y), get aerView(){ return {yaw,pitch,dist,x:player.x,z:player.z,cy:camPos.y,gy:heightAt(camPos.x,camPos.z),lift:aerLift}; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
