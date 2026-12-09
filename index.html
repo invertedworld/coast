@@ -7618,12 +7618,13 @@ const NIGHT_SKY_GLSL=`
 // the aurora, read by the sky and by the sea's reflection from a picture of the northern sky (AURORA, below): across
 // it the bearing from north (-x; east is -z), AUR_AZ radians from edge to edge, and up it the height above the
 // horizon from AUR_E0 to AUR_E1; the picture fades to nothing at its edges, so that the rest of the sky reads its rim
-const AUR_AZ=2.6, AUR_E0=-0.03, AUR_E1=1.05, aurU={uAurTex:{value:null},uAurK:{value:0}};
+const AUR_AZ=2.6, AUR_E0=-0.03, AUR_E1=1.05, aurU={uAurTex:{value:null},uAurTex2:{value:null},uAurF:{value:1},uAurK:{value:0}};
 const AURORA_GLSL=`
-    uniform sampler2D uAurTex; uniform float uAurK;
-    // (four readings a pixel and a third of the picture apart, which smooth the grain its marching leaves)
-    vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0017,0.0042);
-      return (texture2D(uAurTex,uv+px*vec2(1.0,0.3)).rgb+texture2D(uAurTex,uv-px*vec2(1.0,0.3)).rgb+texture2D(uAurTex,uv+px*vec2(-0.3,1.0)).rgb+texture2D(uAurTex,uv-px*vec2(-0.3,1.0)).rgb)*(0.25*uAurK); }
+    uniform sampler2D uAurTex, uAurTex2; uniform float uAurK, uAurF;
+    // (the last two finished pictures, faded from the earlier to the later as the next is drawn, so that it moves evenly
+    // though a picture is finished only once in eight frames; two readings of each a pixel apart smooth its grain)
+    vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0011,0.0027);
+      return mix(texture2D(uAurTex,uv+px).rgb+texture2D(uAurTex,uv-px).rgb,texture2D(uAurTex2,uv+px).rgb+texture2D(uAurTex2,uv-px).rgb,uAurF)*(0.5*uAurK); }
 `;
 const skyU={...aurU,uTop:{value:new THREE.Color()},uMid:{value:new THREE.Color()},uHor:{value:new THREE.Color()},uSun:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uNight:{value:0},uDay:{value:1},uRot:{value:0},uCres:{value:0},uMetA:{value:new THREE.Vector3(0,1,0)},uMetB:{value:new THREE.Vector3(0,1,0)},uMet:{value:new THREE.Vector3()},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU};
 if (ORBITAL) Object.assign(skyU,ORB.uniforms);
@@ -7678,11 +7679,12 @@ sky.renderOrder=-1; world.add(sky);
    to night. So that it costs the same at any size of screen, it is not marched for each pixel of the screen but drawn
    into a picture of the northern sky of AUR_W by AUR_H pixels, a strip of an eighth of it each frame: 32 steps along
    the part of each line of sight that passes over the band where the curtains can stand, set off differently each time and blended into what the picture held, so that the steps
-   average out. The sky and the sea then read the picture four times for each of their pixels. Nothing is made or drawn until the first
+   average out. The sky and the sea then read the last two finished pictures twice each for each of their pixels, and fade from
+   the earlier to the later. Nothing is made or drawn until the first
    night it is wanted (GFX.aurora, the Aurora switch), nor in Orbital mode */
 const AURORA=(()=>{
   const AUR_W=768, AUR_H=320, STRIPS=8, PERIOD=150;
-  let rt=null, mat=null, sc=null, cam=null, T=PERIOD*0.3, strip=0, fresh=true, frame=0, force=null, last=null;
+  let rt=null, rt2=null, rt0=null, first=true, mat=null, sc=null, cam=null, T=PERIOD*0.3, strip=0, fresh=true, pass=1, force=null, last=null;
   function noiseTex(N=256){ const data=new Uint8Array(N*N*4);
     [[4,5,11],[4,5,23],[24,4,37],[6,4,41]].forEach(([f0,oct,seed],c)=>{ const rnd=rng(seed), buf=new Float32Array(N*N); let amp=1;
       for (let o=0;o<oct;o++){ const f=f0<<o, g=new Float32Array(f*f); for (let i=0;i<f*f;i++) g[i]=rnd();
@@ -7694,14 +7696,17 @@ const AURORA=(()=>{
       for (let i=0;i<N*N;i++) data[i*4+c]=Math.round(255*(buf[i]-mn)/(mx-mn)); });
     const t=new THREE.DataTexture(data,N,N,THREE.RGBAFormat); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.magFilter=THREE.LinearFilter; t.minFilter=THREE.LinearMipmapLinearFilter; t.generateMipmaps=true; t.needsUpdate=true; return t; }
   function make(){
-    rt=new THREE.WebGLRenderTarget(AUR_W,AUR_H,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,generateMipmaps:false});
-    rt.texture.wrapS=rt.texture.wrapT=THREE.ClampToEdgeWrapping; rt.scissorTest=true; aurU.uAurTex.value=rt.texture;
-    mat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,transparent:true,
-      uniforms:{uNoise:{value:noiseTex()},uT:{value:0},uAct:{value:1},uFold:{value:1},uShift:{value:-300},uSpread:{value:120},uRed:{value:0.3},uLow:{value:0.1},uRaySpeed:{value:0.004},
+    // three pictures: the last two finished (rt0 the earlier, rt the later), between which the sky fades, and the one
+    // being drawn from the later a strip at a time (rt2), which becomes the later when its last strip is done
+    const mk=()=>{ const t=new THREE.WebGLRenderTarget(AUR_W,AUR_H,{type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,generateMipmaps:false});
+      t.texture.wrapS=t.texture.wrapT=THREE.ClampToEdgeWrapping; t.scissorTest=true; return t; };
+    rt=mk(); rt2=mk(); rt0=mk(); aurU.uAurTex.value=aurU.uAurTex2.value=rt.texture;
+    mat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,
+      uniforms:{uNoise:{value:noiseTex()},uPrev:{value:null},uT:{value:0},uAct:{value:1},uFold:{value:1},uShift:{value:-300},uSpread:{value:120},uRed:{value:0.3},uLow:{value:0.1},uRaySpeed:{value:0.004},
         uCurt:{value:new THREE.Vector4(1,1,1,1)},uZ:{value:new THREE.Vector2(-1000,100)},uRay:{value:1},uBlend:{value:1},uFrame:{value:0}},
       vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`,
       fragmentShader:`precision highp float;
-        uniform sampler2D uNoise; uniform float uT,uAct,uFold,uShift,uSpread,uRed,uLow,uRaySpeed,uBlend,uFrame,uRay; uniform vec4 uCurt; uniform vec2 uZ; varying vec2 vUv;
+        uniform sampler2D uNoise, uPrev; uniform float uT,uAct,uFold,uShift,uSpread,uRed,uLow,uRaySpeed,uBlend,uFrame,uRay; uniform vec4 uCurt; uniform vec2 uZ; varying vec2 vUv;
         const float RE=6371.0; const int STEPS=32;
         const vec3 C_GREEN=vec3(0.10,1.00,0.30), C_RED=vec3(1.00,0.05,0.09), C_PINK=vec3(0.95,0.10,0.55), C_BLUE=vec3(0.30,0.22,1.00);
         // how far along a line of sight (the sine of its height dy) the height h above a curved Earth is reached
@@ -7711,11 +7716,12 @@ const AURORA=(()=>{
           float edge=smoothstep(${(AUR_AZ/2-0.04).toFixed(3)},0.6,abs(az))*   // (whole within 34 degrees of due north, and gone at 72)
             smoothstep(${AUR_E1.toFixed(3)},${(AUR_E1-0.2).toFixed(3)},el);
           if (edge<=0.0){ gl_FragColor=vec4(0.0,0.0,0.0,1.0); return; }
+          vec3 prev=uBlend<1.0?texture2D(uPrev,vUv).rgb:vec3(0.0);
           float ce=cos(el), dy=sin(el), a=(1.0-dy*dy)/(2.0*RE); vec3 dir=vec3(sin(az)*ce,dy,-cos(az)*ce);   // (x east, -z north)
           float t0=shellT(dy,a,85.0), t1=shellT(dy,a,360.0);
           // only the stretch of it over the band of ground, uZ.x to uZ.y north to south, above which the curtains can stand
           if (dir.z<-1e-4){ t0=max(t0,uZ.y/dir.z); t1=min(t1,uZ.x/dir.z); } else if (dir.z>1e-4) t1=min(t1,uZ.y/dir.z); else if (uZ.y<0.0) t1=t0;
-          if (t1<=t0){ gl_FragColor=vec4(0.0,0.0,0.0,uBlend); return; }
+          if (t1<=t0){ gl_FragColor=vec4(prev*(1.0-uBlend),1.0); return; }
           float dt=(t1-t0)/float(STEPS);
           float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))+uFrame*0.61803);   // (an even pattern, which the four readings smooth away)
           float wMin=dt*0.85, pix=${((AUR_E1-AUR_E0)/AUR_H).toFixed(5)}; vec3 acc=vec3(0.0);
@@ -7741,7 +7747,7 @@ const AURORA=(()=>{
             acc+=(C_GREEN*g+C_BLUE*(0.06*g+uRed*r*0.22)+C_RED*(uRed*r*0.6)+C_PINK*(uLow*l*0.8))*dt; }
           // the air dims it towards the horizon, the blue more than the green and the red
           float am=1.0/(max(dy,0.0)+0.50572*pow(max(degrees(el),0.0)+6.07995,-1.6364)); acc*=exp(-vec3(0.05,0.08,0.17)*am);
-          gl_FragColor=vec4(acc*uAct*edge,uBlend); }`});
+          gl_FragColor=vec4(mix(prev,acc*uAct*edge,uBlend),1.0); }`});
     sc=new THREE.Scene(); const m=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat); m.frustumCulled=false; sc.add(m); cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1); }
   // the substorm at time t for a night of strength k (0 to 1): growth, breakup, expansion and recovery
   function substorm(t,k){ const ph=(t/PERIOD)%1; let s;
@@ -7757,11 +7763,16 @@ const AURORA=(()=>{
     const night=swDayN+(hour<12?0:1), S=substorm(T,AURORA.kp??(0.24+0.2*hash(SEED,night,5521))), U=mat.uniforms; last=S;
     U.uT.value=T; U.uAct.value=S.act; U.uFold.value=S.fold; U.uShift.value=S.shift; U.uSpread.value=S.spread; U.uRed.value=S.red; U.uLow.value=S.low; U.uRaySpeed.value=S.raySpeed; U.uRay.value=S.ray; U.uCurt.value.set(...S.curt);
     { const w=(290*S.fold+130), sp=S.spread; U.uZ.value.set(S.shift-2*sp-w,S.shift+sp+w); }
-    U.uFrame.value=Math.floor(frame++/STRIPS)%64;   // (the set-off changes once for each pass over the picture, so that a strip's own visits differ) U.uBlend.value=fresh?1:0.15;
+    // (the set-off changes once for each pass over the picture, so that a strip's own visits differ)
+    U.uBlend.value=fresh?1:0.15; U.uFrame.value=pass%64; if (!fresh && strip===STRIPS-1) pass++;
     // the whole picture the first time, then a strip of it a frame
-    if (fresh) rt.scissor.set(0,0,AUR_W,AUR_H); else { const w=AUR_W/STRIPS; rt.scissor.set(strip*w,0,w,AUR_H); strip=(strip+1)%STRIPS; }
-    const r=renderer, rt0=r.getRenderTarget(), ac=r.autoClear; r.autoClear=false; r.setRenderTarget(rt); r.render(sc,cam); r.setRenderTarget(rt0); r.autoClear=ac; fresh=false; }
-  return {update, gain:0.2, kp:null, get rt(){ return rt; }, get last(){ return last; }, get level(){ return level(); }, set force(v){ force=v; }, set T(v){ T=v; fresh=true; }, get T(){ return T; }};
+    const to=fresh?rt:rt2, w=AUR_W/STRIPS; if (fresh){ strip=0; first=true; to.scissor.set(0,0,AUR_W,AUR_H); } else to.scissor.set(strip*w,0,w,AUR_H);
+    U.uPrev.value=fresh?rt2.texture:rt.texture;
+    const r=renderer, was=r.getRenderTarget(), ac=r.autoClear; r.autoClear=false; r.setRenderTarget(to); r.render(sc,cam); r.setRenderTarget(was); r.autoClear=ac;
+    if (!fresh && ++strip===STRIPS){ strip=0; first=false; [rt0,rt,rt2]=[rt,rt2,rt0]; }
+    aurU.uAurTex.value=(first?rt:rt0).texture; aurU.uAurTex2.value=rt.texture; aurU.uAurF.value=first?1:strip/STRIPS;
+    fresh=false; }
+  return {update, gain:0.2, kp:null, get rt(){ return rt; }, get renderer(){ return renderer; }, get last(){ return last; }, get level(){ return level(); }, set force(v){ force=v; }, set T(v){ T=v; fresh=true; }, get T(){ return T; }};
 })();
 // (in Orbital mode the sky, with the ring it draws, is seen in the sea's reflection: it alone carries layer REFL_SKY)
 const REFL_SKY=4; if (ORBITAL) sky.layers.enable(REFL_SKY);
@@ -13368,20 +13379,23 @@ function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlaye
 // the journey back to the start: where the blocks round it are not yet built, 'Travelling…' is shown on the same panel
 // as a new island while those within about 200 m are built, the world waiting, and the player is then set down where
 // spawnPlayer put them; where they are built already, the player is there at once
+// (a journey begun while another is still waiting takes its place: the earlier one stops, so that the two never build
+// for different places in turn, each discarding the other's blocks)
+let homeGen=0, homeBusy=false;
 async function homeTravel(){
-  const near=(LOD0+3)*(LOD0+3), X=player.x, Z=player.z, Y=player.y, YW=yaw, FP=fpPitch;
+  const gen=++homeGen, near=(LOD0+3)*(LOD0+3), X=player.x, Z=player.z, Y=player.y, YW=yaw, FP=fpPitch;
   // (the blocks wanted are only listed here: built here, the nine round the place held the frame for most of a second
   // before the panel was shown)
   queueOnly=true; try{ updateChunks(X,Z,0,true); } finally { queueOnly=false; }
-  if (!queue.some(q=>q[2]<=near)) return;
-  seeding=true; const W='Travelling…';
+  if (!queue.some(q=>q[2]<=near)){ if (homeBusy){ homeBusy=false; seeding=false; seedEl.hidden=true; last=performance.now(); } return; }
+  seeding=true; homeBusy=true; const W='Travelling…';
   try{
     seedShow(0,W,false); await nextPaint(); let total=0;
-    for (;;){ player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=3;
+    for (;;){ if (gen!==homeGen) return; player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=3;
       updateChunks(X,Z,30,true); const left=queue.filter(q=>q[2]<=near).length; total=Math.max(total,left);
       if (!left) break; seedShow(0.95*(1-left/Math.max(1,total)),W,false); await nextPaint(); }
     player.x=X; player.z=Z; player.y=Y; player.vy=0; player.holdT=1.5; yaw=YW; fpPitch=FP; eyeY=null;
-  } finally { seeding=false; seedEl.hidden=true; last=performance.now(); }
+  } finally { if (gen===homeGen){ homeBusy=false; seeding=false; seedEl.hidden=true; last=performance.now(); } }
 }
 // out of reach of a landing but within 60 m of land, the dinghy is left afloat and the player set down on the nearest
 // dry, open ground, facing her
@@ -17563,7 +17577,7 @@ function ferryView(){
   if (feChase){ feChase=false; fe.lv=0; fe.lx=0; fe.lz=FZE-2; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD0; fe.yaw=0; toast('View','Deck view'); return; }
   feChase=false; feHelm=true; fe.lv=2; fe.lx=0; fe.lz=FWZ+1.3-1.5; fe.px=fe.lx; fe.pz=fe.lz; fe.ey=FD1; fe.yaw=0; fe.pitch=-0.12; toast('View','Wheelhouse view'); }
 // 3 boards the nearest ferry, and again steps ashore from any of its views
-function toggleFerry(){ if (mode==='ferry'||ridden){ sit=null; leaveFerry(mode==='above'?'above':prevModeF); } else boardFerry(); }
+function toggleFerry(){ if (mode==='ferry'||ridden){ sit=null; leaveFerry(mode==='above'?'above':prevModeF,true); } else boardFerry(); }
 function enterFerry(F,lx,lz){
   const same=ridden===F; ridden=F; mode='ferry'; fe.lx=lx; fe.lz=lz; fe.lv=0; if (!same) fe.ey=FD0;
   scene.fog.near=90; scene.fog.far=1500; sky.visible=true;
@@ -17582,7 +17596,9 @@ function boardFerry(){
   if (document.pointerLockElement) document.exitPointerLock();
   fe.yaw=0; fe.pitch=-0.06; enterFerry(F,0.9,FL/2-5.4);
 }
-function leaveFerry(to){ feChase=false;
+// (wait: the passenger steps ashore there and waits for the landing to be built; left out by a journey to somewhere
+// else, which waits for its own place)
+function leaveFerry(to,wait){ feChase=false;
   // set ashore at whichever of the route's two landings is nearer the ferry, the one it left or the one it is bound for
   const F=ridden; ridden=null; const P=F.m.position, L0=ferryLanding(F.R,0), L1=ferryLanding(F.R,1);
   const st=Math.hypot(L0[0]-P.x,L0[1]-P.z)<=Math.hypot(L1[0]-P.x,L1[1]-P.z)?0:1, [qx,qz]=st?L1:L0;
@@ -17592,7 +17608,7 @@ function leaveFerry(to){ feChase=false;
   mode='street'; yaw=Math.atan2(-sx,-sz); fpPitch=-0.08;
   camera.fov=FOV; camera.updateProjectionMatrix(); glowScale();
   if (to==='above') toggleView();
-  homeTravel();   // the far landing's blocks may not be built yet: the player waits on them, as on a return to the start
+  if (wait) homeTravel();   // the far landing's blocks may not be built yet: the player waits on them, as on a return to the start
 }
 // walking along the gangway: past its middle the passenger is aboard, and beyond its far end ashore
 const ferryLocal=(F,x,z)=>{ const dx=x-F.m.position.x, dz=z-F.m.position.z, c=Math.cos(F.head), sn=Math.sin(F.head); return [dx*c-dz*sn, dx*sn+dz*c]; };
