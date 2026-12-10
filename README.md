@@ -165,7 +165,7 @@ The panel opened with **H** lists the controls. They are reproduced here for ref
 
 A game controller is supported through the Gamepad API (`pollPad`). The left stick walks, swims and steers and the right stick looks, at a sensitivity and with an inversion of its vertical axis set on the controller's tab of the help panel and kept in localStorage (`coast.padLook`). A jumps (Space), B crouches (Z) or, in the water, dives while held (C), X steps through the views (0), Y takes off or lands (9), the bumpers bring the view nearer or further (- and +) and Menu shows the help panel (H). The right trigger takes a quick picture, or with the camera raised a picture through the lens; with the camera raised B lowers it, Y opens the gallery, the bumpers zoom, the D-pad's up and down focus and its left and right change the exposure, through the camera's API, since the camera ignores keys the program presses itself. At the helm the triggers trim the sail, and a press of the left stick changes between running and walking.
 
-On a touch screen, a touch on the left part of the screen places a virtual joystick there for walking, and a drag elsewhere looks round.
+On a touch screen, a touch on the left part of the screen places a virtual joystick there for walking, and a drag elsewhere looks round. A short tap elsewhere goes, through the telescope, to the place in the middle of the view, as a double click does, and in a gallery, on a picture, to the place and time it was taken, as a click does. Fly, Camp and Telescope in the touch menu close the menu, as the menu's other places do.
 
 ## Interface conventions
 

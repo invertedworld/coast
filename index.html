@@ -18843,8 +18843,12 @@ canvas.addEventListener('touchmove',e=>{ for (const t of e.changedTouches){
   else if (lookTouch&&t.identifier===lookTouch.id){ look((t.clientX-lookTouch.x)*1.4,(t.clientY-lookTouch.y)*1.4); lookTouch.x=t.clientX; lookTouch.y=t.clientY; } } e.preventDefault(); },{passive:false});
 const endTouch=e=>{ for (const t of e.changedTouches){ if (t.identifier===joy.id){ joy.id=null; joy.x=joy.y=0; joyEl.hidden=true; joyEl.firstElementChild.style.transform=''; }
   if (lookTouch&&t.identifier===lookTouch.id){
-    // a short tap, hardly moved, on a dinghy within 100 m takes her helm, as 6 does beside her
-    if (performance.now()-lookTouch.t0<350 && Math.hypot(t.clientX-lookTouch.sx,t.clientY-lookTouch.sy)<14) tapDinghy(t.clientX,t.clientY);
+    // a short tap, hardly moved: through the telescope it goes to what is in the middle of the view, as a double click
+    // does; in a gallery, on a picture, it goes to the place and time it was taken, as a click does; on a dinghy within
+    // 100 m it takes her helm, as 6 does beside her
+    if (performance.now()-lookTouch.t0<350 && Math.hypot(t.clientX-lookTouch.sx,t.clientY-lookTouch.sy)<14){
+      const pic=TELE.on?null:galleryPick(t);
+      if (TELE.on) teleGoThere(); else if (pic) galleryGo(pic); else tapDinghy(t.clientX,t.clientY); }
     lookTouch=null; } } };
 function tapDinghy(cx,cy){
   if (mode!=='street' || sailD || seeding) return;
@@ -21783,22 +21787,23 @@ if (TOUCH){
   // the menu: its sections, each a grid of buttons or a row of sliders
   menu.innerHTML=`<header><h2>${ORBITAL?'Orbital':'Coast'}</h2><button type="button" data-a="close" aria-label="Close">${IC.close}</button></header>`;
   const sec=(title)=>{ menu.appendChild(el('h3',null,title)); const g=el('div','grid'); menu.appendChild(g); return g; };
-  const item=(g,label,f,{toggle=null,stay=false}={})=>{ const b=el('button',null,label); b.type='button'; g.appendChild(b);
+  // (a switch leaves the menu open, unless it changes the view or the place, as Fly, Camp and Telescope do)
+  const item=(g,label,f,{toggle=null,stay=false,shut=false}={})=>{ const b=el('button',null,label); b.type='button'; g.appendChild(b);
     if (toggle) b.dataset.t='1', b._t=toggle;
-    tapBtn(b,()=>{ f(); refresh(); if (!stay && !toggle) closeMenu(); }); return b; };
+    tapBtn(b,()=>{ f(); refresh(); if (!stay && (!toggle || shut)) closeMenu(); }); return b; };
   const slider=(label,min,max,step,get,set,fmt)=>{ const r=el('div','sl'), id='ts'+Math.random().toString(36).slice(2,7);
     r.innerHTML=`<label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}"><output></output>`; menu.appendChild(r);
     const inp=r.querySelector('input'), out=r.querySelector('output'); inp.addEventListener('input',()=>{ set(+inp.value); out.textContent=fmt(+inp.value); });
     return {sync(){ const v=get(); inp.value=v; out.textContent=fmt(v); }}; };
 
   const places=sec('Places');
-  item(places,'Start',()=>press('Digit1')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying()}); item(places,'Passenger train',()=>press('Digit2'));
+  item(places,'Start',()=>press('Digit1')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying(),shut:true}); item(places,'Passenger train',()=>press('Digit2'));
   item(places,'Freight train',()=>press('Digit3')); item(places,'Ferry',()=>press('Digit4')); item(places,'Sailing dinghy',()=>press('Digit5'));
   item(places,'Whale',()=>press('Digit6')); item(places,'Dolphin',()=>press('Digit7')); item(places,'Shipwreck',()=>press('Digit8'));
   item(places,'Next view',()=>press('Digit0')); item(places,'Jump in the sea',()=>press('KeyJ')); item(places,'Torch',()=>press('KeyY'));
-  item(places,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c});
+  item(places,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c,shut:true});
   const pics=sec('Pictures');
-  item(pics,'Camera',()=>PHOTO.api.toggle()); item(pics,'Telescope',()=>{ if (TELE.on) teleLower(); else teleRaise(); },{toggle:()=>TELE.on}); item(pics,'Snapshot',()=>{ closeMenu(); setTimeout(()=>PHOTO.api.quick(),250); },{stay:true}); item(pics,'Gallery and Art Studio',()=>PHOTO.api.openGallery());
+  item(pics,'Camera',()=>PHOTO.api.toggle()); item(pics,'Telescope',()=>{ if (TELE.on) teleLower(); else teleRaise(); },{toggle:()=>TELE.on,shut:true}); item(pics,'Snapshot',()=>{ closeMenu(); setTimeout(()=>PHOTO.api.quick(),250); },{stay:true}); item(pics,'Gallery and Art Studio',()=>PHOTO.api.openGallery());
   const timeG=sec('Time');
   const hm=v=>{ const h=Math.floor(v)%24, m=Math.floor((v-Math.floor(v))*60); return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); };
   const tSl=slider('Time of day',0,23.95,0.05,()=>hour,v=>{ hour=v; SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); },hm);
