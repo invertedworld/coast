@@ -6907,7 +6907,8 @@ function genChunk(cx,cz,lod=0){
         else { house({x:ox,z:oz,rot,w,d,h:(rd.alley?4.2+Math.floor(R()*2)*2.4:4.3+Math.floor(R()*(sparse?1.5:2.6))*2.4+R()*0.5)*(sparse?0.95:hMul),roof:roofKind()}); adv=w; }
         const g=R(); adv+=sparse?2.5+R()*5:g<0.1?1.7+R()*0.8:g<0.3?R()*0.35:0.02;
       } else adv=0.9;
-      u+=adv/(tl/0.5);
+      // so far out that the step is lost in rounding (some 4.5e15 m on), the road is left where it has got to
+      const nu=u+adv/(tl/0.5); if (!(nu>u)) break; u=nu;
     }
   }
 
