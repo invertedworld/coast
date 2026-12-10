@@ -20260,8 +20260,8 @@ wrapHooks.push(()=>FAUNA.reset()); xWrapHooks.push(()=>FAUNA.reset());
 /* ================= the sward: tufts of grass, seeding stalks and loose stones round the eye =================
    Within SW_R of the camera the unpaved ground carries tufts of grass and, among them, stalks gone to seed and loose
    stones. They are placed from the cover of the ground beneath them (the attribute gnd of a block's ground: grass,
-   sand and rock) and take its colour, stand on the ground's own triangles, and are kept off paving, out of the sea
-   and out of whatever has a collider (houses, walls, steps, trunks). Each stands at a place drawn from its cell of
+   sand and rock) and take its colour, stand on the ground's own triangles, and are kept off paving, out of the sea,
+   out of whatever has a collider (houses, walls, steps, trunks) and off the ground hidden in a tunnel's mouth. Each stands at a place drawn from its cell of
    SW_CELL metres alone, so that it is found where it was whenever the eye comes back. A tuft is drawn out to a
    distance of its own (aFade), up to SW_R, and shrinks into the ground as the eye leaves it, so that the sward thins
    with distance and none appears at once; they are laid out afresh whenever the eye has moved 2 m or a block round
@@ -20330,6 +20330,9 @@ const SWARD=(()=>{
       if (kk!==ck){ ck=kk; ch=chunks.get(kk)||null; A=null;
         if (ch && ch.lod===0 && ch.groundGeo && ch.gN && ch.groundGeo.attributes.gnd){ const g=ch.groundGeo.attributes; A={N:ch.gN,st:C/ch.gN,p:g.position.array,c:g.color.array,g:g.gnd.array,v:g.pave.array,o:occOf(ch),x0:kx*C,z0:kz*C}; } }
       if (!A) continue;
+      // a cell at the mouth of a railway tunnel: the ground over the bore there is hidden inside it, and what stands on
+      // it is not set out
+      const bore=tunCell(xa+1) && mainPerp(xa+1,za+1)<7;
       // (a place's rank comes from the cell's own sequence, and the rest of it from a sequence of its own, drawn only
       // for the places near enough to be seen)
       const cs0=(Math.imul(Math.round(xa/SW_CELL),73856093)^Math.imul(Math.round(za/SW_CELL),19349663))>>>0; let rs=cs0;
@@ -20342,6 +20345,7 @@ const SWARD=(()=>{
         let wa, wb, wc, we; if (fx+fz<1){ wa=1-fx-fz; wb=fx; wc=fz; we=0; } else { wa=0; wb=1-fz; wc=1-fx; we=fx+fz-1; }
         const at=(arr,n,o)=>arr[a*n+o]*wa+arr[b*n+o]*wb+arr[c*n+o]*wc+arr[e*n+o]*we;
         const y=at(A.p,3,1); if (y<0.45) continue;
+        if (bore && mainPerp(x,z)<5.5){ const ry=railY(x); if (y>ry+0.4 && y<ry+8.4) continue; }
         const gG=at(A.g,4,0), gS=at(A.g,4,1), gR=at(A.g,4,2), pv=clamp(Math.max(0,at(A.v,2,0)-0.14)*3+at(A.v,2,1)*2,0,1), ea=clamp(1-gG-gS-gR,0,1)*(1-pv);
         // the grass stands thick in some places and thin in others, in patches of a few metres
         const pT=gG*(1-pv)*(1-0.8*gR)*clamp(0.12+1.5*smooth((vnoise(x*0.21,z*0.21,4471)*0.65+vnoise(x*0.6,z*0.6,4472)*0.35-0.3)/0.4),0,1), pS=(0.05*gG+0.32*gR+0.14*ea)*0.6;
