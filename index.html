@@ -2578,7 +2578,7 @@ function stationNear(x,m=55){ const n=Math.floor(x/ST_SP); for (const k of [n,n-
 const ST_HW=15, ST_TAPER=8, ST_WALL=0.8, ST_EDGE=0.8;
 const stHalf=(S,x)=>4+(ST_HW-4)*clamp((40-Math.abs(x-S.x))/ST_TAPER,0,1);
 const stSide=(S,x,z)=>Math.sign(z-railZ(x))===S.side;
-function stCut(x,z,m=0){ const S=stationNear(x,40+m); if (!S || !stSide(S,x,z)) return false; return mainPerp(x,z)<stHalf(S,clamp(x,S.x-40,S.x+40))+4.5+m; }
+function stCut(x,z,m=0){ const S=stationNear(x,40+m); if (!S || !stSide(S,x,z)) return false; const sl=(railZ(x+1)-railZ(x-1))/2, xp=x+sl*(z-railZ(x))/(1+sl*sl); return mainPerp(x,z)<stHalf(S,clamp(xp,S.x-40,S.x+40))+4.5+m; }
 /* ---------- goods lines between pairs of harbours ----------
    A goods line is a railway of its own, quite separate from the main line, joining two harbours 2 to 6 km apart on
    the same shore. Along each quay it is a goods siding at the level of the dock, ending at buffer stops beyond the
@@ -3023,7 +3023,9 @@ function heightAtExact(x,z){
   if (wsum>0) h=lerp(h,tsum/wsum,wmax);
   // the line runs on a level bed 8 m wide, cut into the hill or built up on an embankment;
   // over a tunnel the ground is kept level with the portal parapets so the lined bore is always covered
-  { const S=stationNear(x,40), hwL=S&&stSide(S,x,z)?stHalf(S,x):4.0, d=mainPerp(x,z); if (d<hwL+CUT_WMAX){ const sl=(railZ(x+1)-railZ(x-1))/2, xp=x+sl*(z-railZ(x))/(1+sl*sl), st=railState(xp), ry=railY(xp);
+  // (a yard's width is taken at the point on the line opposite, as its retaining wall's is: taken at x, on a line
+  // running at a slant, the cut along the yard's tapering ends stood a metre or two away from the wall)
+  { const sl=(railZ(x+1)-railZ(x-1))/2, xp=x+sl*(z-railZ(x))/(1+sl*sl), S=stationNear(x,40), hwL=S&&stSide(S,x,z)?stHalf(S,xp):4.0, d=mainPerp(x,z); if (d<hwL+CUT_WMAX){ const st=railState(xp), ry=railY(xp);
       // the cover over a bore begins 3 m in from the portal along the track, within the depth of its masonry (4 m), so
       // that on a curve, where the line's state is projected across at a slant, its edge never stands out in front of
       // the wing walls; measured along x, on a line running at a slant it began beyond the masonry, and the ground's
