@@ -6585,7 +6585,9 @@ function genChunk(cx,cz,lod=0){
     const feat=feat0==='cross'?'pillar':feat0;
     if (globalThis.__featLog && gb.lod===0) globalThis.__featLog.push([P.x,P.z,feat0]);
     ch.feature=feat;
-    if (ch.kind==='piazza'){ ch.name=FEATURE_INFO[feat][0]; ch.label='Piazza'; ch.desc=FEATURE_INFO[feat][1]; }
+    // (a small square has no name of its own: one that becomes the piazza where no church could be placed, so far out
+    // that the ground's rounding has broken the village's plan, keeps the church's)
+    if (ch.kind==='piazza' && FEATURE_INFO[feat]){ ch.name=FEATURE_INFO[feat][0]; ch.label='Piazza'; ch.desc=FEATURE_INFO[feat][1]; }
     const px=P.x, pz=P.z;
     if (feat==='clock'){
       const sh=8.5+R()*2.5, S=1.7, ochre=shade(C_.ochre,R,0.04);
