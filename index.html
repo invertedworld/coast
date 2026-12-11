@@ -6747,24 +6747,31 @@ function spitChunk(gb,ch,S,lod,inC,near){
 }
 function spitChurch(gb,ch,R,c,S){
   const {x,z,y,rot,W,L,h}=c, H=mat(x,y,z,1,1,1,rot), wall=shade(C_.walls[2],R,0.03), roofC=shade(C_.roofs[0],R,0.04);
-  gb.add(T.box, mm(H,mat(0,0,0,W,h,L)), wall, y, SS);
+  // at full detail the church can be entered, as a town's is (churchRoom)
+  const wzs=[]; for (let zz=-L/2+2.5; zz<L/2-2; zz+=3.2) wzs.push(zz);
+  const CR=gb.lod===0?churchRoom(ch,x,z,rot,y,W,L,h,wzs,hash(Math.round(x),Math.round(z),4431)):null;
+  if (CR) churchShell(gb,H,W,L,h,wall,CR); else gb.add(T.box, mm(H,mat(0,0,0,W,h,L)), wall, y, SS);
   gableRoof(gb,H,W,L,h,W*0.42,wall,roofC);
-  gb.add(T.cyl, mm(H,mat(0,0,-L/2,W*0.7,h*0.78,W*0.7)), wall, y, SS);
-  gb.add(T.cone, mm(H,mat(0,h*0.78,-L/2,W*0.78,W*0.3,W*0.78)), roofC, null, SR);
+  gb.add(CR?T.hcyl:T.cyl, mm(H,mat(0,0,-L/2,W*0.7,h*0.78,W*0.7)), wall, y, SS);
+  gb.add(CR?T.hcone:T.cone, mm(H,mat(0,h*0.78,-L/2,W*0.78,W*0.3,W*0.78)), roofC, null, SR);
   const fz=L/2+0.02;
   for (let s=0;s<3;s++) gb.add(T.box, mm(H,mat(0,-0.3+s*0.15-0.15-(s<2?0.03:0),fz+1.4-s*0.45,4.2-s*0.6,0.3,0.6)), C_.stone, null, SS);
-  gb.add(T.box, mm(H,mat(0,0,fz,1.7,2.7,0.16)), C_.door, null, SW);
-  gb.add(T.cylC, mm(H,mat(0,2.7,fz,1.7,0.16,1.7,0,Math.PI/2)), C_.door, null, SW);
-  gb.add(T.box, mm(H,mat(0,0,fz-0.04,2.6,3.6,0.12)), C_.trim, null, SS);
-  gb.add(T.cylC, mm(H,mat(0,3.6,fz-0.04,2.6,0.12,2.6,0,Math.PI/2)), C_.trim, null, SS);
+  if (CR){ const {r:dr,s:ds,f:df}=CHURCH_DOOR, rr=dr+0.2, m=13;
+    for (const sx of [-1,1]) gb.add(T.box, mm(H,mat(sx*(dr+0.2),df,L/2,0.39,ds-df,0.16)), C_.trim, null, SS);
+    for (let i=0;i<m;i++){ const a=Math.PI*(i+0.5)/m; gb.add(T.boxC, mm(H,mat(Math.cos(a)*rr,ds+Math.sin(a)*rr,L/2,0.39,Math.PI*rr/m+0.03,0.16,0,0,a)), vsTone(C_.trim,i), null); } }
+  else {
+    gb.add(T.box, mm(H,mat(0,0,fz,1.7,2.7,0.16)), C_.door, null, SW);
+    gb.add(T.cylC, mm(H,mat(0,2.7,fz,1.7,0.16,1.7,0,Math.PI/2)), C_.door, null, SW);
+    gb.add(T.box, mm(H,mat(0,0,fz-0.04,2.6,3.6,0.12)), C_.trim, null, SS);
+    gb.add(T.cylC, mm(H,mat(0,3.6,fz-0.04,2.6,0.12,2.6,0,Math.PI/2)), C_.trim, null, SS); }
   gb.add(T.cylC, mm(H,mat(0,h-0.6,fz,1.9,0.14,1.9,0,Math.PI/2)), C_.trim, null);
   gb.add(T.cylC, mm(H,mat(0,h-0.6,fz+0.04,1.3,0.14,1.3,0,Math.PI/2)), C_.win, null, 11);
   for (const s of [1,-1]) gb.add(T.box, mm(H,mat(s*(W/2-0.2),0,fz,0.5,h,0.2)), C_.trim, null, SS);
   for (let zz=-L/2+2.5; zz<L/2-2; zz+=3.2) for (const s of [1,-1]){ gb.add(T.boxC, mm(H,mat(s*(W/2+0.01),h-2.2,zz,0.12,1.6,0.6)), C_.win, null, 5);
     gb.add(T.cylC, mm(H,mat(s*(W/2+0.01),h-1.4,zz,0.6,0.1,0.6,Math.PI/2,Math.PI/2)), C_.win, null, 5); }
-  ch.obbs.push({x,z,hw:W/2,hd:L/2,rot,top:Infinity});
+  ch.obbs.push({x,z,hw:W/2,hd:L/2,rot,top:Infinity,room:CR||undefined});
   const dx=Math.sin(rot), dz=Math.cos(rot);
-  ch.circles.push({x:x-dx*(L/2),z:z-dz*(L/2),r:W*0.35,top:Infinity});
+  if (!CR) ch.circles.push({x:x-dx*(L/2),z:z-dz*(L/2),r:W*0.35,top:Infinity});
   (ch.snd||(ch.snd=[])).push({id:'church_bell',x:c.tx,y:y+c.th-2,z:c.tz});
   addHouse(gb,ch,R,{x:c.tx,z:c.tz,rot,w:4.2,d:4.2,h:c.th,base:y,wall:shade(C_.stone,R,0.04),stoneWalls:true,roof:'spire',crenel:false,flag:false,spireCol:C_.teal,tower:true,belfry:true,noDoor:true});
 }
