@@ -3298,6 +3298,7 @@ const CR_FILL=4;
 function crLow(sd,x,hAt){ const zr=coastRoadZ(sd,x); return Math.min(baseH(x,zr-sd*(CR_HW+2.2)),hAt(x,zr-sd*(CR_HW+0.7)),hAt(x,zr-sd*(CR_HW+1.8))); }
 function crDeep(sd,x,hAt){ return crLow(sd,x,hAt)<=coastRoadH(sd,x)-0.9; }
 function crParapet(sd,x,hAt){
+  if (spitRoadGap(sd,x)) return null;   // open where a spit's causeway leaves the road
   const zr=coastRoadZ(sd,x), rh=coastRoadH(sd,x), zs=zr-sd*(CR_HW+0.35), g=crLow(sd,x,hAt);
   if (g>rh-0.9 || (!crDeep(sd,x-1.5,hAt) && !crDeep(sd,x+1.5,hAt))){
     let lo=false, hi=false; for (let k=1;k<=CR_FILL;k++){ if (!lo && crDeep(sd,x-1.5*k,hAt) && crDeep(sd,x-1.5*(k+1),hAt)) lo=true; if (!hi && crDeep(sd,x+1.5*k,hAt) && crDeep(sd,x+1.5*(k+1),hAt)) hi=true; }
@@ -4070,6 +4071,7 @@ function beachStretch(sd,n,any=false){   // any: whether the beach would take fu
   const key=n*2+(sd>0?1:0); if (!any){ const v=bchCache.get(key); if (v!==undefined) return v; }
   if (bchCache.size>4000) bchCache.clear();
   let B=null;
+  { const zc=coastZ(sd,(n+0.5)*BCH_SP); if (spitsIn(n*BCH_SP-40,zc-80,(n+1)*BCH_SP+40,zc+80).some(S=>S.sd===sd)){ if (!any) bchCache.set(key,null); return null; } }
   const X=(n+0.5)*BCH_SP+(hash(n,sd,6102)-0.5)*30, L=24+Math.floor(hash(n,sd,6103)*4)*7.2;
   const depth=x=>22*clamp(vnoise(x*0.008,sd>0?5.5:9.1,440)*2.2-0.9,0,1);
   const inl=x=>coastZ(sd,x)+sd*45, vill=[-40,0,40].some(dx=>isVillage(Math.floor((X+dx)/C),Math.floor(inl(X+dx)/C)));
@@ -4454,7 +4456,7 @@ const FLORA_OK=new Set(['fir','stonepine','aleppo','holm','carob','fig','almond'
 // (for judging a kind not yet approved in the game itself: ?flora=<kind> places it as though it were)
 try { for (const k of (new URLSearchParams(location.search).get('flora')||'').split(',')) if (k in FLORA) FLORA_OK.add(k); } catch(_){}
 const FLORA_SHRUBS=new Set(['agave','opuntia','maquis','oleander']);
-function addFlora(gb,...a){ const own=gb.treeBegin(); try { return addFlora0(gb,...a); } finally { if (own) gb.treeEnd(); } }
+function addFlora(gb,...a){ if (!spitTrees && spitAt(a[1],a[2],2.5)) return; const own=gb.treeBegin(); try { return addFlora0(gb,...a); } finally { if (own) gb.treeEnd(); } }
 function addFlora0(gb,ch,x,z,s=1,base,kind,lean,sub=null){
   if (!sub && !FLORA_OK.has(kind)){ if (FLORA_SHRUBS.has(kind)) return;
     return addTree(gb,ch,x,z,rng(Math.floor(hash(Math.round(x*16),Math.round(z*16),977)*4294967296)),s,base,'round'); }
@@ -4660,7 +4662,9 @@ function countryKind(ch,x,z,q){
   if (ch.kind==='isle') return q<0.16?'aleppo':q<0.24?'holm':q<0.38?'agave':q<0.46?'cypress':q<0.56?'opuntia':q<0.9?'maquis':null;
   return q<0.3?'agave':q<0.5?'opuntia':q<0.75?'aleppo':null;
 }
-function addTree(gb,...a){ const own=gb.treeBegin(); try { return addTree0(gb,...a); } finally { if (own) gb.treeEnd(); } }
+// no tree or shrub of the shore stands in a spit or its causeway; the spit's own are planted with spitTrees set
+let spitTrees=false;
+function addTree(gb,...a){ if (!spitTrees && spitAt(a[1],a[2],2.5)) return; const own=gb.treeBegin(); try { return addTree0(gb,...a); } finally { if (own) gb.treeEnd(); } }
 function addTree0(gb,ch,x,z,R,s=1,base,kind){
   if (kind in FLORA) return addFlora(gb,ch,x,z,s,base,kind);
   if (globalThis.__treeLog && gb.lod===0) globalThis.__treeLog.push([kind||'',x,z,s]);   // for the checks: which tree stands where (addFlora0 records its own)
@@ -6438,6 +6442,333 @@ function buildRuin(gb,ch,R,S){
 
 /* ================= chunk generation ================= */
 let GEN_LOD=0;
+/* ================= villages on a spit =================
+   Here and there along the coast a town stands out in the sea on a spit, built up in tiers: two to four level
+   platforms of masonry, each the union of a few round lobes, so that its retaining wall is a run of curves, and each
+   standing inside the one below it, set back towards the land. The band left between two tiers carries a walk along
+   the parapet of the lower one and a row of tall houses with their gables and doors to the sea, their backs against
+   the wall of the tier above. Stairs climb beside the foot of each wall, following its curve, to a gap in the parapet
+   above; every tier has at least one. The church and its campanile stand on the top tier. The town is entered from the
+   coast road by a causeway of masonry, level with the road and walled along both sides, and a gatehouse across the
+   wall of the lowest tier, with an arched passage through it.
+   The plan (spitInfo) is worked out from the coast alone, so that every block agrees on it; each block builds the
+   pieces whose middles lie in it, and carries the colliders of every piece that reaches it: each lobe a circle whose
+   top is its tier's level, which is a wall to one below it and a floor to one on it. */
+const SPIT_TOWN=40, SPIT_RAMP=29, SPIT_RW=12, SPIT_SP=2400, SPIT_RISE=5.2, SPIT_WALK=2.4, SPIT_TREAD=0.32, SPIT_RISER=0.2, SPIT_GW=9, SPIT_GD=8, SPIT_GAW=3.4, SPIT_GAH=5.0, SPIT_CW=2.6;
+const spitCache=new Map();
+function spitInfo(sd,n){
+  const key=n*2+(sd>0?1:0); if (spitCache.has(key)) return spitCache.get(key);
+  spitCache.set(key,null); if (ORBITAL) return null;
+  // a slot without one is tried at forty places along it, the first that will take a spit being kept
+  let S=null; for (let t=0;t<40 && !S;t++) S=spitPlan(sd,n,t);
+  spitCache.set(key,S); return S; }
+function spitPlan(sd,n,t){
+  const R=rng(Math.floor(hash(n,(sd>0?3:5)+t*16,7301)*4294967296));
+  const X=n*SPIT_SP+SPIT_SP*(0.15+0.7*R()), zc=coastZ(sd,X);   // (two spits at least 720 m apart)
+  // clear of harbours, coves, stations, the railway and lighthouses
+  // off a large town on the shore: village blocks inland of the road for 40 m either side, and a town of 40 blocks or more
+  { const zi=coastRoadZ(sd,X)+sd*30; for (const d of [-40,0,40]){ const x=X+d; if (!isVillage(Math.floor(x/C),Math.floor((coastRoadZ(sd,x)+sd*30)/C))) return null; }
+    const V=villageOf(Math.floor(X/C),Math.floor(zi/C)); if (!V || V.n<SPIT_TOWN) return null; }
+  for (let x=X-80;x<=X+80;x+=10) if (harbourAt(sd,x)) return null;
+  for (let k=-1;k<=1;k++){ const cv=coveInfo(sd,Math.floor(X/CV_SP)+k); if (cv && Math.abs(cv.X-X)<420) return null; }
+  if (stationNear(X,400) || railPerp(X,zc)<60 || railPerp(X,coastRoadZ(sd,X))<25) return null;
+  const nT=2+Math.floor(R()*3), W=(u,s)=>[X+u,zc-sd*s];
+  // the lowest tier: four lobes along the spit, the one at the root on its axis
+  const L0=[]; for (let i=0;i<4;i++){ const [x,z]=W(i?(R()-0.5)*18:0,74+i*31); L0.push({x,z,r:i===3?24+R()*6:i===0?27+R()*5:32+R()*8}); }
+  const T=[L0], rmax=Math.max(...L0.map(L=>L.r)), band=Math.max(8,Math.min(11,(rmax-15)/Math.max(1,nT-1)));
+  for (let k=1;k<nT;k++){ const up=[];
+    for (const L of T[k-1]){ const b=band*(0.9+R()*0.25), s=Math.min(b-2.6,3+R()*2.5), r=L.r-b;
+      if (r<10) continue;
+      const dx=-(L.x-X)*0.25, dz=sd*s, l=Math.hypot(dx,dz), f=Math.min(1,s/l); up.push({x:L.x+dx*f,z:L.z+dz*f,r}); }
+    // the lobes of a tier keep together: one that does not overlap the rest by a good margin is left out
+    const keep=[]; if (up.length){ const seed=up.slice().sort((a,b)=>b.r-a.r)[0]; keep.push(seed);
+      for (let g=true; g;){ g=false; for (const L of up) if (!keep.includes(L) && keep.some(o=>Math.hypot(o.x-L.x,o.z-L.z)<o.r+L.r-8)){ keep.push(L); g=true; } } }
+    if (!keep.length) return null;
+    // inside the gate the ground rises in a broad ramp to the second tier, whose lobe on the axis stands back for it
+    if (k===1){ const G0=L0[0], wx=G0.x, wz=G0.z+sd*G0.r; let U=keep[0]; for (const L of keep) if (Math.hypot(L.x-wx,L.z-wz)-L.r<Math.hypot(U.x-wx,U.z-wz)-U.r) U=L;
+      U.x=wx; const gap=sd*(wz-U.z)-U.r; if (gap<SPIT_GD/2+SPIT_RAMP) U.z-=sd*(SPIT_GD/2+SPIT_RAMP-gap); }
+    // every lobe stands well within the tier below, with room for its walk
+    for (const U of keep){ let m=1e9; for (let i=0;i<48;i++){ const a=i/48*Math.PI*2, px=U.x+Math.cos(a)*U.r, pz=U.z+Math.sin(a)*U.r;
+        let dd=-1e9; for (const L of T[k-1]) dd=Math.max(dd,L.r-Math.hypot(px-L.x,pz-L.z)); m=Math.min(m,dd); }
+      if (m<4.5) U.r-=4.5-m; }
+    if (keep.some(U=>U.r<10)) return null;
+    T.push(keep); }
+  const Y0=coastRoadH(sd,X), Ylev=T.map((_,k)=>Y0+k*SPIT_RISE);
+  if (Y0>7 || Y0<2.8) return null;
+  // out in the sea: water under every lobe, no island, ferry route or lighthouse near
+  for (const L of L0){ if (heightAt(L.x,L.z)>-1.5) return null;
+    for (let i=0;i<24;i++){ const a=i/24*Math.PI*2; if (heightAt(L.x+Math.cos(a)*(L.r+3),L.z+Math.sin(a)*(L.r+3))>Y0-1.5) return null; }
+    if (nearFerryRoute(L.x,L.z,L.r+80) || lightsNear(L.x,L.z,L.r+60).length) return null; }
+  for (let m=Math.floor(X/ISL)-1;m<=Math.floor(X/ISL)+1;m++){ const I=islandInfo(sd,m); if (I && L0.some(L=>Math.hypot(I.x-L.x,I.z-L.z)<I.ext+L.r+200)) return null; }
+  // the gate, where the lobe at the root faces the land, and the causeway from it to the road
+  const G0=L0[0], gx=G0.x, gz=G0.z+sd*G0.r, zo=gz+sd*SPIT_GD/2, zr=coastRoadZ(sd,gx)-sd*CR_HW;
+  if (sd*(zr-zo)<6) return null;
+  for (let z=zo; sd*(zr-sd*1.5-z)>0; z+=sd*1.5) for (const u of [-SPIT_CW,0,SPIT_CW]) if (heightAt(gx+u,z)>Y0-0.3) return null;
+  if (Math.abs(coastRoadH(sd,gx)-Y0)>0.4) return null;
+  const xs=[gx-SPIT_CW-1,...L0.flatMap(L=>[L.x-L.r-2,L.x+L.r+2])], zs=[zr+sd*2,...L0.flatMap(L=>[L.z-L.r-2,L.z+L.r+2])];
+  const S={sd,n,X,zc,nT,T,Ylev,Y0,gate:{x:gx,z:gz,zo,zr},box:[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)],
+    name:'Borgo di '+SAINTS[Math.floor(R()*SAINTS.length)],lay:null,seed:Math.floor(R()*1e9)};
+  // the rest of the plan; a spit where a tier cannot be reached by a stair is given up
+  if (!spitLayout(S)) return null;
+  return S; }
+// the spits whose ground reaches the rectangle from (x0,z0) to (x1,z1)
+function spitsIn(x0,z0,x1,z1){ const out=[];
+  for (const sd of SIDES) for (let n=Math.floor((x0-400)/SPIT_SP);n<=Math.floor((x1+400)/SPIT_SP);n++){ const S=spitInfo(sd,n);
+    if (S && S.box[0]<x1 && S.box[1]>x0 && S.box[2]<z1 && S.box[3]>z0) out.push(S); }
+  return out; }
+function spitAt(x,z,m=0){ for (const S of spitsIn(x-m,z-m,x+m,z+m)){ if (S.T[0].some(L=>Math.hypot(x-L.x,z-L.z)<L.r+m)) return S;
+  const G=S.gate; if (Math.abs(x-G.x)<SPIT_CW+0.6+m && (z-G.zo)*S.sd>=-m && (z-G.zr)*S.sd<=m) return S; } return null; }
+// whether (x) on the coast road of side sd is where a causeway leaves it (its parapet open there)
+function spitRoadGap(sd,x){ for (let n=Math.floor(x/SPIT_SP)-1;n<=Math.floor(x/SPIT_SP)+1;n++){ const S=spitInfo(sd,n); if (S && Math.abs(x-S.gate.x)<SPIT_CW-0.2) return true; } return false; }
+function spitLayout(S){
+  const T=S.T, Y=S.Ylev, sd=S.sd, R=rng(S.seed), WALK=SPIT_WALK;
+  const inLobe=(L,x,z,m=0)=>Math.hypot(x-L.x,z-L.z)<L.r-m;
+  const depth=(k,x,z)=>{ let d=-1e9; for (const L of T[k]) d=Math.max(d,L.r-Math.hypot(x-L.x,z-L.z)); return d; };
+  const exposed=(k,L,x,z,m=0.05)=>{ for (const o of T[k]) if (o!==L && inLobe(o,x,z,-m)) return false; return true; };
+  const GAPS=[], AVOID=[], STAIRS=[], HOUSES=[], TREES=[];
+  // the gate: a gap in the parapet, and the way in kept clear
+  const G=S.gate; GAPS.push({x:G.x,z:G.z,r:SPIT_GW/2+0.9}); AVOID.push({x:G.x,z:G.z,r:SPIT_GW/2+0.8});
+  // the ramp from the gate up to the second tier, straight on along the axis; the axis is kept open beyond it
+  let RAMP=null;
+  if (T.length>1){ const U=T[1].slice().sort((a,b)=>(Math.hypot(a.x-G.x,a.z-G.z)-a.r)-(Math.hypot(b.x-G.x,b.z-G.z)-b.r))[0];
+    const z0=G.z-sd*SPIT_GD/2, Dz=z0-U.z, Dx=G.x-U.x, bq=-sd*Dz, cq=Dx*Dx+Dz*Dz-U.r*U.r, dq=bq*bq-cq;
+    if (dq<0) return false;
+    const E=-bq-Math.sqrt(dq); if (E<18) return false;
+    RAMP={x:G.x,z0,E,zt:z0-sd*E,ya:Y[0],yb:Y[1],w:SPIT_RW,land:3};
+    GAPS.push({x:G.x,z:RAMP.zt-sd*0.3,r:SPIT_RW/2+0.6});
+    for (let t=0;t<=E+RAMP.land;t+=2) AVOID.push({x:G.x,z:z0-sd*t,r:SPIT_RW/2+1.2}); }
+  else for (let t=SPIT_GD/2; t<SPIT_GD/2+16; t+=1.5){ const x=G.x, z=G.z-sd*t; if (depth(0,x,z)<0.5) break; AVOID.push({x,z,r:2.8}); }
+  // stairs. The ramp from the gate climbs to the second tier; on each tier after that the first stair is the one whose
+  // foot is nearest the head of the way up from below, so that the way from the gate climbs on to the church; a second,
+  // elsewhere, faces the sea. Every tier has at least one.
+  let heads=[];
+  for (let k=0;k<T.length-1;k++){ const y=Y[k], N=Math.round(SPIT_RISE/SPIT_RISER), L_=N*SPIT_TREAD, made=[];
+    const tryStair=(U,a,dir,force)=>{ const rs=U.r+1.05, da=L_/rs;
+      for (let t=-0.15;t<=1.15;t+=0.05){ const b=a+dir*da*t, cx=U.x+Math.cos(b)*U.r, cz=U.z+Math.sin(b)*U.r;
+        if (!exposed(k+1,U,cx,cz,0.8)) return false;
+        const ox=U.x+Math.cos(b)*(U.r+2.1+WALK), oz=U.z+Math.sin(b)*(U.r+2.1+WALK);
+        if (depth(k,ox,oz)<0.6) return false;
+        for (const o of T[k+1]) if (inLobe(o,ox,oz,-0.5)) return false;
+        if (!force && AVOID.some(q=>Math.hypot(ox-q.x,oz-q.z)<q.r+1)) return false; }
+      const mx=U.x+Math.cos(a+dir*da/2)*rs, mz=U.z+Math.sin(a+dir*da/2)*rs;
+      if (made.some(Q=>Math.hypot(Q.mx-mx,Q.mz-mz)<(force?6:30))) return false;
+      const steps=[];
+      for (let i=0;i<N;i++){ const b=a+dir*da*(i+0.5)/N, sx=U.x+Math.cos(b)*rs, sz=U.z+Math.sin(b)*rs; steps.push({x:sx,z:sz,b,top:y+(i+1)*SPIT_RISER}); AVOID.push({x:sx,z:sz,r:1.9}); }
+      const bTop=a+dir*da*(N-1.5)/N, hx=U.x+Math.cos(bTop)*(U.r-0.28), hz=U.z+Math.sin(bTop)*(U.r-0.28);
+      GAPS.push({x:hx,z:hz,r:1.4});
+      AVOID.push({x:U.x+Math.cos(bTop)*(U.r-3),z:U.z+Math.sin(bTop)*(U.r-3),r:3.2});
+      const bF=a-dir*da*0.12; AVOID.push({x:U.x+Math.cos(bF)*rs,z:U.z+Math.sin(bF)*rs,r:3});
+      // a passage from the foot out to the walk
+      const fx=Math.cos(a+dir*0.4/rs), fz=Math.sin(a+dir*0.4/rs); let foot=null;
+      for (let t=rs; t<rs+40; t+=1.2){ const px=U.x+fx*t, pz=U.z+fz*t; if (depth(k,px,pz)<0.5) break; AVOID.push({x:px,z:pz,r:1.9}); foot={x:px,z:pz}; }
+      const Q={k,U,a,dir,da,rs,mx,mz,steps,foot,y,len:L_/N,head:{x:hx,z:hz}}; made.push(Q); STAIRS.push(Q); return true; };
+    if (k>0){ // the nearest to a head from below
+      const cand=[]; for (const U of T[k+1]) for (let j=0;j<96;j++){ const a=j/96*Math.PI*2, fx=U.x+Math.cos(a)*(U.r+2), fz=U.z+Math.sin(a)*(U.r+2);
+        const d=Math.min(...heads.map(h=>Math.hypot(fx-h.x,fz-h.z))); for (const dir of [1,-1]) cand.push({U,a,dir,d}); }
+      cand.sort((p,q)=>p.d-q.d); for (const C of cand) if (tryStair(C.U,C.a,C.dir,false)) break; }
+    // and one facing the sea, if there is room
+    const cand=[]; for (const U of T[k+1]) for (let j=0;j<48;j++){ const a=j/48*Math.PI*2; for (const dir of [1,-1]) cand.push({U,a,dir,score:sd*Math.sin(a)+R()*0.9}); }
+    cand.sort((p,q)=>p.score-q.score);
+    const want=made.length+1; for (const C of cand){ if (made.length>=want) break; tryStair(C.U,C.a,C.dir,false); }
+    if (!made.length && !(k===0 && RAMP)) return false;
+    heads=k===0 && RAMP?[{x:RAMP.x,z:RAMP.zt}]:made.map(Q=>Q.head); }
+  // the church on the top tier, its front to the sea; the campanile beside it
+  { const k=T.length-1, top=T[k].slice().sort((a,b)=>b.r-a.r)[0], y=Y[k], rot=sd>0?0:Math.PI;
+    let L=Math.min(16,top.r*1.0), Wd=8;
+    const fits=(cx,cz,w,l)=>[[-1,-1],[1,-1],[1,1],[-1,1]].every(([a,b])=>depth(k,cx+a*w/2,cz+b*l/2)>1.2);
+    let cx=G.x, cz=top.z-sd*Math.min(3,top.r*0.15);
+    if (!fits(cx,cz,Wd,L+4)) cx=top.x;
+    while (L>10 && !fits(cx,cz,Wd,L+4)) L-=1;
+    const tx=cx+Wd/2+1.9, tz=cz+sd*(L/2-2.3);
+    S.church={x:cx,z:cz,y,rot,W:Wd,L,h:9.5,tx,tz,th:Math.max(19,SPIT_RISE*T.length+9)};
+    AVOID.push({x:cx,z:cz,r:Math.hypot(Wd,L)/2+1.2},{x:tx,z:tz,r:3.6},{x:cx,z:cz+sd*(L/2+3.5),r:4.5});
+    // the way from the head of the ramp to the church's door kept open, so that the church is seen from the gate
+    if (RAMP){ const za=RAMP.zt, zb=cz+sd*(L/2+2); for (let t=0;t<=1;t+=1/Math.max(1,Math.ceil(Math.abs(zb-za)/2.5))) AVOID.push({x:G.x+(cx-G.x)*t,z:za+(zb-za)*t,r:3.6}); } }
+  // houses: a row along each edge, fronts to the walk, backs against the wall above, then any room left within
+  const discs=(x,z,w,d,ry)=>{ const ux=Math.sin(ry), uz=Math.cos(ry), r=Math.min(w,d)/2, n=Math.max(1,Math.ceil(Math.max(w,d)/Math.min(w,d))), out=[];
+    const al=d>=w?[ux,uz]:[Math.cos(ry),-Math.sin(ry)], Lm=Math.max(w,d);
+    for (let i=0;i<n;i++){ const t=n===1?0:(i/(n-1)-0.5)*(Lm-2*r); out.push([x+al[0]*t,z+al[1]*t,r*1.08]); } return out; };
+  const fits=(k,x,z,w,d,ry,frontMin,pad=0)=>{ const ux=Math.sin(ry), uz=Math.cos(ry), tx=Math.cos(ry), tz=-Math.sin(ry);
+    for (let i=0;i<=6;i++) for (let j=0;j<=6;j++){ if (i>0 && i<6 && j>0 && j<6) continue;
+      const a=(i/6-0.5)*w, b=(j/6-0.5)*d, px=x+tx*a+ux*b, pz=z+tz*a+uz*b;
+      if (depth(k,px,pz)<(j===6?frontMin:0.25)) return false;
+      if (k+1<T.length) for (const U of T[k+1]) if (Math.hypot(px-U.x,pz-U.z)<U.r+0.05) return false;
+      if (AVOID.some(o=>Math.hypot(px-o.x,pz-o.z)<o.r)) return false; }
+    const me=discs(x,z,w,d,ry);
+    for (const o of HOUSES) for (const p of o.discs) for (const q of me) if (Math.hypot(p[0]-q[0],p[1]-q[1])<p[2]+q[2]-0.05+pad) return false;
+    return true; };
+  const put=(k,x,z,w,d,h,rot)=>HOUSES.push({k,x,z,w,d,h,rot,base:Y[k],discs:discs(x,z,w,d,rot),seed:Math.floor(R()*1e9)});
+  if (RAMP) for (const sx of [-1,1]) for (let t=4;t<RAMP.E-1;t+=5){ const x=G.x+sx*(SPIT_RW/2+2.6), z=RAMP.z0-sd*t;
+    if (depth(0,x,z)<1.5 || T[1].some(U=>Math.hypot(x-U.x,z-U.z)<U.r+2)) continue;
+    TREES.push({x,z,base:Y[0],seed:Math.floor(R()*1e9),kind:t%10<5?'cypress':'round'}); HOUSES.push({k:0,x,z,discs:[[x,z,2.2]],tree:true}); }
+  for (let k=0;k<T.length;k++){ const Lk=T[k];
+    for (const o of Lk){ const rf=o.r-WALK; let a=R()*0.5;
+      while (a<Math.PI*2){ const w=4.2+R()*1.6, da=(w+0.3)/rf, am=a+da/2, ux=Math.cos(am), uz=Math.sin(am); let done=false;
+        if (exposed(k,o,o.x+ux*o.r,o.z+uz*o.r,0.5)) for (const d of [8.5,7.5,6.5,5.5]){ const cx=o.x+ux*(rf-0.05-d/2), cz=o.z+uz*(rf-0.05-d/2), ry=Math.atan2(ux,uz);
+          if (!fits(k,cx,cz,w,d,ry,WALK-0.45)) continue;
+          put(k,cx,cz,w,d,FH*(2+Math.floor(R()*3))+0.6+(k+1<T.length?2.6:0),ry); done=true; break; }
+        // a gap after each house, now and then a longer one left open
+        a+=done?da+(R()<0.18?7+R()*7:1.4+R()*2.6)/rf:0.9/rf; } }
+    const xs=Lk.flatMap(o=>[o.x-o.r,o.x+o.r]), zs=Lk.flatMap(o=>[o.z-o.r,o.z+o.r]);
+    const x0=Math.min(...xs), x1=Math.max(...xs), z0=Math.min(...zs), z1=Math.max(...zs);
+    // within, fewer houses, each with room round it
+    let area=0; for (const o of Lk) area+=Math.PI*o.r*o.r; let nIn=0; const maxIn=Math.floor(area/700);
+    for (let i=0;i<4000 && nIn<maxIn;i++){ const x=x0+R()*(x1-x0), z=z0+R()*(z1-z0), w=4.2+R()*1.6, d=5.5+R()*2.5;
+      let Lb=null, bd=-1e9; for (const o of Lk){ const v=o.r-Math.hypot(x-o.x,z-o.z); if (v>bd){ bd=v; Lb=o; } }
+      if (bd<WALK+2) continue; const ry=Math.atan2(x-Lb.x,z-Lb.z)+(R()-0.5)*0.3;
+      if (fits(k,x,z,w,d,ry,WALK,3)){ put(k,x,z,w,d,FH*(2+Math.floor(R()*3))+0.6,ry); nIn++; } }
+    // round trees in the corners left over
+    for (let i=0,m=0;i<2500 && m<10+2*k;i++){ const o=Lk[Math.floor(R()*Lk.length)], a=R()*Math.PI*2, rr=Math.sqrt(R())*o.r, x=o.x+Math.cos(a)*rr, z=o.z+Math.sin(a)*rr;
+      if (depth(k,x,z)<WALK+1.5) continue;
+      if (k+1<T.length && T[k+1].some(U=>Math.hypot(x-U.x,z-U.z)-U.r<1.5)) continue;
+      if (AVOID.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+1.5) || HOUSES.some(q=>q.discs.some(p=>Math.hypot(x-p[0],z-p[1])<p[2]+2))) continue;
+      TREES.push({x,z,base:Y[k],seed:Math.floor(R()*1e9),kind:R()<0.4?'cypress':'round'}); HOUSES.push({k,x,z,discs:[[x,z,2]],tree:true}); m++; } }
+  // the parapets: lengths of about 1.3 m along the exposed edge of each lobe, open at the gaps
+  const PAR=[];
+  for (let k=0;k<T.length;k++) for (const L of T[k]){ const n=Math.ceil(2*Math.PI*L.r/1.3);
+    for (let i=0;i<n;i++){ const a0=i/n*Math.PI*2, a1=(i+1)/n*Math.PI*2, am=(a0+a1)/2;
+      const x0=L.x+Math.cos(a0)*L.r, z0=L.z+Math.sin(a0)*L.r, x1=L.x+Math.cos(a1)*L.r, z1=L.z+Math.sin(a1)*L.r;
+      if (!exposed(k,L,x0,z0) || !exposed(k,L,x1,z1)) continue;
+      const mx=L.x+Math.cos(am)*(L.r-0.25), mz=L.z+Math.sin(am)*(L.r-0.25);
+      PAR.push({x:mx,z:mz,len:Math.hypot(x1-x0,z1-z0)+0.06,rot:-am,y:Y[k],open:GAPS.some(G=>Math.hypot(mx-G.x,mz-G.z)<G.r)}); } }
+  S.lay={STAIRS,HOUSES:HOUSES.filter(o=>!o.tree),TREES,PAR,GAPS,RAMP};
+  return true; }
+
+// the colliders of the spits that reach a block, and the pieces of them whose middles lie in it
+function buildSpitChunk(gb,ch,cx,cz,lod){
+  const x0=cx*C, z0=cz*C, inC=(x,z)=>x>=x0 && x<x0+C && z>=z0 && z<z0+C, near=(x,z,r)=>x>x0-r && x<x0+C+r && z>z0-r && z<z0+C+r;
+  const oy=gb.oy; gb.oy=0;
+  try { for (const S of spitsIn(x0,z0,x0+C,z0+C)) spitChunk(gb,ch,S,lod,inC,near); } finally { gb.oy=oy; } }
+function spitChunk(gb,ch,S,lod,inC,near){
+  const TT=S.T, Y=S.Ylev, sd=S.sd, Ly=S.lay, R=rng(Math.floor(hash(ch.cx,ch.cz,7311)*4294967296));
+  const wallC=C_.terrace, stoneC=C_.stone, capC=C_.piazza;
+  const col=c=>[c.r,c.g,c.b];
+  // the tiers: each lobe a circle collider in every block it reaches; its wall and its terrace built by the block
+  // holding its centre
+  for (let k=0;k<TT.length;k++) for (const L of TT[k]){
+    if (near(L.x,L.z,L.r)) ch.circles.push({x:L.x,z:L.z,r:L.r,top:Y[k],spit:true});
+    if (!inC(L.x,L.z)) continue;
+    const top=Y[k], bot=k?Y[k-1]-0.05:Math.min(-14,heightAt(L.x,L.z)-2), n=Math.max(24,Math.ceil(2*Math.PI*L.r/(lod===0?1.4:lod===1?3:6)));
+    const wc=col(k?wallC.clone().multiplyScalar(0.97+0.05*hash(k,Math.round(L.x),7313)):stoneC), cc=col(capC), up=[0,1,0];
+    for (let i=0;i<n;i++){ const a0=i/n*Math.PI*2, a1=(i+1)/n*Math.PI*2;
+      const p0=[L.x+Math.cos(a0)*L.r,L.z+Math.sin(a0)*L.r], p1=[L.x+Math.cos(a1)*L.r,L.z+Math.sin(a1)*L.r];
+      // the wall where it shows (outside the tier's other lobes)
+      const hid=TT[k].some(o=>o!==L && Math.hypot(p0[0]-o.x,p0[1]-o.z)<o.r-1 && Math.hypot(p1[0]-o.x,p1[1]-o.z)<o.r-1);
+      if (!hid){ const n0=[Math.cos(a0),0,Math.sin(a0)], n1=[Math.cos(a1),0,Math.sin(a1)];
+        gbTri(gb,[p0[0],bot,p0[1]],[p1[0],top,p1[1]],[p1[0],bot,p1[1]],n0,n1,n1,wc,wc,wc,k?SP:SS);
+        gbTri(gb,[p0[0],bot,p0[1]],[p0[0],top,p0[1]],[p1[0],top,p1[1]],n0,n0,n1,wc,wc,wc,k?SP:SS); }
+      gbTri(gb,[L.x,top,L.z],[p1[0],top,p1[1]],[p0[0],top,p0[1]],up,up,up,cc,cc,cc,SS); } }
+  // the parapets and their copings
+  for (const P of Ly.PAR){ if (!inC(P.x,P.z) || P.open) continue;   // (none across a gap, where it would lie in the floor)
+    gb.add(T.boxC, mat(P.x+Math.cos(-P.rot)*0.05,P.y-0.11,P.z+Math.sin(-P.rot)*0.05,0.7,0.22,P.len,P.rot), C_.trim, null);
+    gb.add(T.box, mat(P.x,P.y,P.z,0.42,0.95,P.len,P.rot), C_.trim, null, SP);
+    ch.obbs.push({x:P.x,z:P.z,hw:0.21,hd:P.len/2,rot:P.rot,top:P.y+0.95}); }
+  // the stairs: each step a solid block from the terrace below, the outer side a low wall following the steps
+  for (const Q of Ly.STAIRS){ const n=Q.steps.length;
+    for (let i=0;i<n;i++){ const s=Q.steps[i]; if (!inC(s.x,s.z)) continue; const h=s.top-Q.y, rot=-s.b;
+      gb.add(T.box, mat(s.x,Q.y,s.z,1.9,h,Q.len*1.04*(Q.rs+0.95)/Q.rs,rot), C_.stone, Q.y, SST);
+      ch.obbs.push({x:s.x,z:s.z,hw:0.95,hd:Q.len/2+0.01,rot,top:s.top,stair:'spit',spit:true});
+      const wx=Q.U.x+Math.cos(s.b)*(Q.rs+1.07), wz=Q.U.z+Math.sin(s.b)*(Q.rs+1.07);
+      gb.add(T.box, mat(wx,Q.y,wz,0.26,h+0.9,Q.len*1.1*(Q.rs+1.1)/Q.rs,rot), wallC, Q.y, SP);
+      ch.obbs.push({x:wx,z:wz,hw:0.13,hd:Q.len/2+0.02,rot,top:s.top+0.9});
+      // a wall across the head of the flight, where the tier below lies a storey down
+      if (i===n-1){ const b=s.b+Q.dir*(Q.len*0.62)/Q.rs, ex=Q.U.x+Math.cos(b)*(Q.rs+0.1), ez=Q.U.z+Math.sin(b)*(Q.rs+0.1);
+        gb.add(T.box, mat(ex,Q.y,ez,2.2,h+0.9,0.26,rot), wallC, Q.y, SP);
+        ch.obbs.push({x:ex,z:ez,hw:1.1,hd:0.13,rot,top:s.top+0.9}); } } }
+  // the gatehouse
+  { const G=S.gate, rot=sd>0?0:Math.PI, y=S.Y0, base=Math.min(-6,heightAt(G.x,G.z)-2), top=y+SPIT_GAH+3.6, pw=(SPIT_GW-SPIT_GAW)/2;
+    const H=mat(G.x,0,G.z,1,1,1,rot), pierX=SPIT_GAW/2+pw/2;
+    for (const s of [-1,1]){ const [px,pz]=localToWorld({x:G.x,z:G.z,rot},s*pierX,0); if (near(px,pz,0)) ch.obbs.push({x:px,z:pz,hw:pw/2,hd:SPIT_GD/2,rot,top:Infinity}); }
+    { const [lx,lz]=localToWorld({x:G.x,z:G.z,rot},0,0); if (near(lx,lz,0)){
+        ch.obbs.push({x:lx,z:lz,hw:SPIT_GAW/2,hd:SPIT_GD/2,rot,top:y,spit:true});   // the floor of the passage
+        ch.obbs.push({x:lx,z:lz,hw:SPIT_GAW/2,hd:SPIT_GD/2,rot,top:Infinity,bot:y+SPIT_GAH-SPIT_GAW/2}); } }   // the arch over it
+    if (inC(G.x,G.z)){
+      for (const s of [-1,1]) gb.add(T.box, mm(H,mat(s*pierX,base,0,pw,top-base,SPIT_GD)), C_.stone, base, SS);
+      gb.add(T.box, mm(H,mat(0,base,0,SPIT_GAW,y-0.02-base,SPIT_GD)), C_.stone, base, SS);   // a little below the terrace's paving, which reaches into it
+      const sp=y+SPIT_GAH-SPIT_GAW/2;
+      gb.add(T.spandrel, mm(H,mat(0,sp,0,SPIT_GAW,SPIT_GAW,SPIT_GD)), C_.stone, null, SS);
+      gb.add(T.vault, mm(H,mat(0,sp,0,SPIT_GAW,SPIT_GAW,SPIT_GD)), C_.stoneDark, null, SS);
+      gb.add(T.box, mm(H,mat(0,sp+SPIT_GAW/2,0,SPIT_GAW,top-sp-SPIT_GAW/2,SPIT_GD)), C_.stone, null, SS);
+      gb.add(T.box, mm(H,mat(0,top,0,SPIT_GW+0.5,0.35,SPIT_GD+0.5)), C_.trim, null);
+      gb.add(T.pyr, mm(H,mat(0,top+0.35,0,SPIT_GW+1.2,3.0,SPIT_GD+1.2)), C_.roofs[2], null, SR);
+      // voussoirs round the arch on the face to the land, and the town's arms over it
+      const rr=SPIT_GAW/2+0.2, m=11;
+      for (let i=0;i<m;i++){ const a=Math.PI*(i+0.5)/m; gb.add(T.boxC, mm(H,mat(Math.cos(a)*rr,sp+Math.sin(a)*rr,SPIT_GD/2+0.05,0.42,Math.PI*rr/m+0.03,0.16,0,0,a)), vsTone(C_.trim,i), null); }
+      gb.add(T.boxC, mm(H,mat(0,y+SPIT_GAH+1.5,SPIT_GD/2+0.06,1.2,1.5,0.12)), C_.teal, null);
+      for (const s of [-1,1]) gb.add(T.boxC, mm(H,mat(s*2.9,y+SPIT_GAH+1.3,SPIT_GD/2+0.04,0.32,1.1,0.08)), C_.win, null, 10); } }
+  // the causeway: a deck of masonry level with the road, walled along both sides; over open water it stands on piers,
+  // with round arches between them through which small boats pass (their deck's collider starts well above the water,
+  // as a boat's reach goes, and the piers' run down to the bottom)
+  { const G=S.gate, y=S.Y0, len=sd*(G.zr-G.zo)+0.6, PW=2.2, W=Math.min(5.6,2*(y-0.86)), sp=y-0.66-W/2, hw=SPIT_CW+0.4;
+    const deep=z=>[-hw,0,hw].every(u=>heightAt(G.x+u,z)<-1.4), pieces=[];
+    for (let t=0;t<len-1e-6;){ const zA=G.zo+sd*(t+PW), zB=G.zo+sd*(t+PW+W);
+      if (W>=3 && t+2*PW+W<=len-3 && deep(zA) && deep(zB) && deep((zA+zB)/2)){ pieces.push([t,t+PW,0],[t+PW,t+PW+W,1]); t+=PW+W; }
+      else { const t1=Math.min(len,t+3); pieces.push([t,t1,0]); t=t1; } }
+    for (const [ta,tb,arch] of pieces){ const za=G.zo+sd*ta, zb=G.zo+sd*tb, zm=(za+zb)/2, l=Math.abs(zb-za);
+      if (!near(G.x,zm,SPIT_CW+1)) continue;
+      const bot=arch?Math.max(1.1,sp+W*0.3):undefined;
+      ch.obbs.push({x:G.x,z:zm,hw:SPIT_CW,hd:l/2+0.02,rot:0,top:y,bot,spit:true});
+      for (const sx of [-1,1]) ch.obbs.push({x:G.x+sx*(SPIT_CW+0.2),z:zm,hw:0.2,hd:l/2+0.02,rot:0,top:y+0.9,bot});
+      if (!inC(G.x,zm)) continue;
+      const base=Math.min(heightAt(G.x,zm),heightAt(G.x-SPIT_CW,zm),heightAt(G.x+SPIT_CW,zm))-1.5;
+      if (arch){ const H=mat(G.x,0,zm,1,1,1,Math.PI/2);
+        gb.add(T.spandrel, mm(H,mat(0,sp,0,W,W,hw*2)), C_.stone, null, SS);
+        gb.add(T.vault, mm(H,mat(0,sp,0,W,W,hw*2)), C_.stoneDark, null, SS);
+        gb.add(T.box, mat(G.x,sp+W/2,zm,hw*2,y-0.06-sp-W/2,l+0.02), C_.stone, null, SS);
+        // a ring of voussoirs on either face
+        const rr=W/2+0.18, m=13;
+        for (const sx of [-1,1]) for (let i=0;i<m;i++){ const q=Math.PI*(i+0.5)/m;
+          gb.add(T.boxC, mat(G.x+sx*(hw+0.03),sp+Math.sin(q)*rr,zm+Math.cos(q)*rr,0.12,Math.PI*rr/m+0.03,0.4,0,-q), vsTone(C_.trim,i), null); } }
+      else gb.add(T.box, mat(G.x,base,zm,hw*2,y-0.06-base,l+0.02), C_.stone, base, SS);
+      gb.add(T.box, mat(G.x,y-0.06,zm,SPIT_CW*2,0.06,l+0.02), C_.piazza, null, SS);   // paved, as the ramp is
+      for (const sx of [-1,1]) gb.add(T.box, mat(G.x+sx*(SPIT_CW+0.2),y,zm,0.4,0.9,l+0.04), C_.trim, null, SP); } }
+  // the houses, the church and the trees, each by the block holding its middle
+  for (const o of Ly.HOUSES){ if (!inC(o.x,o.z)) continue;
+    addHouse(gb,ch,rng(o.seed),{x:o.x,z:o.z,w:o.w,d:o.d,h:o.h,rot:o.rot,base:o.base,roof:'front'}); }
+  spitTrees=true; try { for (const t of Ly.TREES) if (inC(t.x,t.z)) addTree(gb,ch,t.x,t.z,rng(t.seed),0.9+0.2*hash(Math.round(t.x),Math.round(t.z),7317),t.base,t.kind||'round'); } finally { spitTrees=false; }
+  // the ramp: a paved slope rising from the gate to the second tier, a level landing at its head, and a low wall
+  // along each side, rising with it
+  { const P=Ly.RAMP; if (P){ const L=P.E, mz=P.z0-sd*L/2, ry=Math.atan2(sd,0), hw=P.w/2;
+    if (near(P.x,mz,L/2+P.w)){
+      ch.obbs.push({x:P.x,z:mz,hw:L/2+0.02,hd:hw,rot:ry,top:P.yb,spit:true,roof:{kind:'ramp',ya:P.ya,yb:P.yb,w:L+0.04,d:P.w,y0:P.ya,rise:P.yb-P.ya}});
+      ch.obbs.push({x:P.x,z:P.zt-sd*P.land/2,hw:P.land/2+0.05,hd:hw,rot:ry,top:P.yb,spit:true});
+      for (const sx of [-1,1]) for (let t=0;t<L;t+=2){ const t1=Math.min(L,t+2), y=P.ya+(P.yb-P.ya)*t1/L;
+        ch.obbs.push({x:P.x+sx*(hw+0.2),z:P.z0-sd*(t+t1)/2,hw:0.2,hd:(t1-t)/2,rot:0,top:y+0.9}); } }
+    if (inC(P.x,mz)){ const pave=C_.piazza, rise=P.yb-P.ya;
+      shearBox(gb,P.x,P.z0,P.ya,P.x,P.zt,P.yb,rise+0.4,P.w,pave,SS);
+      gb.add(T.box, mat(P.x,P.ya-0.2,P.zt-sd*P.land/2,P.w,P.yb-P.ya+0.2,P.land+0.1), pave, null, SS);
+      for (const sx of [-1,1]){ const x=P.x+sx*(hw+0.2);
+        shearBox(gb,x,P.z0,P.ya+0.9,x,P.zt,P.yb+0.9,rise+1.3,0.4,C_.trim,SP);
+        shearBox(gb,x,P.z0,P.ya+1.0,x,P.zt,P.yb+1.0,0.1,0.55,C_.trim,0); } } } }
+  { const c=S.church; if (inC(c.x,c.z)) spitChurch(gb,ch,R,c,S); }
+  // the name in the help panel, on the spit
+  const mx=ch.cx*C+C/2, mz=ch.cz*C+C/2;
+  if (TT[0].some(L=>Math.hypot(mx-L.x,mz-L.z)<L.r)){ ch.name=S.name; ch.label='Town on a spit'; ch.desc='Town built out in the sea on a spit, on round terraces of masonry stepping up to its church.'; }
+}
+function spitChurch(gb,ch,R,c,S){
+  const {x,z,y,rot,W,L,h}=c, H=mat(x,y,z,1,1,1,rot), wall=shade(C_.walls[2],R,0.03), roofC=shade(C_.roofs[0],R,0.04);
+  gb.add(T.box, mm(H,mat(0,0,0,W,h,L)), wall, y, SS);
+  gableRoof(gb,H,W,L,h,W*0.42,wall,roofC);
+  gb.add(T.cyl, mm(H,mat(0,0,-L/2,W*0.7,h*0.78,W*0.7)), wall, y, SS);
+  gb.add(T.cone, mm(H,mat(0,h*0.78,-L/2,W*0.78,W*0.3,W*0.78)), roofC, null, SR);
+  const fz=L/2+0.02;
+  for (let s=0;s<3;s++) gb.add(T.box, mm(H,mat(0,-0.3+s*0.15-0.15-(s<2?0.03:0),fz+1.4-s*0.45,4.2-s*0.6,0.3,0.6)), C_.stone, null, SS);
+  gb.add(T.box, mm(H,mat(0,0,fz,1.7,2.7,0.16)), C_.door, null, SW);
+  gb.add(T.cylC, mm(H,mat(0,2.7,fz,1.7,0.16,1.7,0,Math.PI/2)), C_.door, null, SW);
+  gb.add(T.box, mm(H,mat(0,0,fz-0.04,2.6,3.6,0.12)), C_.trim, null, SS);
+  gb.add(T.cylC, mm(H,mat(0,3.6,fz-0.04,2.6,0.12,2.6,0,Math.PI/2)), C_.trim, null, SS);
+  gb.add(T.cylC, mm(H,mat(0,h-0.6,fz,1.9,0.14,1.9,0,Math.PI/2)), C_.trim, null);
+  gb.add(T.cylC, mm(H,mat(0,h-0.6,fz+0.04,1.3,0.14,1.3,0,Math.PI/2)), C_.win, null, 11);
+  for (const s of [1,-1]) gb.add(T.box, mm(H,mat(s*(W/2-0.2),0,fz,0.5,h,0.2)), C_.trim, null, SS);
+  for (let zz=-L/2+2.5; zz<L/2-2; zz+=3.2) for (const s of [1,-1]){ gb.add(T.boxC, mm(H,mat(s*(W/2+0.01),h-2.2,zz,0.12,1.6,0.6)), C_.win, null, 5);
+    gb.add(T.cylC, mm(H,mat(s*(W/2+0.01),h-1.4,zz,0.6,0.1,0.6,Math.PI/2,Math.PI/2)), C_.win, null, 5); }
+  ch.obbs.push({x,z,hw:W/2,hd:L/2,rot,top:Infinity});
+  const dx=Math.sin(rot), dz=Math.cos(rot);
+  ch.circles.push({x:x-dx*(L/2),z:z-dz*(L/2),r:W*0.35,top:Infinity});
+  (ch.snd||(ch.snd=[])).push({id:'church_bell',x:c.tx,y:y+c.th-2,z:c.tz});
+  addHouse(gb,ch,R,{x:c.tx,z:c.tz,rot,w:4.2,d:4.2,h:c.th,base:y,wall:shade(C_.stone,R,0.04),stoneWalls:true,roof:'spire',crenel:false,flag:false,spireCol:C_.teal,tower:true,belfry:true,noDoor:true});
+}
+
 function genChunk(cx,cz,lod=0){
   const R=rng(Math.floor(hash(cx,cz,101)*4294967296));
   const x0=cx*C, z0=cz*C, xc=x0+C/2, zc=z0+C/2;
@@ -7003,6 +7334,7 @@ function genChunk(cx,cz,lod=0){
         const x=x0+R()*C, z=z0+R()*C; if (!okPt(x,z,1)) continue; const g=heightAt(x,z); let r=R();
         if (ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r) continue;
         if (ch.kind==='isle' && !islandNear(x,z)){ if (r>0.25 || ch.lights.some(L=>Math.hypot(x-L.x,z-L.z)<5.5)) continue; r=0; }
+        if (spitAt(x,z,4)) continue;   // nothing grows through a spit's causeway
         if (r<0.4){ const n=1+Math.floor(R()*3); for (let q=0;q<n;q++){ const s=0.7+R()*1.8, bx=x+(R()-0.5)*2.5, bz=z+(R()-0.5)*2.5;
             if (railPerp(bx,bz)<6+s*1.7*(railState(bx)==='tunnel'?2:1)) continue;   // clear of the track and the tunnels' thin cover
             const bh=heightAt(bx,bz); gb.add(T.sphLo, mat(bx,bh-s*0.3,bz,s*1.7,s*0.9,s*1.3,R()*6), shade(lime,R,0.08), null, 12); ch.circles.push({x:bx,z:bz,r:s*0.55,top:bh+s*0.15}); } }
@@ -7315,7 +7647,7 @@ function genChunk(cx,cz,lod=0){
     for (let t=0;t<40 && afloat+beached<4;t++){
       const x=x0+R()*C, z=z0+R()*C, h=heightAt(x,z), rot=R()*6.28, HB=harbourAt(shoreSide(x,z),x);
       if (HB && Math.abs(x-HB.x)<HB.W/2+10) continue;
-      if (coveAtXZ(x,z)) continue;
+      if (coveAtXZ(x,z) || spitAt(x,z,8)) continue;
       if (h<-1.6-TIDE_A && h>-8 && afloat<3 && (ch.kind==='shore'||(ch.kind==='coast'&&R()<0.4))){ placeBoat(ch,Math.floor(R()*BOATS.length),x,0,z,rot,true,0,true); afloat++; }
       // drawn up between the tides, so that each rests heeled on the sand at low water and floats at high (tidal)
       else if (h>0 && h<0.8*TIDE_A && beached<2 && roadDist(x,z)>1.5 && Math.abs(heightAt(x,z+2)-heightAt(x,z-2))<0.6 && !beachFurnished(x,z)){
@@ -7328,6 +7660,9 @@ function genChunk(cx,cz,lod=0){
 
   /* --- rocky coves: cliffs, the cave, the path up the ravine and boulders --- */
   buildCoveChunk(gb,ch,cx,cz,lod);
+
+  /* --- villages on a spit: their tiers, stairs, gate, causeway and houses --- */
+  buildSpitChunk(gb,ch,cx,cz,lod);
 
   /* --- surf: a band of breaking waves along the shoreline (see SURF_GLSL) --- */
   // Its rows lie from 19 m out to 0.9 m up the beach, a third of a metre apart over the last 10 m, where the waves break;
@@ -10281,6 +10616,39 @@ function rebuildFar0(px,pz){
   farGlowGeo.setAttribute('gcol',new THREE.Float32BufferAttribute(gc,3));
 }
 
+/* ---------- the villages on spits, seen from beyond the blocks: a model of each within 4 km, of its tiers, its houses,
+   its church and campanile, its gatehouse and its causeway, drawn a little inside where the blocks draw them, so that
+   where both are drawn the blocks' own show. It is hidden once every block over the spit is built ---------- */
+const spitFar=new Map();
+function spitFarModel(S){
+  const gb=new GB(0), T_=S.T, Y=S.Ylev, R=rng(S.seed+7);
+  for (let k=0;k<T_.length;k++) for (const L of T_[k]){ const bot=k?Y[k-1]-0.2:-4, d=2*L.r-0.3;
+    gb.add(T.cyl, mat(L.x,bot,L.z,d,Y[k]-0.08-bot,d), k?C_.terrace:C_.stone, null, k?SP:SS);
+    gb.add(T.cyl, mat(L.x,Y[k]-0.1,L.z,d-0.6,0.04,d-0.6), C_.piazza, null, SS); }
+  for (const o of S.lay.HOUSES){ const w=o.w-0.2, d=o.d-0.2, rot=o.rot;
+    gb.add(T.box, mat(o.x,o.base,o.z,w,o.h-0.2,d,rot), shade(C_.walls[Math.floor(R()*C_.walls.length)],R,0.04), null, SP);
+    gb.add(T.pyr, mat(o.x,o.base+o.h-0.2,o.z,w+0.4,1.6,d+0.4,rot), shade(C_.roofs[Math.floor(R()*C_.roofs.length)],R,0.04), null, SR); }
+  for (const t of S.lay.TREES) gb.add(T.cone, mat(t.x,t.base,t.z,t.kind==='cypress'?1.6:3.4,t.kind==='cypress'?7:4.5,t.kind==='cypress'?1.6:3.4), FLC.holm||C_.olive, null);
+  { const c=S.church, H=mat(c.x,c.y,c.z,1,1,1,c.rot);
+    gb.add(T.box, mm(H,mat(0,0,0,c.W-0.2,c.h-0.1,c.L-0.2)), C_.walls[2], null, SS);
+    gb.add(T.pyr, mm(H,mat(0,c.h-0.1,0,c.W+0.3,c.W*0.42,c.L+0.2)), C_.roofs[0], null, SR);
+    gb.add(T.box, mat(c.tx,c.y,c.tz,4,c.th,4,c.rot), C_.stone, null, SS);
+    gb.add(T.pyr, mat(c.tx,c.y+c.th,c.tz,4.4,5,4.4,c.rot), C_.teal, null); }
+  { const G=S.gate, y=S.Y0, len=Math.abs(G.zr-G.zo);
+    gb.add(T.box, mat(G.x,-3,G.z,SPIT_GW-0.2,y+SPIT_GAH+3.5,SPIT_GD-0.2), C_.stone, null, SS);
+    gb.add(T.pyr, mat(G.x,y+SPIT_GAH+3.5-3,G.z,SPIT_GW+1,3,SPIT_GD+1), C_.roofs[2], null, SR);
+    gb.add(T.box, mat(G.x,-2,(G.zo+G.zr)/2,SPIT_CW*2+0.6,y-0.1+2,len), C_.stone, null, SS);
+    gb.add(T.box, mat(G.x,y-0.12,(G.zo+G.zr)/2,SPIT_CW*2+0.6,0.9,len), C_.trim, null, SP); }
+  const ox=Math.round(S.X), oz=Math.round(S.zc), m=new THREE.Mesh(gb.geometry(ox,oz),matB);
+  m.position.set(ox,0,oz); m.castShadow=false; m.receiveShadow=true; return m; }
+function spitFarUpdate(px,pz){
+  const near=new Set();
+  for (const S of spitsIn(px-4000,pz-4000,px+4000,pz+4000)){ const k=S.n*2+(S.sd>0?1:0); near.add(k);
+    let F=spitFar.get(k); if (!F){ F={S,m:spitFarModel(S)}; spitFar.set(k,F); world.add(F.m); }
+    let all=true; for (let x=Math.floor(S.box[0]/C);x<=Math.floor(S.box[1]/C) && all;x++) for (let z=Math.floor(S.box[2]/C);z<=Math.floor(S.box[3]/C);z++) if (!chunks.has(key(x,z))){ all=false; break; }
+    F.m.visible=!all; }
+  for (const [k,F] of spitFar) if (!near.has(k)){ world.remove(F.m); F.m.geometry.dispose(); spitFar.delete(k); } }
+
 /* ---------- the whole island, coarse, for views from very high up ---------- */
 const INX=260, INZ=240;
 const islandGeo=new THREE.BufferGeometry();
@@ -10355,7 +10723,7 @@ const VIEW_AUTO=MOBILE?4:8, HEAP_RAISE=1.3e9, HEAP_LOWER=1.8e9, heapUsed=()=>per
 const DRAW_LVLS=[[1,3],[2,5],[2,8],[3,12],[3,16],[4,20],[4,26],[5,30],[6,34],[6,38],[7,42]];
 let drawLvl=-1, fillBoost=false;
 const camStill={t:0,p:new THREE.Vector3(),q:new THREE.Quaternion()};
-let queue=[], farDirty=true, farTimer=0;
+let queue=[], farDirty=true, farTimer=0, spitFarT=0;
 function addChunkToScene(ch){
   if (ch.doors) doorsDirty=true;
   const x0=ch.cx*C, z0=ch.cz*C, at=m=>{ m.position.set(x0,0,z0); return m; };
@@ -13157,7 +13525,10 @@ function createSeabedLife(parent, opts={}){
     const rk=habitat(x0+CELL/2,z0+CELL/2).rock;
     const nb=Math.round(rk*(12+r()*10));
     for (let n=0;n<nb;n++){ const x=x0+r()*CELL, z=z0+r()*CELL, hb=habitat(x,z); if (hb.rock<0.3) continue; const y=H(x,z); if (sea-y<0.6) continue;
-      const big=r(), s=big<0.1?1.4+r()*1.1:big<0.4?0.6+r()*0.6:0.25+r()*0.35, slab=r()<0.25, sy=slab?s*0.45:s*(0.7+r()*0.4), sx=slab?s*1.7:s;
+      const big=r(); let s=big<0.1?1.4+r()*1.1:big<0.4?0.6+r()*0.6:0.25+r()*0.35; const slab=r()<0.25; let sy=slab?s*0.45:s*(0.7+r()*0.4), sx=slab?s*1.7:s;
+      // its top kept under the water: the seabed's life is drawn only round a swimmer, so a boulder breaking the surface
+      // by the shore stood there while swimming and was gone on stepping out
+      { const k=Math.min(1,(sea-y-0.25)/(sy*0.8)); if (k<0.35) continue; s*=k; sx*=k; sy*=k; }
       put('boulder',x,y-sy*0.2,z,r()*TAU,sx,sy,s*(0.8+r()*0.4),[1,1,1],(r()-0.5)*0.25,(r()-0.5)*0.25); coll.push([x,y+sy*0.35,z,Math.max(sx,s)*0.95]);
       const nu=Math.floor(r()*4*hb.rock); for (let u=0;u<nu;u++){ const a=r()*TAU, rr=s*(1.0+r()*0.3), ux=x+Math.cos(a)*rr, uz=z+Math.sin(a)*rr; put('urchin',ux,H(ux,uz)+0.02,uz,r()*TAU,0.075,0.07,0.075,[1,1,1]); } }
     for (let n=0;n<Math.round(rk*8);n++){ const x=x0+r()*CELL, z=z0+r()*CELL, y=H(x,z); if (sea-y<0.8 || habitat(x,z).rock<0.4) continue; put('urchin',x,y+0.02,z,r()*TAU,0.08,0.07,0.08,[1,1,1]); }
@@ -17904,7 +18275,10 @@ addEventListener('mouseup',()=>dragging=false);
 // the top of what stands at (x, z): the ground, or a roof, wall or step on it
 function surfaceTopAt(x,z){ let g=walkGround(x,z,1e4); const cx=Math.floor(x/C), cz=Math.floor(z/C);
   for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch) continue;
-    for (const o of ch.obbs){ if (o.top===Infinity||o.top>g+12) continue; const [lu,lv]=obbLocal(o,x,z); if (Math.abs(lu)<=o.hw&&Math.abs(lv)<=o.hd) g=Math.max(g,o.top); }
+    // a spit's tiers stand far above the seabed beneath them: they are taken first, and whatever their height
+    for (const c of ch.circles) if (c.spit && Math.hypot(x-c.x,z-c.z)<=c.r) g=Math.max(g,c.top); }
+  for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch) continue;
+    for (const o of ch.obbs){ if (o.top===Infinity||(o.top>g+12 && !o.spit)) continue; const [lu,lv]=obbLocal(o,x,z); if (Math.abs(lu)<=o.hw&&Math.abs(lv)<=o.hd) g=Math.max(g,o.top); }
     for (const c of ch.circles){ if (c.top===Infinity||c.top>g+12) continue; if (Math.hypot(x-c.x,z-c.z)<=c.r) g=Math.max(g,c.top); } }
   return g; }
 const _ray=new THREE.Raycaster(), _rp=new THREE.Vector2(), _dq=new THREE.Quaternion();
@@ -20569,6 +20943,7 @@ function frame0(now){
   // the distant terrain's grid follows the player even while blocks are still being built, or after a long fill it would
   // be left behind and the land beyond it missing; its village lights wait for the blocks, as they did before
   farTimer-=dt; if ((farDirty&&!queue.length || farMoved(player.x,player.z)) && farTimer<=0){ rebuildFar(player.x,player.z); farDirty=queue.length>0; farTimer=0.5; }
+  spitFarT-=dt; if (spitFarT<=0){ spitFarT=0.5; spitFarUpdate(player.x,player.z); }
   outMesh.visible=!(mode==='above'&&dist>300); if (outMesh.visible) rebuildOut(player.x,player.z);
   if (mode==='above'){
     aerCamera(dt,moving);
@@ -21411,7 +21786,8 @@ function gullTopAt(x,z){ let g=walkGround(x,z,1e3); const cx=Math.floor(x/C), cz
   for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (!ch) continue;
     for (const o of ch.obbs){ if (Math.abs(o.x-x)>o.hw+o.hd+3||Math.abs(o.z-z)>o.hw+o.hd+3) continue;   // too far off for its margin to reach, however it is turned
       const top=o.roof?o.roof.y0+(o.roof.rise||0)+(o.roof.kind==='spire'?Math.max(o.roof.w,o.roof.d)*1.6:0):o.top; if (top===Infinity||top<=g) continue;
-      const lu=obbU(o,x,z); if (Math.abs(lu)<=o.hw+2&&Math.abs(obbV)<=o.hd+2) g=top; } }
+      const lu=obbU(o,x,z); if (Math.abs(lu)<=o.hw+2&&Math.abs(obbV)<=o.hd+2) g=top; }
+    for (const c of ch.circles) if (c.spit && c.top>g && Math.hypot(x-c.x,z-c.z)<=c.r+2) g=c.top; }   // a spit's tiers, over the sea
   return g; }
 const gullCtx={player,daylight:1,wind:undefined,groundHeight:gullTopAt,get seaLevel(){ return tideY; },seaAt:(x,z)=>swellH(x,z),shoreDist:seaDist,boats:gullBoatList,perches:[],paused:false,origin:ORIGIN};
 let gullSeed=SEED;
@@ -21923,5 +22299,6 @@ if (TOUCH){
 // the shape of the land, for tests: the mountains, the islands and how each block is used
 window.__village.terrain={forestAt,tunMoveOk,basinInfo,basinAt,BS_SP,onRoomFloor,isGalleryBlock,gallerySites,get galSpawn(){ return galSpawn; },baseH,mtnH,mtLevel,mtSpine,mtCrest,halfW,ridgeZ,coastZ,highGround,isVillage,chunkKind,villageOf,islandInfo,islandRoute,islandLight,ISL,WRAP_Z,railZ,railY,railState,stationInfo,ST_SP};
 // the boats' footprints, for tests: no two moored or anchored boats may overlap, nor lie off a beach with sunbeds
+window.__village.spits={spitInfo,spitsIn,spitAt,SPIT_SP,find(n=1){ const out=[], x=player.x, k0=Math.floor(x/SPIT_SP); for (let k=0;k<400 && out.length<n;k++) for (const sg of k?[1,-1]:[1]) for (const sd of SIDES){ const S=spitInfo(sd,k0+sg*k); if (S && out.length<n) out.push(S); } return out; }};
 window.__village.boats={BOATS,boatBox,fishBoats,nearSunbeds,obbOverlap,beachStretch,BCH_SP,harbourInfo,HARB};
 </script>

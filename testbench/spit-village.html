@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coast · village on a spit</title>
+<link rel="icon" href="data:,">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#9fc0dc;font-family:'Alegreya Sans',system-ui,sans-serif;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+  #panel{position:fixed;top:12px;right:12px;width:250px;padding:12px 14px;border-radius:10px;
+    background:rgba(250,246,238,0.88);color:#2b2b35;font-size:15px;box-shadow:0 2px 14px rgba(0,0,0,0.15);}
+  #panel .row{display:grid;grid-template-columns:70px 1fr;align-items:center;gap:6px;margin:5px 0;}
+  #panel label{color:#555}
+  #panel select{font:inherit;font-size:14px;padding:4px 6px;border:1px solid #c9bda9;border-radius:6px;background:#fffaf2;color:#2b2b35;}
+  body.bare #panel{display:none}
+  @media (max-width:520px){ #panel{left:12px;right:12px;width:auto;top:auto;bottom:12px;} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="panel">
+  <div class="row"><label for="seed">Village</label><select id="seed">
+    <option value="3">1</option><option value="11">2</option><option value="29">3</option><option value="47">4</option></select></div>
+  <div class="row"><label for="tiers">Tiers</label><select id="tiers">
+    <option value="3">3</option><option value="4" selected>4</option><option value="5">5</option></select></div>
+  <div class="row"><label for="view">View</label><select id="view">
+    <option value="air">From the air</option><option value="sea">From the sea</option><option value="terrace">A terrace</option>
+    <option value="gate">The gate</option><option value="stair">A stair</option><option value="church">The church</option></select></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+
+/* A mockup of a village type for the game: a town built on a spit of land running out into the sea, in tiers. Each
+   tier is a level platform whose outline is the union of a few round lobes, so that its retaining wall is a run of
+   curves; each tier stands inside the one below it, set back towards the land, and the band left between them carries
+   a walk along the parapet and a row of houses with their fronts to the sea. Stairs climb beside the foot of each
+   wall, following its curve, to a gap in the parapet above. The church stands on the top tier, a clock tower on a
+   small square half way up, and a mole with a light runs out from the side of the lowest tier.
+   The spit runs along -z from the land (+z) to its tip. */
+const PAL={ walls:['#f3e4d0','#efd6bf','#f6ebdd','#eacbb0','#f1dcc4','#e9c3ab','#f4dfcc','#edd0b8','#f2d8c8'],
+  roofs:['#d65a52','#de6b5b','#cc514c','#d8645a','#c94f48','#dd5f55','#e07a52'], teal:'#74c1aa', trim:'#f8f1e7', win:'#3a2b2b', door:'#6a4530',
+  terrace:['#ecd5bb','#e8cdb1','#f0dcc6','#e5c8ad'], stone:'#d6bf9f', paving:'#efdcb6', grass:'#a6a661', grass2:'#8f9a53', rock:'#b8a48e',
+  tree:'#5f7a3a', tree2:'#6d8744', trunk:'#6a4a30', water:'#3f86c0' };
+const Q=new URLSearchParams(location.search);
+if (Q.has('bare')) document.body.classList.add('bare');
+const sel={seed:document.getElementById('seed'),tiers:document.getElementById('tiers'),view:document.getElementById('view')};
+for (const k in sel){ if (Q.has(k)) sel[k].value=Q.get(k); sel[k].onchange=()=>{ if (k==='view') setView(); else build(); }; }
+
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio)); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#9fc0dc'); scene.fog=new THREE.Fog('#bcd2e2',260,900);
+const camera=new THREE.PerspectiveCamera(50,1,0.1,2000);
+const controls=new OrbitControls(camera,canvas); controls.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xcfe3f5,0xb59b78,0.95));
+const sun=new THREE.DirectionalLight(0xfff1dd,2.7); sun.position.set(-110,140,-60); sun.castShadow=true; sun.shadow.mapSize.set(4096,4096);
+Object.assign(sun.shadow.camera,{left:-120,right:120,top:120,bottom:-120,near:10,far:500}); sun.shadow.bias=-0.0005; sun.shadow.normalBias=0.05; scene.add(sun,sun.target);
+
+let seed=1; const R=()=>{ seed=(seed*16807)%2147483647; return (seed-1)/2147483646; };
+const pick=a=>a[Math.floor(R()*a.length)];
+const M={}; const mat=(c,rough=0.9)=>M[c+rough]||(M[c+rough]=new THREE.MeshStandardMaterial({color:c,roughness:rough}));
+let root=null;
+const add=(geo,c,x,y,z,ry=0,cast=true)=>{ const m=new THREE.Mesh(geo,Array.isArray(c)?c:typeof c==='string'?mat(c):c); m.position.set(x,y,z); m.rotation.y=ry; m.castShadow=cast; m.receiveShadow=true; root.add(m); return m; };
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d).translate(0,h/2,0);
+const sstep=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+
+/* ---------- the plan: tiers of round lobes ---------- */
+const RISE=6.2, Y0=3.4, WALK=2.4, TREAD=0.32, RISER=0.18;
+let T=[], Ylev=[];   // T[k]: the lobes {x,z,r} of tier k; Ylev[k]: its level
+const inLobe=(L,x,z,m=0)=>Math.hypot(x-L.x,z-L.z)<L.r-m;
+// how far (x,z) lies inside tier k: the greatest depth inside any of its lobes (negative outside)
+const depth=(k,x,z)=>{ let d=-1e9; for (const L of T[k]) d=Math.max(d,L.r-Math.hypot(x-L.x,z-L.z)); return d; };
+const tierAt=(x,z)=>{ let t=-1; for (let k=0;k<T.length;k++) if (depth(k,x,z)>0) t=k; return t; };
+function plan(n){
+  T=[]; Ylev=[];
+  // the lowest tier: four lobes along the spit, the largest in the middle and a smaller one at the tip
+  const L0=[]; for (let i=0;i<4;i++) L0.push({x:(R()-0.5)*18, z:52-i*31, r:i===3?24+R()*6:i===0?27+R()*5:32+R()*8});
+  T.push(L0);
+  const rmax=Math.max(...L0.map(L=>L.r)), band=Math.max(7,Math.min(10,(rmax-15)/(n-1)));
+  for (let k=1;k<n;k++){ const up=[];
+    for (const L of T[k-1]){ const b=band*(0.9+R()*0.25), s=Math.min(b-2.6,3+R()*2.5), r=L.r-b;
+      if (r<9) continue;
+      // set back towards the land and towards the spine of the spit
+      const dx=-L.x*0.25, dz=s, l=Math.hypot(dx,dz), f=Math.min(1,s/l);
+      up.push({x:L.x+dx*f, z:L.z+dz*f, r}); }
+    if (!up.length) break;
+    T.push(up); }
+  for (let k=0;k<T.length;k++) Ylev.push(Y0+k*RISE);
+}
+
+/* ---------- the land, the neck of the spit and the sea ---------- */
+const neckX=z=>6*Math.sin(z*0.035+0.6);
+function groundH(x,z){
+  const n=2.2*Math.sin(x*0.045+1)*Math.cos(z*0.05)+1.2*Math.sin(x*0.11+z*0.09);
+  const land=sstep((z-165)/70)*34+n*sstep((z-160)/40)-7*(1-sstep((z-150)/40));
+  const neck=(Y0-0.4)*(1-sstep((Math.abs(x-neckX(z))-5)/12))*sstep((z-40)/20)+n*0.35-1.2;
+  let h=Math.max(land,neck, -6);
+  if (depth(0,x,z)>-2) h=Math.min(h,Y0-1);
+  return h; }
+function terrain(){
+  const S=1000, N=260, g=new THREE.PlaneGeometry(S,S,N,N).rotateX(-Math.PI/2), p=g.attributes.position, col=[], c=new THREE.Color();
+  for (let i=0;i<p.count;i++){ const x=p.getX(i), z=p.getZ(i)+200, h=groundH(x,z); p.setZ(i,z); p.setY(i,h);
+    const sl=Math.hypot(groundH(x+1,z)-groundH(x-1,z),groundH(x,z+1)-groundH(x,z-1))/2, nn=0.5+0.5*Math.sin(x*0.3)*Math.cos(z*0.27);
+    c.set(PAL.grass).lerp(new THREE.Color(PAL.grass2),nn*0.6);
+    if (sl>0.5) c.lerp(new THREE.Color(PAL.rock),Math.min(0.9,(sl-0.5)*1.4));
+    if (h<1.3) c.set('#e6d3a8');
+    col.push(c.r,c.g,c.b); }
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95})); m.receiveShadow=true; root.add(m);
+  const sea=new THREE.Mesh(new THREE.PlaneGeometry(2400,2400).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:PAL.water,roughness:0.35,metalness:0.1}));
+  sea.position.y=0.3; sea.receiveShadow=true; root.add(sea);
+  // olives and cypresses on the land behind
+  for (let k=0;k<180;k++){ const x=(R()-0.5)*520, z=150+R()*240, h=groundH(x,z); if (h<2 || Math.abs(x-neckX(z))<8) continue;
+    if (R()<0.3) add(new THREE.ConeGeometry(0.9,8+R()*3,8).translate(0,5,0),'#36502a',x,h-0.3,z);
+    else { const t=add(new THREE.IcosahedronGeometry(1.8+R()*0.8,0).translate(0,2.6,0),'#7f8b55',x,h,z); t.scale.y=0.8; } }
+}
+
+/* ---------- the tiers: each lobe a drum of masonry, its side the wall and its top the terrace ---------- */
+function tiers(){
+  for (let k=0;k<T.length;k++){ const top=Ylev[k], bot=k?Ylev[k-1]-0.02:-5;
+    for (const L of T[k]){ const g=new THREE.CylinderGeometry(L.r,L.r+(k?0:0.9),top-bot,96,1).translate(0,(top+bot)/2,0);
+      const side=mat(k?pick(PAL.terrace):PAL.stone,0.95), cap=mat(PAL.paving,0.95);
+      add(g,[side,cap,cap],L.x,0,L.z); } }
+}
+// whether a point on the edge of lobe L of tier k is on the outside of the tier (not inside another of its lobes)
+const exposed=(k,L,x,z,m=0.05)=>{ for (const o of T[k]) if (o!==L && inLobe(o,x,z,-m)) return false; return true; };
+let GAPS=[];   // the openings in the parapets at the heads of the stairs: {x,z,r}
+// a parapet along the exposed edge of each lobe, with a coping where the wall meets the terrace
+function parapets(){
+  for (let k=0;k<T.length;k++){ const y=Ylev[k];
+    for (const L of T[k]){ const n=Math.ceil(2*Math.PI*L.r/1.3);
+      for (let i=0;i<n;i++){ const a0=i/n*Math.PI*2, a1=(i+1)/n*Math.PI*2, am=(a0+a1)/2;
+        const x0=L.x+Math.cos(a0)*L.r, z0=L.z+Math.sin(a0)*L.r, x1=L.x+Math.cos(a1)*L.r, z1=L.z+Math.sin(a1)*L.r;
+        if (!exposed(k,L,x0,z0) || !exposed(k,L,x1,z1)) continue;
+        const len=Math.hypot(x1-x0,z1-z0)+0.06, ry=-am;
+        // the coping, standing a little proud of the wall face
+        add(new THREE.BoxGeometry(0.7,0.22,len).translate(0,-0.11,0),PAL.trim,L.x+Math.cos(am)*(L.r-0.2),y,L.z+Math.sin(am)*(L.r-0.2),ry,false);
+        const mx=L.x+Math.cos(am)*(L.r-0.28), mz=L.z+Math.sin(am)*(L.r-0.28);
+        if (GAPS.some(G=>Math.hypot(mx-G.x,mz-G.z)<G.r)) continue;
+        add(box(0.42,0.95,len),PAL.trim,mx,y,mz,ry); } } }
+}
+
+/* ---------- stairs along the foot of each wall ---------- */
+let STAIRS=[], AVOID=[];   // AVOID: places kept clear of houses, {x,z,r}
+function stairs(){
+  for (let k=0;k<T.length-1;k++){ const y=Ylev[k], N=Math.round(RISE/RISER), L_=N*TREAD, made=[];
+    // the lobes of the tier above, seaward first
+    const cand=[];
+    for (const U of T[k+1]) for (let j=0;j<48;j++){ const a=j/48*Math.PI*2; for (const dir of [1,-1]) cand.push({U,a,dir,score:Math.sin(a)+R()*0.9}); }
+    cand.sort((p,q)=>p.score-q.score);   // facing -z (the tip) first
+    for (const C of cand){ if (made.length>=2) break;
+      const {U,a,dir}=C, rs=U.r+1.05, da=L_/rs;
+      let ok=true;
+      for (let t=-0.15;t<=1.15 && ok;t+=0.05){ const b=a+dir*da*t, cx=U.x+Math.cos(b)*U.r, cz=U.z+Math.sin(b)*U.r;
+        if (!exposed(k+1,U,cx,cz,0.8)) ok=false;
+        // room on the tier below for the stair and the walk beside it
+        const ox=U.x+Math.cos(b)*(U.r+2.1+WALK), oz=U.z+Math.sin(b)*(U.r+2.1+WALK);
+        if (depth(k,ox,oz)<0.6) ok=false;
+        for (const o of T[k+1]) if (inLobe(o,ox,oz,-0.5)) ok=false; }
+      if (!ok) continue;
+      const mx=U.x+Math.cos(a+dir*da/2)*rs, mz=U.z+Math.sin(a+dir*da/2)*rs;
+      if (made.some(S=>Math.hypot(S.mx-mx,S.mz-mz)<30)) continue;
+      // the flight: each step a solid block from the terrace below, the outer side a low wall following the steps
+      const steps=[];
+      for (let i=0;i<N;i++){ const b=a+dir*da*(i+0.5)/N, h=(i+1)*RISE/N, sx=U.x+Math.cos(b)*rs, sz=U.z+Math.sin(b)*rs;
+        add(box(1.9,h,TREAD*1.02*(rs+0.95)/rs).translate(0,y,0),PAL.paving,sx,0,sz,-b);
+        const wx=U.x+Math.cos(b)*(rs+1.07), wz=U.z+Math.sin(b)*(rs+1.07);
+        add(box(0.26,h+0.9,TREAD*1.08*(rs+1.1)/rs).translate(0,y,0),PAL.trim,wx,0,wz,-b);
+        steps.push({x:sx,z:sz,y:y+h});
+        AVOID.push({x:sx,z:sz,r:1.9}); }
+      const bEnd=a+dir*da, bTop=a+dir*da*(N-1.5)/N;
+      GAPS.push({x:U.x+Math.cos(bTop)*(U.r-0.28),z:U.z+Math.sin(bTop)*(U.r-0.28),r:1.4});
+      AVOID.push({x:U.x+Math.cos(bTop)*(U.r-3),z:U.z+Math.sin(bTop)*(U.r-3),r:3.2});
+      const bFoot=a-dir*da*0.12; AVOID.push({x:U.x+Math.cos(bFoot)*rs,z:U.z+Math.sin(bFoot)*rs,r:3});
+      // a passage from the foot of the stair out to the walk along the edge, kept clear of houses
+      const fx=Math.cos(a+dir*0.4/rs), fz=Math.sin(a+dir*0.4/rs); let foot=null;
+      for (let t=rs; t<rs+40; t+=1.2){ const px=U.x+fx*t, pz=U.z+fz*t; if (depth(k,px,pz)<0.5) break; AVOID.push({x:px,z:pz,r:1.9}); foot={x:px,z:pz}; }
+      AVOID.push({x:U.x+Math.cos(bEnd)*rs,z:U.z+Math.sin(bEnd)*rs,r:1.6});
+      const S={k,U,a,dir,da,rs,mx,mz,steps,foot}; made.push(S); STAIRS.push(S); } }
+}
+
+/* ---------- houses, the church, the clock tower and the trees ---------- */
+function windows(x,y,z,ry,w,d,h){
+  const c=Math.cos(ry), s=Math.sin(ry);
+  for (let f=0;f<Math.floor(h/2.9);f++){ const yy=y+1.6+f*2.9; if (yy+1.2>y+h) break;
+    for (const [nx,nz,len] of [[0,1,w],[0,-1,w],[1,0,d],[-1,0,d]]){ const n=Math.max(1,Math.floor(len/2.4));
+      for (let k=0;k<n;k++){ if (R()<0.45) continue; const u=(k+0.5)/n*len-len/2;
+        const lx=nx?nx*(w/2+0.02):u, lz=nz?nz*(d/2+0.02):u;
+        add(new THREE.BoxGeometry(0.55,0.95,0.08),PAL.win,x+lx*c+lz*s,yy+0.5,z-lx*s+lz*c,ry+(nx?Math.PI/2:0),false); } } } }
+// a tall house of plaster with a gabled roof, its gable and its door to the front (+z of its own frame)
+function house(x,z,y,w,d,h,ry){
+  const wall=pick(PAL.walls), roof=pick(PAL.roofs);
+  add(box(w,h,d),wall,x,y,z,ry);
+  const rh=w*0.42, s=new THREE.Shape(); s.moveTo(-w/2-0.35,0); s.lineTo(w/2+0.35,0); s.lineTo(0,rh); s.lineTo(-w/2-0.35,0);
+  add(new THREE.ExtrudeGeometry(s,{depth:d+0.5,bevelEnabled:false}).translate(0,h,-(d+0.5)/2),roof,x,y,z,ry);
+  // the white line of the verges, along the front gable
+  const vl=Math.hypot(w/2+0.35,rh), va=Math.atan2(rh,w/2+0.35), c=Math.cos(ry), sn=Math.sin(ry), fz=d/2+0.27;
+  for (const sd of [-1,1]){ const g=new THREE.BoxGeometry(vl,0.14,0.1); const m=add(g,PAL.trim,x+sd*(w/4+0.17)*c+fz*sn,y+h+rh/2,z-sd*(w/4+0.17)*sn+fz*c,ry,false); m.rotation.z=-sd*va; m.rotation.order='YXZ'; }
+  windows(x,y,z,ry,w,d,h);
+  add(new THREE.BoxGeometry(1.0,2.1,0.1),PAL.door,x+sn*(d/2+0.03),y+1.05,z+c*(d/2+0.03),ry,false);
+}
+let CHURCH=null, CLOCK=null, HOUSES=[];
+function church(){
+  const k=T.length-1, top=T[k].slice().sort((a,b)=>b.r-a.r)[0], y=Ylev[k];
+  // the nave along the spit, its front to the tip, and the campanile behind it to one side
+  const cx=top.x, cz=top.z+Math.min(4,top.r*0.25), W=8.5, D=Math.min(17,top.r*1.05), H=10;
+  add(box(W,H,D),PAL.walls[2],cx,y,cz);
+  const s=new THREE.Shape(); s.moveTo(-W/2-0.4,0); s.lineTo(W/2+0.4,0); s.lineTo(0,3.6); s.lineTo(-W/2-0.4,0);
+  add(new THREE.ExtrudeGeometry(s,{depth:D+0.6,bevelEnabled:false}).translate(0,H,-(D+0.6)/2),PAL.roofs[0],cx,y,cz);
+  add(box(W+0.3,0.3,0.4),PAL.trim,cx,y+H,cz-D/2-0.1);
+  add(new THREE.CylinderGeometry(1.2,1.2,0.15,24).rotateX(Math.PI/2),PAL.trim,cx,y+H-2.4,cz-D/2-0.08,0,false);
+  add(new THREE.BoxGeometry(2,3.4,0.12),PAL.door,cx,y+1.7,cz-D/2-0.06,0,false);
+  const tx=cx+W/2+1.8, tz=cz+D/2-2.5, th=Math.max(24,RISE*T.length+8);
+  add(box(4.4,th,4.4),PAL.walls[0],tx,y,tz);
+  add(box(5,0.4,5),PAL.trim,tx,y+th,tz);
+  for (const [ox,oz,r] of [[0,2.21,0],[0,-2.21,0],[2.21,0,Math.PI/2],[-2.21,0,Math.PI/2]]) add(new THREE.BoxGeometry(1.0,2.4,0.1),PAL.win,tx+ox,y+th-2.2,tz+oz,r,false);
+  add(new THREE.ConeGeometry(3.5,5,4).rotateY(Math.PI/4).translate(0,th+2.9,0),PAL.teal,tx,y,tz);
+  add(new THREE.CylinderGeometry(0.05,0.05,3,6).translate(0,th+5.4+1.5,0),'#4a4a4a',tx,y,tz,0,false);
+  AVOID.push({x:cx,z:cz,r:Math.hypot(W,D)/2+1.2},{x:tx,z:tz,r:3.8},{x:cx,z:cz-D/2-4.5,r:5});
+  CHURCH={x:cx,z:cz,y,D,tx,tz,th};
+}
+function clockTower(){
+  if (T.length<3) return;
+  const k=Math.floor((T.length-1)/2), y=Ylev[k];
+  // the widest place of the band, towards the tip
+  let best=null;
+  for (let i=0;i<4000;i++){ const L=pick(T[k]), a=R()*Math.PI*2, rr=Math.sqrt(R())*L.r, x=L.x+Math.cos(a)*rr, z=L.z+Math.sin(a)*rr;
+    const d=depth(k,x,z); if (d<WALK+6) continue; let up=1e9; for (const U of T[k+1]) up=Math.min(up,Math.hypot(x-U.x,z-U.z)-U.r);
+    if (up<5 || AVOID.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+5)) continue;
+    const sc=Math.min(d-WALK,up)-z*0.02; if (!best || sc>best.sc) best={x,z,sc}; }
+  if (!best) return;
+  const {x,z}=best;
+  add(box(2.4,13,2.4),'#e4b78f',x,y,z); add(box(2.9,0.35,2.9),PAL.trim,x,y+13,z);
+  add(new THREE.ConeGeometry(2.1,3,4).rotateY(Math.PI/4).translate(0,13.35+1.5,0),PAL.teal,x,y,z);
+  for (const [ox,oz,r] of [[0,1.22,0],[0,-1.22,0],[1.22,0,Math.PI/2],[-1.22,0,Math.PI/2]]){
+    add(new THREE.CylinderGeometry(0.85,0.85,0.1,24).rotateX(Math.PI/2),PAL.trim,x+ox,y+11,z+oz,r,false);
+    add(new THREE.BoxGeometry(0.08,0.6,0.04),'#2b2b2b',x+ox*1.04,y+11.15,z+oz*1.04,r,false); }
+  AVOID.push({x,z,r:7.5}); CLOCK={x,z,y};
+}
+// whether a house of w by d, centred at (x,z) and turned by ry, stands on tier k clear of the walk along its edge
+// (front points at least frontMin inside the edge), of the walls of the tier above, of the places kept clear and of
+// the other houses
+function fits(k,x,z,w,d,ry,frontMin){
+  const ux=Math.sin(ry), uz=Math.cos(ry), tx=Math.cos(ry), tz=-Math.sin(ry);
+  for (let i=0;i<=6;i++) for (let j=0;j<=6;j++){ if (i>0 && i<6 && j>0 && j<6) continue;
+    const a=(i/6-0.5)*w, b=(j/6-0.5)*d, px=x+tx*a+ux*b, pz=z+tz*a+uz*b;
+    if (depth(k,px,pz)<(j===6?frontMin:0.25)) return false;
+    if (k+1<T.length) for (const U of T[k+1]) if (Math.hypot(px-U.x,pz-U.z)<U.r+0.05) return false;
+    if (AVOID.some(o=>Math.hypot(px-o.x,pz-o.z)<o.r)) return false; }
+  // the other houses, each as a row of discs along its depth
+  const me=discs(x,z,w,d,ry);
+  for (const o of HOUSES) for (const p of o.discs) for (const q of me) if (Math.hypot(p[0]-q[0],p[1]-q[1])<p[2]+q[2]-0.05) return false;
+  return true; }
+function discs(x,z,w,d,ry){ const ux=Math.sin(ry), uz=Math.cos(ry), r=Math.min(w,d)/2, n=Math.max(1,Math.ceil(Math.max(w,d)/Math.min(w,d))), out=[];
+  const along=d>=w?[ux,uz]:[Math.cos(ry),-Math.sin(ry)], L=Math.max(w,d);
+  for (let i=0;i<n;i++){ const t=n===1?0:(i/(n-1)-0.5)*(L-2*r); out.push([x+along[0]*t,z+along[1]*t,r*1.08]); } return out; }
+function houses(){
+  HOUSES=[];
+  for (let k=0;k<T.length;k++){ const y=Ylev[k], L=T[k];
+    // the row along the edge: fronts to the walk, backs against the wall of the tier above where it is near
+    for (const o of L){ const rf=o.r-WALK; let a=R()*0.5;
+      while (a<Math.PI*2){ const w=4+R()*1.8, da=(w+0.25)/rf, am=a+da/2, ux=Math.cos(am), uz=Math.sin(am);
+        const ex=o.x+ux*o.r, ez=o.z+uz*o.r; let done=false;
+        if (exposed(k,o,ex,ez,0.5)) for (const d of [8.5,7.5,6.5,5.5,4.6]){ const cx=o.x+ux*(rf-0.05-d/2), cz=o.z+uz*(rf-0.05-d/2), ry=Math.atan2(ux,uz);
+          if (!fits(k,cx,cz,w,d,ry,WALK-0.45)) continue;
+          const h=7+Math.floor(R()*3)*2.7+R()*0.8+(k+1<T.length?Math.max(0,RISE-5):0);
+          house(cx,cz,y,w,d,h,ry); HOUSES.push({x:cx,z:cz,r:Math.hypot(w,d)/2,k,discs:discs(cx,cz,w,d,ry)}); done=true; break; }
+        a+=done?da:0.9/rf; } }
+    // and any room left behind the row
+    const xs=L.map(o=>[o.x-o.r,o.x+o.r]).flat(), zs=L.map(o=>[o.z-o.r,o.z+o.r]).flat();
+    const x0=Math.min(...xs), x1=Math.max(...xs), z0=Math.min(...zs), z1=Math.max(...zs);
+    for (let i=0;i<6000;i++){
+      const x=x0+R()*(x1-x0), z=z0+R()*(z1-z0), w=4+R()*1.8, d=5+R()*2.5;
+      let Lb=null, bd=-1e9; for (const o of L){ const v=o.r-Math.hypot(x-o.x,z-o.z); if (v>bd){ bd=v; Lb=o; } }
+      if (bd<WALK+2) continue;
+      const ry=Math.atan2(x-Lb.x,z-Lb.z)+(R()-0.5)*0.3;
+      if (!fits(k,x,z,w,d,ry,WALK)) continue;
+      house(x,z,y,w,d,7+Math.floor(R()*3)*2.7,ry); HOUSES.push({x,z,r:Math.hypot(w,d)/2,k,discs:discs(x,z,w,d,ry)}); }
+    // trees in the corners left over
+    for (let i=0,n=0;i<3000 && n<4+k;i++){ const o=pick(L), a=R()*Math.PI*2, rr=Math.sqrt(R())*o.r, x=o.x+Math.cos(a)*rr, z=o.z+Math.sin(a)*rr;
+      if (depth(k,x,z)<WALK+1.5) continue;
+      if (k+1<T.length && T[k+1].some(U=>Math.hypot(x-U.x,z-U.z)-U.r<1.5)) continue;
+      if (AVOID.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+1.5) || HOUSES.some(q=>q.discs.some(p=>Math.hypot(x-p[0],z-p[1])<p[2]+1.9))) continue;
+      add(new THREE.CylinderGeometry(0.2,0.28,2.2,6).translate(0,1.1,0),PAL.trunk,x,y,z);
+      const t=add(new THREE.IcosahedronGeometry(2+R()*0.7,1).translate(0,3.4,0),R()<0.5?PAL.tree:PAL.tree2,x,y,z); t.scale.set(1,0.92,1);
+      HOUSES.push({x,z,r:1.8,k,discs:[[x,z,1.9]]}); n++; } }
+}
+
+/* ---------- the gate and the causeway to it ----------
+   The town is entered from the land by one gate: a gatehouse built across the wall of the lowest tier where it faces
+   the neck, with an arched passage through it at the level of the tier. From the gate a causeway of masonry, paved
+   and walled where it stands above the rocks, runs along the neck to the shore and on up the land. */
+let GATE=null, PATH=null;
+const GW=9, GD=9, GAW=3.6, GAH=5.4;
+function gate(){
+  // the lobe of the lowest tier nearest the land, and the point of its wall that faces the neck
+  const L=T[0].slice().sort((a,b)=>(b.z+b.r)-(a.z+a.r))[0];
+  let best=null;
+  for (let i=0;i<120;i++){ const a=i/120*Math.PI*2, x=L.x+Math.cos(a)*L.r, z=L.z+Math.sin(a)*L.r;
+    if (!exposed(0,L,x,z,GW/2)) continue; const sc=z-Math.abs(x-neckX(z))*0.6; if (!best || sc>best.sc) best={a,x,z,sc}; }
+  const a=best.a, ux=Math.cos(a), uz=Math.sin(a), ry=Math.atan2(ux,uz), gx=best.x, gz=best.z, y=Ylev[0], base=-3, top=y+GAH+4.2;
+  // the gatehouse: a block of masonry across the wall with the arch through it
+  const sh=new THREE.Shape(); sh.moveTo(-GW/2,base); sh.lineTo(GW/2,base); sh.lineTo(GW/2,top); sh.lineTo(-GW/2,top); sh.lineTo(-GW/2,base);
+  const ho=new THREE.Path(); ho.moveTo(-GAW/2,y); ho.lineTo(GAW/2,y); ho.lineTo(GAW/2,y+GAH-GAW/2); ho.absarc(0,y+GAH-GAW/2,GAW/2,0,Math.PI,false); ho.lineTo(-GAW/2,y); sh.holes.push(ho);
+  add(new THREE.ExtrudeGeometry(sh,{depth:GD,bevelEnabled:false,curveSegments:18}).translate(0,0,-GD/2),PAL.stone,gx,0,gz,ry);
+  add(box(GAW+0.02,0.06,GD).translate(0,y-0.05,0),PAL.paving,gx,0,gz,ry,false);   // the floor of the passage
+  const c=Math.cos(ry), sn=Math.sin(ry), at=(lx,lz)=>[gx+lx*c+lz*sn,gz-lx*sn+lz*c];
+  // the voussoirs round the arch on its outer face, a cornice, a tiled roof, and the town's arms
+  for (let k=0;k<=8;k++){ const b=k/8*Math.PI, rr=GAW/2+0.35, [px,pz]=at(Math.cos(b)*rr,GD/2+0.06);
+    const m=add(new THREE.BoxGeometry(0.7,0.42,0.3),k%2?PAL.trim:'#c9b394',px,y+GAH-GAW/2+Math.sin(b)*rr,pz,ry,false); m.rotation.order='YXZ'; m.rotation.z=b-Math.PI/2; }
+  add(box(GW+0.6,0.35,GD+0.6).translate(0,top,0),PAL.trim,gx,0,gz,ry);
+  const rf=new THREE.ConeGeometry(Math.SQRT1_2,1,4,1).rotateY(Math.PI/4).translate(0,0.5,0); rf.scale(GW+1.4,3.2,GD+1.4);
+  add(rf.translate(0,top+0.35,0),PAL.roofs[2],gx,0,gz,ry);
+  { const [px,pz]=at(0,GD/2+0.08); add(new THREE.BoxGeometry(1.3,1.6,0.12),PAL.teal,px,y+GAH+1.6,pz,ry,false); }
+  for (const sd of [-1,1]){ const [px,pz]=at(sd*2.6,GD/2+0.03); add(new THREE.BoxGeometry(0.35,1.2,0.08),PAL.win,px,y+GAH+1.4,pz,ry,false); }
+  // the doors, open against the sides of the passage
+  for (const sd of [-1,1]){ const [px,pz]=at(sd*(GAW/2-0.12),GD/2-1.2-GAW/4); add(new THREE.BoxGeometry(0.14,GAH-1.0,GAW/2),PAL.door,px,y+(GAH-1.0)/2,pz,ry); }
+  // the parapets stop at the gatehouse, and the way in is kept clear
+  GAPS.push({x:gx,z:gz,r:GW/2+0.9});
+  for (let t=-GD/2; t>-GD/2-16; t-=1.5){ const [px,pz]=at(0,t); if (depth(0,px,pz)<0.5) break; AVOID.push({x:px,z:pz,r:2.8}); }
+  AVOID.push({x:gx,z:gz,r:GW/2+0.6});
+  GATE={x:gx,z:gz,ux,uz,ry,y};
+  causeway(gx+ux*GD/2,gz+uz*GD/2,ux,uz,y);
+}
+function causeway(x0,z0,ux,uz,y0){
+  // the line: out from the gate square to the wall, bending on to the neck and along it up the land
+  const pts=[], zj=z0+30, jx=neckX(zj), cx=x0+ux*14, cz=z0+uz*14;
+  for (let t=0;t<1;t+=0.04){ const a=(1-t)*(1-t), b=2*t*(1-t), d=t*t; pts.push([a*x0+b*cx+d*jx,a*z0+b*cz+d*zj]); }
+  for (let z=zj;z<300;z+=1.5) pts.push([neckX(z),z]);
+  const W=2.4, ys=pts.map(([x,z])=>Math.max(y0,groundH(x,z)+0.3));
+  // a gentle rise along the causeway: no steeper than 1 in 12 where it stands above the ground
+  for (let i=1;i<ys.length;i++){ const ds=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]); if (ys[i]-ys[i-1]>ds/12 && ys[i]-groundH(...pts[i])<0.5) {} ys[i]=Math.max(ys[i],ys[i-1]-ds/12); }
+  ys[0]=y0;
+  const top=[], sideL=[], sideR=[], col=[];
+  const nrm=i=>{ const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)], dx=b[0]-a[0], dz=b[1]-a[1], l=Math.hypot(dx,dz); return [-dz/l,dx/l]; };
+  const E=pts.map((p,i)=>{ const [nx,nz]=nrm(i); return {lx:p[0]+nx*W,lz:p[1]+nz*W,rx:p[0]-nx*W,rz:p[1]-nz*W,y:ys[i]}; });
+  const quad=(arr,a,b,c,d)=>arr.push(...a,...b,...c,...a,...c,...d);
+  for (let i=0;i<E.length-1;i++){ const A=E[i], B=E[i+1];
+    quad(top,[A.lx,A.y,A.lz],[A.rx,A.y,A.rz],[B.rx,B.y,B.rz],[B.lx,B.y,B.lz]);
+    const fl=(x,z)=>Math.min(groundH(x,z)-0.6,-3);
+    quad(sideL,[A.lx,fl(A.lx,A.lz),A.lz],[A.lx,A.y,A.lz],[B.lx,B.y,B.lz],[B.lx,fl(B.lx,B.lz),B.lz]);
+    quad(sideR,[A.rx,A.y,A.rz],[A.rx,fl(A.rx,A.rz),A.rz],[B.rx,fl(B.rx,B.rz),B.rz],[B.rx,B.y,B.rz]);
+    // a low wall along each side where the causeway stands above the rocks
+    for (const [x1,z1,x2,z2] of [[A.lx,A.lz,B.lx,B.lz],[A.rx,A.rz,B.rx,B.rz]]){ const mx=(x1+x2)/2, mz=(z1+z2)/2, my=(A.y+B.y)/2;
+      if (my-groundH(mx,mz)<0.9 || i<1) continue; const len=Math.hypot(x2-x1,z2-z1)+0.05;
+      const m=add(box(0.4,0.85,len),PAL.trim,mx,my,mz,Math.atan2(x2-x1,z2-z1)); m.rotation.order='YXZ'; m.rotation.x=-Math.atan2(B.y-A.y,len); } }
+  const mk=(arr,c)=>{ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3)); g.computeVertexNormals();
+    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c,roughness:0.95,side:THREE.DoubleSide})); m.castShadow=true; m.receiveShadow=true; root.add(m); };
+  mk(top,'#e9d2a6'); mk(sideL,PAL.stone); mk(sideR,PAL.stone);
+  PATH={pts,ys};
+}
+
+/* ---------- a mole with a light off the side of the lowest tier ---------- */
+let MOLE=null;
+function mole(){
+  const L=T[0].slice().sort((a,b)=>(b.x+b.r)-(a.x+a.r))[0], sx=L.x+L.r-1, sz=L.z, y=1.7;
+  add(box(28,y+3,4.5).translate(14,-3,0),PAL.stone,sx,0,sz);
+  add(box(4.5,y+3,16).translate(0,-3,-8),PAL.stone,sx+26,0,sz);
+  add(box(28,0.7,0.5).translate(14,y,1.95),PAL.trim,sx,0,sz);
+  const lx=sx+26, lz=sz-15;
+  add(new THREE.CylinderGeometry(1.3,1.5,1.2,20).translate(0,y+0.6,0),PAL.trim,lx,0,lz);
+  add(new THREE.CylinderGeometry(0.8,0.95,6.5,16).translate(0,y+1.2+3.25,0),PAL.trim,lx,0,lz);
+  add(new THREE.CylinderGeometry(0.82,0.82,1.2,16).translate(0,y+5.2,0),'#c9473f',lx,0,lz);
+  add(new THREE.CylinderGeometry(0.6,0.6,1.1,12).translate(0,y+8.3,0),'#e8e4c8',lx,0,lz,0,false);
+  add(new THREE.ConeGeometry(0.85,1,12).translate(0,y+9.35,0),'#c9473f',lx,0,lz);
+  // a boat at the quay
+  const b=new THREE.Group(); const hull=new THREE.Mesh(new THREE.BoxGeometry(2.4,1.1,7),mat('#f2efe6')); hull.position.y=0.8; b.add(hull);
+  const cab=new THREE.Mesh(new THREE.BoxGeometry(1.8,1.3,2.2),mat('#b9553f')); cab.position.set(0,2,0.8); b.add(cab);
+  b.position.set(sx+18,0,sz-4.5); b.rotation.y=Math.PI/2; b.traverse(m=>{ m.castShadow=true; }); root.add(b);
+  MOLE={x:lx,z:lz};
+}
+
+function build(){
+  if (root) scene.remove(root); root=new THREE.Group(); scene.add(root);
+  seed=+sel.seed.value; for (let i=0;i<5;i++) R();
+  STAIRS=[]; AVOID=[]; GAPS=[];
+  plan(+sel.tiers.value); terrain(); tiers(); gate(); stairs(); church(); clockTower(); houses(); parapets(); mole();
+  setView(); }
+
+function setView(){ const v=sel.view.value;
+  if (v==='air'){ camera.fov=42; camera.position.set(110,115,-200); controls.target.set(0,Ylev[1]||8,25); }
+  else if (v==='sea'){ camera.fov=45; camera.position.set(-75,4,-165); controls.target.set(0,Ylev[1]+4,0); }
+  else if (v==='terrace'){ camera.fov=60;
+    // on the walk along the parapet of the second tier, at the tip, looking along it
+    const k=Math.min(1,T.length-1), L=T[k].slice().sort((a,b)=>a.z-b.z)[0], a=-Math.PI/2-0.35, r=L.r-1.3;
+    const x=L.x+Math.cos(a)*r, z=L.z+Math.sin(a)*r, ta=a+0.55;
+    camera.position.set(x,Ylev[k]+1.7,z); controls.target.set(L.x+Math.cos(ta)*(L.r-4),Ylev[k]+2.4,L.z+Math.sin(ta)*(L.r-4)); }
+  else if (v==='gate'){ camera.fov=55; const P=PATH, i=Math.min(P.pts.length-1,30), [x,z]=P.pts[i];
+    camera.position.set(x+1,P.ys[i]+1.7,z); controls.target.set(GATE.x,GATE.y+4,GATE.z); }
+  else if (v==='stair'){ camera.fov=60; const S=STAIRS[0];
+    if (S){ const f=S.foot||S.steps[0], e=S.steps[Math.floor(S.steps.length*0.6)];
+      camera.position.set(f.x,Ylev[S.k]+1.7,f.z); controls.target.set(e.x,e.y+1.0,e.z); } }
+  else { camera.fov=55; const C=CHURCH; camera.position.set(C.x+6,C.y+1.7,C.z-C.D/2-15); controls.target.set(C.x,C.y+9,C.z); }
+  camera.updateProjectionMatrix(); controls.update(); }
+
+function resize(){ renderer.setSize(innerWidth,innerHeight,false); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize',resize); resize(); build();
+renderer.setAnimationLoop(()=>{ controls.update(); renderer.render(scene,camera); });
+window.__spit={get T(){ return T; },get Y(){ return Ylev; },get stairs(){ return STAIRS; },setView,build};
+window.__ready=true;
+</script>
+</body>
+</html>
