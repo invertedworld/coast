@@ -16161,6 +16161,16 @@ let colRoof=null;   // the roof the player last stood on, from collide, for slid
    ground a little ahead is looked at with the walker moved up to 0.6 m to either side, nearer first; if one is clear,
    and the way to it too, the walker is moved towards it at 0.7 of their pace, and so goes round the corner into the
    gap. Walking into a wall longer than that, there is no such place, and the walker stops as before. */
+/* ---------- steps too small for the coordinates ----------
+   Far out along the island x holds whole metres only (beyond 2^52 m, some 4.5e15 m), and coarser further out (2 m
+   beyond 2^53, and so on), so that a frame's step along x, a few centimetres on foot or in a low flight, was rounded
+   away and the walker or flier went nowhere along the island, as against an invisible wall. The part of a step that
+   the rounding loses is carried over to the next frame's, so that once enough has gathered the walker moves on by one
+   whole step of the coordinates. Nearer in nothing is lost and nothing is carried. (z needs no such care: the world
+   wraps across the island and z stays small.) */
+let xCarry=0;
+function xStep(x0,d){ const w=d+xCarry, x1=x0+w, u=Math.abs(x0)*2.3e-16;
+  xCarry=u>1e-3?clamp(w-(x1-x0),-u,u):0; return x1; }
 let slipStep=null;   // the step on foot asked for this frame, from where it was asked: {ox, oz, dx, dz}
 // whether a walker of radius r with their feet at y would stand clear of every collider at (x,z)
 function standClear(x,z,y,r){
@@ -19051,7 +19061,7 @@ function flyStep(dt,mx,mz){
   // the up and down arrows with Shift raise and lower the eye at a pace growing with the height, which Shift does not treble
   const ak=sh?(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0):0;
   const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, vy=(fy*mz+up)*sp+ak*Math.max(8,(flyY-g0)*0.6);
-  player.x+=vx*dt; player.z+=vz*dt; flyY+=vy*dt;
+  player.x=xStep(player.x,vx*dt); player.z+=vz*dt; flyY+=vy*dt;
   // the eye keeps 1.6 m clear of the ground measured square to its slope, not straight down: on a cliff or a steep
   // mountain face 1.6 m straight up would leave the eye a few centimetres from the rock, inside the camera's near plane
   const g=flyGround(player.x,player.z), gx=flyGround(player.x+2,player.z)-flyGround(player.x-2,player.z), gz=flyGround(player.x,player.z+2)-flyGround(player.x,player.z-2);
@@ -20467,25 +20477,25 @@ function frame0(now){
     const fx=-Math.sin(yaw), fz=-Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
     const vx=(fx*mz+rx*mx)*sp, vz=(fz*mz+rz*mx)*sp, ox=player.x, oz=player.z;
     slipStep={ox,oz,dx:vx*dt,dz:vz*dt};
-    if (fly){ player.x+=vx*dt; player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; }
+    if (fly){ player.x=xStep(player.x,vx*dt); player.z+=vz*dt; player.y=Math.max(heightAt(player.x,player.z),tideY); player.vy=0; eyeY=player.y; }
     else if (coveAtXZ(ox,oz)){
       // in a cove the whole step is tried first; where it is refused (the foot of a cliff, the edge of the path, a
       // wall) the step is turned towards the edge, a little more each time and shortened as it turns, so that the
       // walker slides along the edge rather than stopping at it
       const g0=standableAt(ox,oz);
-      for (const a of [0,0.3,-0.3,0.6,-0.6,0.9,-0.9,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a), sn=Math.sin(a), k=c*dt, nx=ox+(vx*c-vz*sn)*k, nz=oz+(vx*sn+vz*c)*k, g=standableAt(nx,nz);
-        if (g>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g)){ player.x=nx; player.z=nz; break; } } }
-    else { const g0=standableAt(ox,oz); player.x+=vx*dt; const g1=standableAt(player.x,player.z);
+      for (const a of [0,0.3,-0.3,0.6,-0.6,0.9,-0.9,1.2,-1.2,1.45,-1.45]){ const c=Math.cos(a), sn=Math.sin(a), k=c*dt, dx=(vx*c-vz*sn)*k, nx=ox+dx+xCarry, nz=oz+(vx*sn+vz*c)*k, g=standableAt(nx,nz);
+        if (g>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g)){ player.x=xStep(ox,dx); player.z=nz; break; } } }
+    else { const g0=standableAt(ox,oz), c0=xCarry; player.x=xStep(ox,vx*dt); const g1=standableAt(player.x,player.z);
       // deep water stops a walker, unless they step off an edge into it deliberately, or are in the air over it
       let offK=null; const offOk=()=>offK??(offK=mode==='street'&&swimStepOffOk(mx,mz));
-      if ((g1<tideY-1.0&&!offOk()) || !coveMoveOk(ox,oz,player.y,g0,player.x,player.z,g1) || steepClimb(ox,oz,player.x,player.z,g1)) player.x=ox;
+      if ((g1<tideY-1.0&&!offOk()) || !coveMoveOk(ox,oz,player.y,g0,player.x,player.z,g1) || steepClimb(ox,oz,player.x,player.z,g1)){ player.x=ox; xCarry=0; }
       const g2=player.x===ox?g0:g1; player.z+=vz*dt; const g3=standableAt(player.x,player.z);
       if ((g3<tideY-1.0&&!offOk()) || !coveMoveOk(player.x,oz,player.y,g2,player.x,player.z,g3) || steepClimb(player.x,oz,player.x,player.z,g3)) player.z=oz;
       // on a narrow path each step along one axis alone may leave it while the step along both stays on it
-      if (player.x===ox && player.z===oz){ const nx=ox+vx*dt, nz=oz+vz*dt, g4=standableAt(nx,nz); if (g4>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g4) && !steepClimb(ox,oz,nx,nz,g4)){ player.x=nx; player.z=nz; } }
+      if (player.x===ox && player.z===oz){ const nx=ox+vx*dt+c0, nz=oz+vz*dt, g4=standableAt(nx,nz); if (g4>=tideY-1.0 && coveMoveOk(ox,oz,player.y,g0,nx,nz,g4) && !steepClimb(ox,oz,nx,nz,g4)){ xCarry=c0; player.x=xStep(ox,vx*dt); player.z=nz; } }
       // held on a ledge just climbed, the step is not taken over its far edge: the part of it along the edge is kept
       if (ledgeHold && mode==='street' && !ledgeOk(player.x,player.z)){
-        if (ledgeOk(player.x,oz)) player.z=oz; else if (ledgeOk(ox,player.z)) player.x=ox; else { player.x=ox; player.z=oz; } } }
+        if (ledgeOk(player.x,oz)) player.z=oz; else if (ledgeOk(ox,player.z)){ player.x=ox; xCarry=0; } else { player.x=ox; player.z=oz; xCarry=0; } } }
     player.face=Math.atan2(vx,vz);
   }
   if (ledgeHold && (!moving || aerFly || mode!=='street' || player.y<ledgeHold.y-LEDGE_DROP)) ledgeHold=null;
