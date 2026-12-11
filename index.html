@@ -6454,7 +6454,7 @@ let GEN_LOD=0;
    The plan (spitInfo) is worked out from the coast alone, so that every block agrees on it; each block builds the
    pieces whose middles lie in it, and carries the colliders of every piece that reaches it: each lobe a circle whose
    top is its tier's level, which is a wall to one below it and a floor to one on it. */
-const SPIT_TOWN=40, SPIT_RAMP=29, SPIT_RW=12, SPIT_SP=2400, SPIT_RISE=5.2, SPIT_WALK=2.4, SPIT_TREAD=0.32, SPIT_RISER=0.2, SPIT_GW=9, SPIT_GD=8, SPIT_GAW=3.4, SPIT_GAH=5.0, SPIT_CW=2.6;
+const SPIT_TOWN=66, SPIT_RAMP=29, SPIT_RW=12, SPIT_SP=2400, SPIT_RISE=5.2, SPIT_WALK=2.4, SPIT_TREAD=0.32, SPIT_RISER=0.2, SPIT_GW=9, SPIT_GD=8, SPIT_GAW=3.4, SPIT_GAH=5.0, SPIT_CW=2.6;
 const spitCache=new Map();
 function spitInfo(sd,n){
   const key=n*2+(sd>0?1:0); if (spitCache.has(key)) return spitCache.get(key);
@@ -6466,8 +6466,8 @@ function spitPlan(sd,n,t){
   const R=rng(Math.floor(hash(n,(sd>0?3:5)+t*16,7301)*4294967296));
   const X=n*SPIT_SP+SPIT_SP*(0.15+0.7*R()), zc=coastZ(sd,X);   // (two spits at least 720 m apart)
   // clear of harbours, coves, stations, the railway and lighthouses
-  // off a large town on the shore: village blocks inland of the road for 40 m either side, and a town of 40 blocks or more
-  { const zi=coastRoadZ(sd,X)+sd*30; for (const d of [-40,0,40]){ const x=X+d; if (!isVillage(Math.floor(x/C),Math.floor((coastRoadZ(sd,x)+sd*30)/C))) return null; }
+  // off a large town on the shore: village blocks inland of the road for 60 m either side, and a town of 60 blocks or more
+  { const zi=coastRoadZ(sd,X)+sd*30; for (const d of [-60,-30,0,30,60]){ const x=X+d; if (!isVillage(Math.floor(x/C),Math.floor((coastRoadZ(sd,x)+sd*30)/C))) return null; }
     const V=villageOf(Math.floor(X/C),Math.floor(zi/C)); if (!V || V.n<SPIT_TOWN) return null; }
   for (let x=X-80;x<=X+80;x+=10) if (harbourAt(sd,x)) return null;
   for (let k=-1;k<=1;k++){ const cv=coveInfo(sd,Math.floor(X/CV_SP)+k); if (cv && Math.abs(cv.X-X)<420) return null; }
@@ -11307,16 +11307,17 @@ function createDolphins(parent, opts={}){
   function startBreath(d){ const riding=d.pod.mode!=='cruise', peak=riding?rr(0.0,0.12):(d.peak??rr(-0.02,0.08));
     const U=cl((riding?d.speed:d.pod.speed)*2.6,7,15); d.peak=null;
     d.man={kind:'breath',i:0,vT:0,segs:[H(peak,0,U),H(riding?d.ry:d.cy,0,U*(riding?rr(0.9,1.25):1.05))]}; d.state='breath'; }
-  // A leap begins with a dive to between 3 and 3.8 m, then a steep climb that breaks the surface at the speed and
-  // angle of the flight: 5 to 6 m/s at 50 to 60 degrees (a body's clearance of 0.5 to 1.5 m), and now and then up
-  // to 7 m/s for a leap of about 2.5 m. On a bow wave the dolphin must keep up with the boat, so it leaves the
+  // A leap begins with a dive to between 3 and 3.8 m, then a climb that breaks the surface at the speed and angle of
+  // the flight: 5 to 7 m/s forward and 3.8 to 4.8 m/s up (about 35 to 45 degrees, under a second in the air and a body's
+  // clearance of about 1 m, carried two or three lengths), and now and then 5 to 5.6 m/s up for a higher leap. Both are
+  // measured from the sea as it stands, so that at low tide the dolphin does not leave the water already clear of it. On a bow wave the dolphin must keep up with the boat, so it leaves the
   // water flatter, at the boat's speed, with the same rise.
   function startLeap(d){ const riding=d.pod.mode!=='cruise', b=d.pod.boat;
     let vx, vy;
     if (riding&&b){ vx=b.v+0.4; vy=rr(3.6,4.6); }
-    else { const v=R()<0.08?rr(6.5,7.1):rr(5,6), th=rr(50,60)*Math.PI/180; vx=v*Math.cos(th); vy=v*Math.sin(th); }
-    const deep=-Math.min(rr(3,3.8),depth(d.x,d.z)-1.5), m=vy/vx, Ur=cl(2.0*(-deep)/m+1.2,3.5,riding?14:6);
-    d.man={kind:'leap',i:0,vT:Math.max(vx,d.speed*0.8),segs:[H(deep,0,cl(d.speed*1.1,3,9)),H(0,m,Ur),{type:'air',vx,vy},H(riding?d.ry:d.cy,0,cl(vx*1.6,5,12))]};
+    else { const big=R()<0.08; vx=big?rr(6,7):rr(5,7); vy=big?rr(5,5.6):rr(3.8,4.8); }
+    const deep=-Math.min(rr(3,3.8),depth(d.x,d.z)-1.5), m=vy/vx, Ur=cl(2.0*(-deep)/m+1.2,3.5,riding?14:10);
+    d.man={kind:'leap',i:0,vT:Math.max(vx,d.speed*0.8),segs:[H(SEA+deep,0,cl(d.speed*1.1,3,9)),H(SEA,m,Ur),{type:'air',vx,vy},H(riding?d.ry:d.cy,0,cl(vx*1.6,5,12))]};
     d.state='leap'; d.leapCool=rr(5,10);
     for (const o of d.pod.members) if (o!==d && !o.man && o.leapIn<0 && R()<0.3) o.leapIn=rr(0.25,0.7); }
 
@@ -14130,7 +14131,9 @@ function dinghyToLand(){
 function dinghyKey(){
   // sailing: ashore where she lies within reach of land; in a harbour, moored at its berth; out at sea, the dinghy is left
   // afloat and the player takes off from her, as 9 does
-  if (sailD){ if (!dinghyAshore(false)){ const HB=dgyHarbourAt(sailD.state.x,sailD.state.z); if (HB) dinghyDock(HB); else if (!dinghyToLand()) flyStart(); } return; }
+  if (sailD){ if (!dinghyAshore(false)){ const HB=dgyHarbourAt(sailD.state.x,sailD.state.z); if (HB) dinghyDock(HB); else if (!dinghyToLand()) flyStart(); }
+    if (sailD) flyStart();   // (whatever else could not be done, the key never leaves the player as they were)
+    return; }
   const N=dgyNearest(player.x,player.z);
   if (mode==='swim' && dinghySummon(N)) return;
   if (mode==='street' && N && N.e.D.canBoard(player.x,player.z)){ dinghyBoard(N.e); return; }
@@ -18124,13 +18127,14 @@ addEventListener('keydown',e=>{
   if (inWater && !e.repeat && ['Train','Ferry','Goods'].includes(code)) swimLeaveHere();
   if (code==='KeyJ' && !e.repeat) jumpKey();
   if (code==='Fly' && !e.repeat){ if (flying()) flyLand(); else flyStart(); }
-  // sailing, 0 changes between the helm and a view from astern of the dinghy, and the train and ferry keys wait until
-  // the player is ashore
-  if (sailD && ['Train','Next','Ferry','Goods'].includes(code)){
-    if (code==='Next' && !e.repeat && mode==='dinghy'){ dgyChase=!dgyChase; dgyLook.yaw=0; dgyLook.pitch=dgyChase?0.25:0; toast('View',dgyChase?'Astern view':'Helm view'); } }
-  else {
+  // sailing, 0 changes between the helm and a view from astern of the dinghy; the train and ferry keys leave the dinghy
+  // afloat where she lies and take the player on. In flight 0 does nothing
+  if (sailD && !e.repeat && ['Train','Ferry','Goods'].includes(code)) leaveModes();
+  if (sailD && code==='Next'){
+    if (!e.repeat && mode==='dinghy'){ dgyChase=!dgyChase; dgyLook.yaw=0; dgyLook.pitch=dgyChase?0.25:0; toast('View',dgyChase?'Astern view':'Helm view'); } }
+  else if (!sailD){
     if (code==='Train' && !e.repeat) toggleTrain();
-    if (code==='Next' && !e.repeat && !inWater){ if (mode==='ferry') ferryView(); else toggleChase(); }
+    if (code==='Next' && !e.repeat && !inWater && !flying()){ if (mode==='ferry') ferryView(); else toggleChase(); }
     if (code==='Ferry' && !e.repeat) toggleFerry();
     if (code==='Goods' && !e.repeat) toggleGoods(); }
   if (code==='Dinghy' && !e.repeat) dinghyKey();
