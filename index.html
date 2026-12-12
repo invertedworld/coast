@@ -2945,7 +2945,9 @@ function piazzaInfo(cx,cz){
 function piazzaFor(cx,cz,kind){
   const xc=cx*C+C/2, zc=cz*C+C/2, h1=hash(cx,cz,501), h2=hash(cx,cz,502), h3=hash(cx,cz,503);
   let p=null;
-  const PK=peakInChunk(cx,cz);
+  // (a summit high enough to count as the mountains (highGround) holds no hill town, as kind0 has it, and so no square;
+  // given one, it stood alone on a bastion high up the hill, strewn with the mountain's stones and flowers)
+  const PK=highGround(cx,cz)?null:peakInChunk(cx,cz);
   if (PK) p={x:PK.x,z:PK.z,r:12.5,small:false,peak:true};
   else if (kind==='piazza'||kind==='church') p={x:xc+(h1-0.5)*5,z:zc+(h2-0.5)*5,r:kind==='piazza'&&kind0(cx,cz)!=='church'?8.5+h3*3.5:7.5+h3*2.5,small:false};
   else if (kind==='quarter' && hash(cx,cz,504)<0.5) p={x:xc+(h1-0.5)*10,z:zc+(h2-0.5)*10,r:4.4+h3*2.0,small:true};
@@ -2990,18 +2992,23 @@ let HG=null; // {x0,z0,d,n,a}: precomputed heights for the block being generated
 function heightAt(x,z){
   if (HG){ const u=(x-HG.x0)/HG.d, v=(z-HG.z0)/HG.d;
     if (u>=0&&v>=0&&u<HG.n-1&&v<HG.n-1){ const i=Math.floor(u), j=Math.floor(v), fu=u-i, fv=v-j, a=HG.a, n=HG.n, o=j*n+i;
-      for (const q of [o,o+1,o+n,o+n+1]) if (a[q]!==a[q]) a[q]=hgSample(HG.x0+(q%n)*HG.d,HG.z0+Math.floor(q/n)*HG.d);
+      if (a[o]!==a[o]) a[o]=hgSample(HG.x0+i*HG.d,HG.z0+j*HG.d);
+      if (a[o+1]!==a[o+1]) a[o+1]=hgSample(HG.x0+(i+1)*HG.d,HG.z0+j*HG.d);
+      if (a[o+n]!==a[o+n]) a[o+n]=hgSample(HG.x0+i*HG.d,HG.z0+(j+1)*HG.d);
+      if (a[o+n+1]!==a[o+n+1]) a[o+n+1]=hgSample(HG.x0+(i+1)*HG.d,HG.z0+(j+1)*HG.d);
       return (a[o]*(1-fu)+a[o+1]*fu)*(1-fv)+(a[o+n]*(1-fu)+a[o+n+1]*fu)*fv; } }
   return heightAtExact(x,z);
 }
 // A block's grid of samples reaches 14 m into each of its neighbours, so each sample would be worked out about three
 // times over as a ring of blocks is built. The samples, all on whole metres, are therefore also kept in tiles of one
-// block's size, shared by every block that reads them, the oldest tiles being dropped once there are more than 3000
-// (about 19 MB). The values are stored at the grid's own precision, so a block comes out exactly as it would without them
+// block's size, shared by every block that reads them, the oldest tiles being dropped once there are more than the
+// square of the outline ring holds, and never fewer than 3000 (about 19 MB; at draw distance 8, about 4,500 and 29 MB), so
+// that the tiles of blocks still standing are not dropped and read again when a block changes detail. The values are
+// stored at the grid's own precision, so a block comes out exactly as it would without them
 const hgTiles=new Map();
 function hgSample(x,z){
   const tx=Math.floor(x/C), tz=Math.floor(z/C), k=tx*1e6+tz; let t=hgTiles.get(k);
-  if (!t){ t=new Float32Array(C*C).fill(NaN); hgTiles.set(k,t); if (hgTiles.size>3000) hgTiles.delete(hgTiles.keys().next().value); }
+  if (!t){ t=new Float32Array(C*C).fill(NaN); hgTiles.set(k,t); if (hgTiles.size>Math.max(3000,(2*lodRing()+3)**2)) hgTiles.delete(hgTiles.keys().next().value); }
   const o=(z-tz*C)*C+(x-tx*C); let h=t[o];
   // (the value returned is the one kept, at single precision, also the first time: returning the exact height then
   // made a sample read first by one block differ from the same sample read later by another, so that a stepped
@@ -5860,8 +5867,15 @@ function buildBoatGeo(kind,hullC,bandC,sailC){
     for (const sx of [-1,1]) for (const t of [0.3,0.5,0.7]){ const i=Math.round(t*N), r=rings[i][sx<0?1:7];
       gb.add(T.cylC, mat(r[0]+sx*0.08,r[1]-0.25,r[2],0.34,0.14,0.34,0,0,Math.PI/2), hex('#2a2a2e'), null); }
   }
-  return {geo:gb.geometry(), L:Lb, B};
+  // a cap across the gunwale that writes depth alone (BOAT_CAP), drawn after the opaque pass and before the sea and the
+  // surf, so that neither is drawn inside the hull: a boat drawn up on the beach lies in the surf, whose breaking waves
+  // rose over her floorboards
+  const cp=[]; for (let i=0;i<N;i++){ const a=rings[i], b=rings[i+1], l0=[a[0][0]*0.99,a[0][1]-0.02,a[0][2]], r0=[a[8][0]*0.99,a[8][1]-0.02,a[8][2]], l1=[b[0][0]*0.99,b[0][1]-0.02,b[0][2]], r1=[b[8][0]*0.99,b[8][1]-0.02,b[8][2]];
+    cp.push(...l0,...l1,...r1,...l0,...r1,...r0); }
+  const cap=new THREE.BufferGeometry(); cap.setAttribute('position',new THREE.Float32BufferAttribute(cp,3)); cap.computeBoundingSphere();
+  return {geo:gb.geometry(), cap, L:Lb, B};
 }
+const BOAT_CAP=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:true,transparent:true,side:THREE.DoubleSide});
 const BOAT_SPECS=[
   ['gozzo','#f3efe6','#2f5f8f','#c97a3c'], ['gozzo','#7fb3cf','#f4efe4',null], ['gozzo','#f3efe6','#b5473a','#efe5cf'],
   ['gozzo','#3f7a5c','#e8d9b5','#b5523a'], ['gozzo','#f1e6c8','#2d6e8a',null],
@@ -5910,6 +5924,7 @@ function placeBoat(ch,idx,x,y,z,rot,floating,roll=0,own=false,tidal=false){
     for (const [u,v] of [[-hw,va],[hw,va],[-hw,vf],[hw,vf],[0,va],[0,vf],[-hw,vm],[hw,vm]]) if (heightAtExact(x+c*u+s*v,z-s*u+c*v)>-0.6-TIDE_A) return; }   // (afloat at the lowest tide)
   const B=BOATS[idx], m=new THREE.Mesh(B.geo,matBoat); m.layers.enable(1);
   m.rotation.order='YXZ'; m.position.set(x,y,z); m.rotation.set(0,rot,roll); m.castShadow=true; m.receiveShadow=true;
+  { const cap=new THREE.Mesh(B.cap,BOAT_CAP); cap.renderOrder=0.5; m.add(cap); }
   world.add(m); ch.boats.push({m,y,ph:hash(Math.round(x*7),Math.round(z*7),9)*6.28,floating,roll,sail:BOAT_SAIL.includes(idx),tidal,afloat:floating,lift:0});
   boxes.push(box);
   if (!floating) ch.obbs.push({x,z,hw:B.B+0.1,hd:B.L/2,rot,top:Infinity});
@@ -7687,6 +7702,12 @@ function genChunk(cx,cz,lod=0){
     const med=v=>v.slice().sort((a,b)=>a-b)[2];
     const edges=(pt)=>{ const P=[-2,-1,0,1,2].map(pt); return LV.map(L=>med(P.map(([x,z,ux,uz])=>edge(x,z,ux,uz,L)))); };
     for (const sd of SIDES){
+      // a band's quads are kept only where the line of the coast passes through the block, and its waterline is traced
+      // with some thirty thousand readings of the ground off the block's own grid; a coast that keeps clear of the block
+      // across its width is therefore passed over, which leaves an inland block's band empty, as it was, at a fraction of
+      // the cost
+      { let lo=Infinity, hi=-Infinity; for (let c=0;c<=NC;c++){ const q=coastZ(sd,x0+c*C/NC); if (q<lo) lo=q; if (q>hi) hi=q; }
+        if (hi<z0-1 || lo>z0+C+1) continue; }
       const base=spos.length/3, cols=[];
       for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x), k=edges(j=>{ const xx=x+j*1.5; return [xx,coastZ(sd,xx),0,sd]; }); cols.push(zc0);
         for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push(o); ssd.push(0,sd); ssl.push(...k); } }
@@ -10580,8 +10601,9 @@ function farPoint(gi,gj){
   else if (h<1.6) c.copy(C_.beach);
   // one even tone of gardens and roofs, as the whole island's coarse mesh colours a village: colours picked at random for
   // each point of the 22 m grid smeared into blotches, and the pale walls alone, seen from above beside the built blocks,
-  // read as bare cream patches
-  else if (hr<220 && isVillage(Math.floor(x/C),Math.floor(z/C))){ c.copy(C_.sand2).lerp(C_.olive,0.4).lerp(C_.roofs[3],0.18).multiplyScalar(0.92); }
+  // read as bare cream patches. Where the villages beyond the blocks are drawn by their stand-ins (VF_ON) the ground under
+  // them is coloured as the country round it: that pale tone, spread across the grid, showed as a haze round the houses
+  else if (hr<220 && !VF_ON && isVillage(Math.floor(x/C),Math.floor(z/C))){ c.copy(C_.sand2).lerp(C_.olive,0.4).lerp(C_.roofs[3],0.18).multiplyScalar(0.92); }
   else if (hr<80){ const r=hash(gi,gj,901); c.copy(r<0.5?C_.olive:DRYGRASS).lerp(C_.sand2,0.2).multiplyScalar(0.9); }
   else { c.copy(C_.scrub).lerp(C_.rock,clamp((hr-80)/80,0,0.5)).multiplyScalar(0.9); if (hash(gi,gj,903)<0.45) c.lerp(FLC.holm,0.32*(1-clamp((hr-80)/140,0,1)));   // the stands of Aleppo pine and holm oak on the lower hills
     // the mountains as the blocks colour them, from the slope across the cell
@@ -10618,6 +10640,7 @@ function rebuildFar0(px,pz){
   const gp=[], gs=[], gc=[];
   for (let n=0;n<farLit.length;n+=3){ const L=farLit[n]; if (chunks.has(key(Math.floor(farLit[n+1]/C),Math.floor(farLit[n+2]/C)))) continue;
     for (let q=0;q<3;q++){ gp.push(L[q*3]-ORIGIN.x,L[q*3+1],L[q*3+2]-ORIGIN.z); gs.push(2.6+q); gc.push(1,0.74,0.42); } }
+  farGlowGeo.dispose();   // (the buffers of the attributes replaced below are released from the graphics card)
   farGlowGeo.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));
   farGlowGeo.setAttribute('size',new THREE.Float32BufferAttribute(gs,1));
   farGlowGeo.setAttribute('gcol',new THREE.Float32BufferAttribute(gc,3));
