@@ -10656,6 +10656,61 @@ function spitFarUpdate(px,pz){
     F.m.visible=!all; }
   for (const [k,F] of spitFar) if (!near.has(k)){ world.remove(F.m); F.m.geometry.dispose(); spitFar.delete(k); } }
 
+/* ---------- the villages seen from beyond the blocks: within 2.1 km (1.5 km on a touch screen), as far as the far terrain reaches, a stand-in for the houses of
+   every village block not yet built, in tiles of 8 by 8 blocks. The houses are not the block's own, which are laid
+   out only as it is built, but boxes and low roofs of the same sizes and colours set along the block's edges, as its
+   streets set them: a quarter is built up all round, a square round three sides of its open middle, a church block has
+   the church and its campanile, a shore block a few houses on its landward edge and an orchard one or two. A tile is
+   built again whenever a block within it is built or taken away, leaving out those that stand ---------- */
+const VF_T=8, VF_R=MOBILE?1500:2100, VF_ON=!ORBITAL && !/[?&]farv=0\b/.test(location.search);
+const vfar=new Map();
+function vfBlock(gb,cx,cz){
+  const k=chunkKind(cx,cz); if (!(k==='quarter'||k==='piazza'||k==='church'||k==='shore'||k==='orchard')) return;
+  const R=rng(Math.floor(hash(cx,cz,9151)*4294967296)), x0=cx*C, z0=cz*C;
+  const house=(x,z,w,d,h,rot)=>{ const g=heightAt(x,z); if (g<0.4) return;
+    gb.add(T.box, mat(x,g-2,z,w,h+2,d,rot), shade(C_.walls[Math.floor(R()*C_.walls.length)],R,0.05), null, SP);
+    gb.add(T.pyr, mat(x,g+h,z,w+0.6,Math.min(w,d)*0.45,d+0.6,rot), shade(C_.roofs[Math.floor(R()*C_.roofs.length)],R,0.05), null, SR); };
+  // the four edges of the block, inset from the streets, each as [x, z of its middle, the way along it, the way in]
+  const E=[[0,1,0,1],[0,-1,0,-1],[1,0,1,0],[-1,0,-1,0]];
+  const row=(e,from,to,depth)=>{ const [ex,ez]=[E[e][0],E[e][1]], along=ex?[0,1]:[1,0];
+    let t=from; while (t<to){ const w=5+R()*3.5; if (t+w>to) break; const u=t+w/2-C/2, off=C/2-2.5-depth/2;
+      const x=x0+C/2+along[0]*u+ex*off, z=z0+C/2+along[1]*u+ez*off;
+      house(x,z,ex?depth:w,ex?w:depth,(k==='shore'?3.5:5.5)+R()*(k==='shore'?2.5:6.5),0); t+=w+(R()<0.25?2+R()*3:0.2); } };
+  if (k==='quarter'){ for (let e=0;e<4;e++) row(e,e<2?2.5:10.5,e<2?C-2.5:C-10.5,7+R()*3); if (R()<0.6) house(x0+C/2+(R()-0.5)*6,z0+C/2+(R()-0.5)*6,6+R()*3,7+R()*3,6+R()*5,0); }
+  else if (k==='piazza'){ const skip=Math.floor(R()*4); for (let e=0;e<4;e++) if (e!==skip) row(e,e<2?2.5:10.5,e<2?C-2.5:C-10.5,7+R()*2); }
+  else if (k==='church'){ const a=R()*Math.PI*2, W=7.5, L=16, x=x0+C/2+Math.cos(a)*4, z=z0+C/2+Math.sin(a)*4, g=heightAt(x,z), rot=Math.round(R()*4)*Math.PI/2;
+    if (g>0.4){ gb.add(T.box, mat(x,g-2,z,W,11,L,rot), C_.stone, null, SS); gb.add(T.pyr, mat(x,g+9,z,W+0.4,W*0.42,L+0.3,rot), C_.teal, null, SR);
+      const tx=x+Math.cos(rot)*(W/2+2.2), tz=z-Math.sin(rot)*(W/2+2.2); gb.add(T.box, mat(tx,g-2,tz,3.6,21,3.6,rot), C_.stone, null, SS); gb.add(T.pyr, mat(tx,g+19,tz,4,5,4,rot), C_.teal, null); }
+    row(Math.floor(R()*2),2.5,C-2.5,8); }
+  else if (k==='shore'){ const e=[0,1,2,3].sort((a,b)=>heightAt(x0+C/2+E[b][0]*15,z0+C/2+E[b][1]*15)-heightAt(x0+C/2+E[a][0]*15,z0+C/2+E[a][1]*15))[0]; row(e,4,C-4,7); }
+  else { const n=R()<0.5?1:2; for (let i=0;i<n;i++) house(x0+6+R()*(C-12),z0+6+R()*(C-12),6+R()*2,7+R()*2,5+R()*3,R()*Math.PI); }
+}
+function vfTile(tx,tz,px,pz){ const gb=new GB(0); let any=false;
+  COVE_FAST++; try{ for (let i=0;i<VF_T;i++) for (let j=0;j<VF_T;j++){ const cx=tx*VF_T+i, cz=tz*VF_T+j;
+    if (chunks.has(key(cx,cz)) || !vfIn(cx,cz,px,pz) || !isVillage(cx,cz)) continue; any=true; vfBlock(gb,cx,cz); } } finally{ COVE_FAST--; }
+  if (!any) return null;
+  const ox=(tx+0.5)*VF_T*C, oz=(tz+0.5)*VF_T*C, m=new THREE.Mesh(gb.geometry(ox,oz),matB);
+  m.position.set(ox,0,oz); m.castShadow=false; m.receiveShadow=true; return m; }
+const vfIn=(cx,cz,px,pz)=>{ const dx=(cx+0.5)*C-px, dz=(cz+0.5)*C-pz; return dx*dx+dz*dz<=VF_R*VF_R; };
+// which blocks of a tile stand built, for those within reach of the rings, and which lie within reach, for a tile across
+// its edge, as a short key
+function vfSig(tx,tz,bx,bz,px,pz){ const ring=lodRing()+VF_T; let s='';
+  if (Math.abs((tx+0.5)*VF_T-bx)<=ring+VF_T && Math.abs((tz+0.5)*VF_T-bz)<=ring+VF_T)
+    for (let i=0;i<VF_T;i++) for (let j=0;j<VF_T;j++) if (chunks.has(key(tx*VF_T+i,tz*VF_T+j))) s+=i*VF_T+j+',';
+  const d=Math.hypot(((tx+0.5)*VF_T-bx)*C,((tz+0.5)*VF_T-bz)*C);
+  if (Math.abs(d-VF_R)<VF_T*C*0.72){ s+='|'; for (let i=0;i<VF_T;i++) for (let j=0;j<VF_T;j++) if (vfIn(tx*VF_T+i,tz*VF_T+j,px,pz)) s+=i*VF_T+j+','; }
+  return s; }
+function vfarUpdate(px,pz,budget){ if (!VF_ON) return;
+  const t0=performance.now(), bx=px/C, bz=pz/C, rT=Math.ceil(VF_R/(VF_T*C)), ctx=Math.floor(bx/VF_T), ctz=Math.floor(bz/VF_T), want=[];
+  for (let i=-rT;i<=rT;i++) for (let j=-rT;j<=rT;j++){ const tx=ctx+i, tz=ctz+j, dx=((tx+0.5)*VF_T-bx)*C, dz=((tz+0.5)*VF_T-bz)*C;
+    if (dx*dx+dz*dz<=(VF_R+VF_T*C*0.7)**2) want.push([tx,tz,dx*dx+dz*dz]); }
+  want.sort((a,b)=>a[2]-b[2]); const keep=new Set();
+  for (const [tx,tz] of want){ const k=tx+','+tz; keep.add(k); let F=vfar.get(k); const sig=vfSig(tx,tz,bx,bz,px,pz);
+    if (F && F.sig===sig) continue; if (performance.now()-t0>budget) continue;
+    if (F && F.m){ world.remove(F.m); F.m.geometry.dispose(); }
+    const m=vfTile(tx,tz,px,pz); if (m) world.add(m); vfar.set(k,{sig,m}); }
+  for (const [k,F] of vfar) if (!keep.has(k)){ if (F.m){ world.remove(F.m); F.m.geometry.dispose(); } vfar.delete(k); } }
+
 /* ---------- the whole island, coarse, for views from very high up ---------- */
 const INX=260, INZ=240;
 const islandGeo=new THREE.BufferGeometry();
@@ -10730,7 +10785,7 @@ const VIEW_AUTO=MOBILE?4:8, HEAP_RAISE=1.3e9, HEAP_LOWER=1.8e9, heapUsed=()=>per
 const DRAW_LVLS=[[1,3],[2,5],[2,8],[3,12],[3,16],[4,20],[4,26],[5,30],[6,34],[6,38],[7,42]];
 let drawLvl=-1, fillBoost=false;
 const camStill={t:0,p:new THREE.Vector3(),q:new THREE.Quaternion()};
-let queue=[], farDirty=true, farTimer=0, spitFarT=0;
+let queue=[], farDirty=true, farTimer=0, spitFarT=0, vfarT=0;
 function addChunkToScene(ch){
   if (ch.doors) doorsDirty=true;
   const x0=ch.cx*C, z0=ch.cz*C, at=m=>{ m.position.set(x0,0,z0); return m; };
@@ -20642,9 +20697,10 @@ const COMPASS=(()=>{ const el=document.getElementById('compass'), g=el.getContex
     g.globalAlpha=1;
     // the pointer
     g.fillStyle='#f5e9d7'; g.beginPath(); g.moveTo(mid-5,top); g.lineTo(mid+5,top); g.lineTo(mid,top+6); g.closePath(); g.fill(); }
-  function tick(){ raf=0; if (!on) return; camera.getWorldDirection(d);
-    let b=Math.atan2(-d.z,-d.x)*180/Math.PI; if (b<0) b+=360; draw(b); raf=requestAnimationFrame(tick); }
-  function show(v){ on=!!v; el.hidden=!on; try{ localStorage.setItem('coast.compass',on?'1':'0'); }catch(_){}
+  // (not over the loading screen: hidden until the world has first been built, and while it is built again)
+  function tick(){ raf=0; if (!on) return; raf=requestAnimationFrame(tick); const vis=seedEl.hidden && !document.getElementById('loading'); el.hidden=!vis; if (!vis){ last=null; return; } camera.getWorldDirection(d);
+    let b=Math.atan2(-d.z,-d.x)*180/Math.PI; if (b<0) b+=360; draw(b); }
+  function show(v){ on=!!v; el.hidden=!on || !seedEl.hidden || !!document.getElementById('loading'); try{ localStorage.setItem('coast.compass',on?'1':'0'); }catch(_){}
     if (on){ last=null; if (!raf) raf=requestAnimationFrame(tick); } }
   show(on);
   return {get on(){ return on; }, toggle(){ show(!on); }, show}; })();
@@ -20958,6 +21014,7 @@ function frame0(now){
   // be left behind and the land beyond it missing; its village lights wait for the blocks, as they did before
   farTimer-=dt; if ((farDirty&&!queue.length || farMoved(player.x,player.z)) && farTimer<=0){ rebuildFar(player.x,player.z); farDirty=queue.length>0; farTimer=0.5; }
   spitFarT-=dt; if (spitFarT<=0){ spitFarT=0.5; spitFarUpdate(player.x,player.z); }
+  vfarT-=dt; if (vfarT<=0){ vfarT=0.2; vfarUpdate(player.x,player.z,queue.length?2:5); }
   outMesh.visible=!(mode==='above'&&dist>300); if (outMesh.visible) rebuildOut(player.x,player.z);
   if (mode==='above'){
     aerCamera(dt,moving);
@@ -22313,6 +22370,7 @@ if (TOUCH){
 // the shape of the land, for tests: the mountains, the islands and how each block is used
 window.__village.terrain={forestAt,tunMoveOk,basinInfo,basinAt,BS_SP,onRoomFloor,isGalleryBlock,gallerySites,get galSpawn(){ return galSpawn; },baseH,mtnH,mtLevel,mtSpine,mtCrest,halfW,ridgeZ,coastZ,highGround,isVillage,chunkKind,villageOf,islandInfo,islandRoute,islandLight,ISL,WRAP_Z,railZ,railY,railState,stationInfo,ST_SP};
 // the boats' footprints, for tests: no two moored or anchored boats may overlap, nor lie off a beach with sunbeds
+window.__village.vfar={map:vfar,update:vfarUpdate,get on(){ return VF_ON; }};
 window.__village.spits={spitInfo,spitsIn,spitAt,SPIT_SP,find(n=1){ const out=[], x=player.x, k0=Math.floor(x/SPIT_SP); for (let k=0;k<400 && out.length<n;k++) for (const sg of k?[1,-1]:[1]) for (const sd of SIDES){ const S=spitInfo(sd,k0+sg*k); if (S && out.length<n) out.push(S); } return out; }};
 window.__village.boats={BOATS,boatBox,fishBoats,nearSunbeds,obbOverlap,beachStretch,BCH_SP,harbourInfo,HARB};
 </script>
