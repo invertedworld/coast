@@ -11289,6 +11289,8 @@ function createDolphins(parent, opts={}){
     d.rx=side*rr(0.8,1.5)+side*rank*1.7; d.rz=rr(0.8,2.4)+rank*rr(1.5,2.5)-(rank>1?rr(3,5)*Math.min(1,((pod.boat&&pod.boat.len)||26)/14):0); d.ry=rr(-1.3,-0.8); d.rideBreath=rr(1,6); }); }
   function newDolphin(pod){ const d={pod,x:pod.x+(R()-0.5)*6,z:pod.z+(R()-0.5)*8,y:rr(-2.6,-1.6),head:pod.head,speed:pod.speed,slope:0,vy:0,pitch:0,roll:0,
       cy:rr(-2.2,-1.3),man:null,breathIn:-1,leapIn:-1,leapCool:rr(2,8),flex:R()*TAU,amp:0.1,curv:0,scale:rr(0.86,1.06),ph:R()*TAU,
+      // its own ways: how far and how fast it drifts about its place, its pace and its beat
+      wa:rr(0.5,1.0),wl:rr(0.9,1.9),wd:rr(0.15,0.4),f1:rr(0.07,0.2),f2:rr(0.05,0.14),f3:rr(0.08,0.22),pace:rr(-0.25,0.25),beat:rr(0.85,1.18),
       prev:null,foamT:0,state:'swim',sx:0,sz:0,rx:0,rz:0,ry:-1,rideBreath:3};
     d.y=d.cy; return d; }
   function newPod(){ const q=[FX,FZ], pod={x:q[0],z:q[1],dormant:false,retry:2,size:sizeFor(),head:R()*TAU,speed:rr(2.4,3.6),cruise:rr(2.4,3.6),mode:'cruise',boat:null,t:0,t2:0,rideT:0,cool:rr(0,10),spread:1,cy:rr(-1.9,-1.3),
@@ -11315,18 +11317,19 @@ function createDolphins(parent, opts={}){
     const U=cl((riding?d.speed:d.pod.speed)*2.6,7,15); d.peak=null;
     d.man={kind:'breath',i:0,vT:0,segs:[H(peak,0,U),H(riding?d.ry:d.cy,0,U*(riding?rr(0.9,1.25):1.05))]}; d.state='breath'; }
   // A leap begins with a dive to between 3 and 3.8 m, then a climb that breaks the surface at the speed and angle of
-  // the flight: 5 to 7 m/s forward and 3.8 to 4.8 m/s up (about 35 to 45 degrees, under a second in the air and a body's
-  // clearance of about 1 m, carried two or three lengths), and now and then 5 to 5.6 m/s up for a higher leap. Both are
+  // the flight. Most are low, quick porpoising leaps: 5.5 to 7.5 m/s forward and 2.4 to 3.4 m/s up (about 20 to 30
+  // degrees, half to seven tenths of a second in the air, the body clearing the water by up to half a metre); about one
+  // in eight is a high leap at 4.2 to 5 m/s up, just under a second in the air. Both are
   // measured from the sea as it stands, so that at low tide the dolphin does not leave the water already clear of it. On a bow wave the dolphin must keep up with the boat, so it leaves the
   // water flatter, at the boat's speed, with the same rise.
   function startLeap(d){ const riding=d.pod.mode!=='cruise', b=d.pod.boat;
     let vx, vy;
-    if (riding&&b){ vx=b.v+0.4; vy=rr(3.6,4.6); }
-    else { const big=R()<0.08; vx=big?rr(6,7):rr(5,7); vy=big?rr(5,5.6):rr(3.8,4.8); }
+    if (riding&&b){ vx=b.v+0.4; vy=rr(2.4,3.4); }
+    else { const big=R()<0.12; vx=big?rr(6,7):rr(5.5,7.5); vy=big?rr(4.2,5):rr(2.4,3.4); }
     const deep=-Math.min(rr(3,3.8),depth(d.x,d.z)-1.5), m=vy/vx, Ur=cl(2.0*(-deep)/m+1.2,3.5,riding?14:10);
     d.man={kind:'leap',i:0,vT:Math.max(vx,d.speed*0.8),segs:[H(SEA+deep,0,cl(d.speed*1.1,3,9)),H(SEA,m,Ur),{type:'air',vx,vy},H(riding?d.ry:d.cy,0,cl(vx*1.6,5,12))]};
     d.state='leap'; d.leapCool=rr(5,10);
-    for (const o of d.pod.members) if (o!==d && !o.man && o.leapIn<0 && R()<0.3) o.leapIn=rr(0.25,0.7); }
+    for (const o of d.pod.members) if (o!==d && !o.man && o.leapIn<0 && R()<0.3) o.leapIn=rr(0.3,1.4); }
 
   // pose of a point on the body (local x right, y up, z forward) in the world
   const _w=[0,0,0];
@@ -11400,7 +11403,7 @@ function createDolphins(parent, opts={}){
     pod.breathT-=h;
     if (pod.breathT<=0){ pod.breathT=pod===seeker?rr(6,12):rr(9,20); const ripple=R()<0.6, gap=rr(0.12,0.24), peak=rr(0.03,0.12), dir=R()<0.5;
       for (const d of pod.members){ if (!d.man && d.breathIn<0){ const c=dir?d.col:-d.col+4;
-        d.breathIn=ripple?(c*gap+d.row*gap*0.6)%1.6:rr(0,0.1); d.peak=peak+rr(-0.015,0.015); } } }
+        d.breathIn=(ripple?(c*gap+d.row*gap*0.6)%1.6:rr(0,0.35))+rr(0,0.15); d.peak=peak+rr(-0.04,0.04); } } }
   }
   function leave(pod){ const b=pod.boat; let mx=0, mz=0, lat=0; const n=pod.members.length||1;
     for (const d of pod.members){ mx+=d.x/n; mz+=d.z/n; if (b) lat+=((d.x-b.x)*Math.cos(b.head)-(d.z-b.z)*Math.sin(b.head))/n; }
@@ -11413,8 +11416,8 @@ function createDolphins(parent, opts={}){
     if (riding && b){ const fx=Math.sin(b.head), fz=Math.cos(b.head), rx=Math.cos(b.head), rz=-Math.sin(b.head);
       const jx=d.rx+0.35*Math.sin(pod.t*0.4+d.ph), jz=b.len/2+d.rz+0.8*Math.sin(pod.t*0.27+d.ph*1.3);
       tx=b.x+rx*jx+fx*jz; tz=b.z+rz*jx+fz*jz; base=b.v; fH=b.head; }
-    else { const h0=pod.head, A=O.formation==='loose'?1:0.22, sx=d.sx*pod.spread+A*Math.sin(pod.t*0.13+d.ph), sz=d.sz*pod.spread+A*1.4*Math.sin(pod.t*0.09+d.ph*1.7);
-      tx=pod.x+Math.cos(h0)*sx+Math.sin(h0)*sz; tz=pod.z-Math.sin(h0)*sx+Math.cos(h0)*sz; base=pod.speed; fH=h0; }
+    else { const h0=pod.head, A=O.formation==='loose'?1.4:1, sx=d.sx*pod.spread+A*d.wa*Math.sin(pod.t*d.f1+d.ph), sz=d.sz*pod.spread+A*d.wl*Math.sin(pod.t*d.f2+d.ph*1.7);
+      tx=pod.x+Math.cos(h0)*sx+Math.sin(h0)*sz; tz=pod.z-Math.sin(h0)*sx+Math.cos(h0)*sz; base=pod.speed+d.pace; fH=h0; }
     // aim at a point ahead of the place in the formation, so that a dolphin on its place swims with the pod
     const ax=tx+Math.sin(fH)*6-d.x, az=tz+Math.cos(fH)*6-d.z, ex=tx-d.x, ez=tz-d.z;
     let want=Math.atan2(ax,az);
@@ -11435,7 +11438,7 @@ function createDolphins(parent, opts={}){
     let curvT=0;
     if (!d.man){
       d.state='swim';
-      const floor=-(depth(d.x,d.z)-1.5), cy=Math.max(riding?d.ry:d.cy,Math.min(-0.8,floor));
+      const floor=-(depth(d.x,d.z)-1.5), cy=Math.max((riding?d.ry:d.cy+d.wd*Math.sin(pod.t*d.f3+d.ph*2.3)),Math.min(-0.8,floor));
       if (d.breathIn>=0){ d.breathIn-=h; if (d.breathIn<0) startBreath(d); }
       if (d.leapIn>=0){ d.leapIn-=h; if (d.leapIn<0 && !d.man && depth(d.x,d.z)>O.minDepth) startLeap(d); }
       d.leapCool-=h;
@@ -11458,7 +11461,7 @@ function createDolphins(parent, opts={}){
     d.roll+=(cl(-dh*0.5,-0.5,0.5)-d.roll)*(1-Math.exp(-h*4));
     // the beat of the flukes: harder when climbing to leap, almost still in the air or gliding on a bow wave
     const sg=d.man&&d.man.segs[d.man.i];
-    let ampT=cl(0.06+0.018*d.speed,0.06,0.2), fr=0.7+0.28*d.speed;
+    let ampT=cl(0.06+0.018*d.speed,0.06,0.2), fr=(0.7+0.28*d.speed)*d.beat;
     if (riding && pod.mode==='ride' && Math.abs(ahead)<2.5){ ampT=0.04; fr=1.2; }
     if (d.man && d.man.kind==='leap' && d.man.i===0){ ampT=0.24; fr=3.2; }
     if (sg && sg.type==='air'){ ampT=0.02; fr=0.5; }
