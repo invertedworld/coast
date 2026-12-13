@@ -9388,7 +9388,7 @@ function patchBuildings(mat,clip=false,local=false){
   };
   const prev=mat.onBeforeCompile;
   mat.onBeforeCompile=(sh)=>{ prev(sh); sh.uniforms.uNight=nightU; sh.uniforms.uRelief=gfxReliefU; Object.assign(sh.uniforms,GLASS_U); if (clip){ addRoomClip(sh); addWinClip(sh); }
-    sh.fragmentShader=sh.fragmentShader.replace('varying float vSurf;','varying float vSurf; uniform float uNight, uRelief;'+GLASS_GLSL)
+    sh.fragmentShader=sh.fragmentShader.replace('varying float vSurf;','varying float vSurf; uniform float uNight; uniform float uRelief;'+GLASS_GLSL)   // (other materials find 'uniform float uNight;' to add their own uniforms after it)
       // the plaster's small relief, catching the sun, close by (to 30 m); bricks and dressed stone bevelled at their edges,
       // standing proud of the joints
       .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
