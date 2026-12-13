@@ -3,8 +3,8 @@
 #
 #   ./deploy-itch.sh [commit] [version]       defaults: HEAD, and a UTC timestamp as the version shown on itch
 #
-# The game is exported from the commit, never taken from the working tree: index.html, sounds.json, sounds/ and
-# cat/. As on markhammond.me, the page is pointed at local copies of three.js and of its fonts, so that it loads
+# The game is exported from the commit, never taken from the working tree: index.html, sounds.json, sounds/,
+# cat/, photo/, people/, fauna/ and sky/. As on markhammond.me, the page is pointed at local copies of three.js and of its fonts, so that it loads
 # nothing from other sites; those copies are taken from the site's repository (play/coast/vendor and fonts). The
 # folder is pushed to the html5 channel of invertedworld/coast. The testbenches and the source recordings in
 # "village sounds/" are not published.
@@ -30,7 +30,7 @@ build="$(mktemp -d)"; trap 'rm -rf "$build" "$build.tar"' EXIT
 chmod 755 "$build"
 # written to a file first: bsdtar stops reading at the end-of-archive marker, and git archive, still writing its
 # padding, would then be stopped by SIGPIPE and fail the script without a word
-git archive -o "$build.tar" "$REV" -- index.html sounds.json sounds cat photo people fauna
+git archive -o "$build.tar" "$REV" -- index.html sounds.json sounds cat photo people fauna sky
 tar -x -C "$build" -f "$build.tar"; rm -f "$build.tar"
 cp -R "$SITE/vendor" "$SITE/fonts" "$build/"
 
