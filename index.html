@@ -9592,25 +9592,36 @@ float flagPat(float st, vec2 q, float fw, out float h, out vec3 tint){ tint=vec3
     if (kq.x<s && kq.y<s){ m=min(s-kq.x,s-kq.y); tint=vec3(0.66,0.64,0.66); idv=0.5; }
     else m=min(min(kq.x,kq.y),kq.x<s?kq.y-s:kq.y<s?kq.x-s:1.0); }
   return gStone(m,idv,fw,0.02,h)*(0.96+0.08*GI(q,5.0)); }
-// Grass: tufts about a third of a metre across, each of its own green or straw and its blades as fine streaks, the
-// earth showing between them where the sward is thin (thin, 0 to 1). col is multiplied; h is the sward's height
+// Grass seen from above: short blades lying every which way. In cells of size 1/k metres each cell has one blade,
+// from a point within it, 0.8 to 1.8 cells long, tapering to its tip and turned its own way, a little towards the way
+// the blades of the patch lean (lean, radians); returns how much of a blade covers q, and the blade's own tone (tn)
+float gBlades(vec2 q, float k, float px, float lean, out float tn){ vec2 p=q*k, c=floor(p); float best=0.0; tn=0.5;
+  for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++){ vec2 cc=c+vec2(float(i),float(j)); float a=lean+(h21(cc+0.3)-0.5)*2.6, L=0.4+0.5*h21(cc+5.1);
+    vec2 d=vec2(cos(a),sin(a)), r=p-cc-vec2(h21(cc+1.7),h21(cc+9.2)); float t=clamp(dot(r,d),-L,L), e=length(r-d*t), w=0.13*(1.0-0.75*(t+L)/(2.0*L));
+    float b=1.0-smoothstep(w-px,w+px,e); if (b>best){ best=b; tn=h21(cc+2.9); } }
+  return best; }
+// Grass: tufts about a third of a metre across, each of its own green or straw, close by its blades lying every which
+// way with darker shade between them, the earth showing between the tufts where the sward is thin (thin, 0 to 1). col
+// is multiplied; h is the sward's height
 void grassPat(vec2 q, float fw, float fade, inout vec3 col, out float h){
   // (the broad patches are read at a place shifted by finer noise, so that the lattice of the noise does not show as
   // straight edges)
   vec2 qv=q+vec2(GI(q,0.75),GI(q+7.0,0.75))*2.4+vec2(GI(q,2.5),GI(q+3.0,2.5))*0.8;
-  float thin=smoothstep(0.3,0.75,GI(qv,0.25)*0.6+GI(qv,1.0)*0.4), mid=1.0-smoothstep(0.03,0.16,fw), fine=1.0-smoothstep(0.004,0.02,fw);
-  // the blades lie three ways, each way taking over from the others in patches of a quarter to half a metre
-  float n1=GI(q,3.0), n2=GI(q+11.0,3.0), n3=GI(q,7.0), w1=smoothstep(0.42,0.58,n1+0.2*(n3-0.5)), w2=smoothstep(0.42,0.58,n2-0.2*(n3-0.5));
-  vec2 qw=q+0.03*vec2(GI(q,14.0),GI(q+3.0,14.0)), s1=mat2(0.955,-0.296,0.296,0.955)*qw, s2=mat2(-0.323,-0.946,0.946,-0.323)*qw, s3=mat2(0.697,0.717,-0.717,0.697)*qw;
-  #define GBL(s) (GV(vec2((s).x*110.0,(s).y*9.0))*0.6+GV(vec2((s).x*47.0+3.0,(s).y*5.0))*0.4)
-  float bl=mix(mix(GBL(s3),GBL(s2),w2),GBL(s1),w1), tone=mix(mix(0.35,0.75,w2),0.1+0.5*n3,w1);
+  float thin=smoothstep(0.3,0.75,GI(qv,0.25)*0.6+GI(qv,1.0)*0.4), mid=1.0-smoothstep(0.03,0.16,fw), fine=1.0-smoothstep(0.004,0.016,fw);
+  float n3=GI(q,7.0), tone=GI(q,3.0)*0.6+n3*0.4, tuft=GI(q,4.0)*0.6+GI(q,11.0)*0.4;
+  // the blades, in two sizes, only where a pixel is small enough to show them; between them the shade of the sward
+  float bl=0.5, tA=0.5, tB=0.5;
+  if (fine>0.0){ float lean=GI(q,1.2)*6.2832; float bA=gBlades(q,30.0,max(fw*30.0,0.03),lean,tA), bB=gBlades(q+0.37,52.0,max(fw*52.0,0.03),lean+1.3,tB);
+    bl=max(bA,bB*0.85); tA=bA>=bB*0.85?tA:tB; }
   // where the sward is thin the earth shows in patches of no regular shape, their edges frayed by the blades
-  float cov=GI(q,2.0)*0.45+GI(q,5.0)*0.3+GI(q,13.0)*0.25, cover=smoothstep(-0.12,0.1,cov-0.62*thin+0.16*(bl-0.5)*fine);
-  float straw=smoothstep(0.4,0.75,tone*0.5+0.75*GI(qv,0.5)-0.1), tuft=GI(q,4.0)*0.6+GI(q,11.0)*0.4;
+  float cov=GI(q,2.0)*0.45+GI(q,5.0)*0.3+GI(q,13.0)*0.25, cover=smoothstep(-0.12,0.1,cov-0.62*thin+0.22*(bl-0.5)*fine);
+  float straw=smoothstep(0.4,0.75,tone*0.5+0.75*GI(qv,0.5)-0.1);
   vec3 gc=mix(vec3(0.86,1.05,0.72),vec3(1.14,1.09,0.82),straw)*(0.9+0.2*tone)*(0.92+0.16*GI(q,1.5));
-  gc*=mix(1.0,0.74+0.52*bl,fine)*mix(1.0,0.86+0.28*tuft,mid);
+  // each blade its own shade of green or straw, lighter than the shade between the blades
+  vec3 blade=gc*(1.06+0.22*(tA-0.5))*mix(vec3(1.0),vec3(1.08,1.04,0.9),step(0.8,tA)), under=gc*vec3(0.8,0.82,0.74);
+  gc=mix(gc*(0.92+0.1*(tone-0.5)),mix(under,blade,bl),fine)*mix(1.0,0.88+0.24*tuft,mid);
   vec3 earth=vec3(1.03,0.91,0.78)*(0.84+0.2*GI(q,7.0)+0.1*(GI(q,40.0)-0.5)*fine);
-  vec3 c=mix(earth,gc,cover); h=cover*(0.35+0.65*tuft)*mix(1.0,0.5+bl,fine);
+  vec3 c=mix(earth,gc,cover); h=cover*(0.35+0.65*tuft)*mix(1.0,0.85+0.3*bl,fine);
   col*=mix(vec3(1.0),mix(vec3(0.99),c,mid),fade); }
 // Sand: ripples a hand's breadth apart whose lines wander and fork, grains, and here and there a shell or a pebble
 void sandPat(vec2 q, float fw, float fade, inout vec3 col, out float h){
