@@ -20908,7 +20908,7 @@ const SWARD=(()=>{
   return {on:GFX.tufts,update,reset(){ bx=1e9; bver=-1; },kinds,get ms(){ return ms; },get builds(){ return builds; },get count(){ return kinds.tuft.n+kinds.stalk.n+kinds.stone.n; }};
 })();
 wrapHooks.push(()=>SWARD.reset()); xWrapHooks.push(()=>SWARD.reset());
-const mobPerf={t:0,n:0,sum:0,good:0};
+const mobPerf={t:0,n:0,sum:0,good:0,prev:0,hold:0};
 let paused=false, last=performance.now(), time=0, firstCam=true, eyeY=null; const perf={t:0,n:0,sum:0,good:0};
 // a frame that fails part way is reported once and the next frame still comes, so that one fault does not stop the
 // world for good
@@ -21018,10 +21018,15 @@ function frame0(now){
   // (with the eye in the water the draw distance is left as it was: under the water the land beyond reach is not drawn,
   // and the frame rate there says nothing of the land's)
   // on a phone the resolution follows the frame rate first: down a quarter of a pixel to the point after two seconds
-  // slower than 48 frames a second, up again after six seconds faster than 57
+  // slower than 48 frames a second, up again after six seconds faster than 57. A step down is judged over the two
+  // seconds after it: unless the frames came at least 8% quicker, what held them up was not the drawing of the
+  // pixels but the work done beside it, so the step is taken back and none is tried again for a minute; otherwise a
+  // phone held up by its processor went down to 0.75, a quarter of a pixel to the point on a screen of three, the
+  // picture coarse and jagged for nothing
   if (MOBILE && !queue.length){ const M=mobPerf; M.t+=dt; M.n++; M.sum+=dt;
-    if (M.t>2){ const avg=M.sum/M.n, pr0=MOBILE_PR;
-      if (avg>1/48 && MOBILE_PR>0.75){ MOBILE_PR-=0.25; M.good=0; }
+    if (M.t>2){ const avg=M.sum/M.n, pr0=MOBILE_PR; M.hold=Math.max(0,M.hold-M.t);
+      if (M.prev){ if (avg>M.prev*0.92){ MOBILE_PR+=0.25; M.hold=60; } M.prev=0; M.good=0; }
+      else if (avg>1/48 && MOBILE_PR>0.75 && !M.hold){ MOBILE_PR-=0.25; M.prev=avg; M.good=0; }
       else if (avg<1/57){ M.good+=M.t; if (M.good>6 && MOBILE_PR<MOBILE_PR_MAX){ MOBILE_PR=Math.min(MOBILE_PR_MAX,MOBILE_PR+0.25); M.good=0; } }
       else M.good=0;
       if (MOBILE_PR!==pr0){ renderer.setPixelRatio(MOBILE_PR); resize(); }
