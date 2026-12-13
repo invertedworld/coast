@@ -6482,7 +6482,8 @@ function buildRuin(gb,ch,R,S){
   const marble=hex('#e0d6c2'), worn=hex('#d6c9ae'), fill=hex('#9c9180'), tone=(b,a)=>b.clone().multiplyScalar(1+(K()-0.5)*2*a);
   const W=(u,v)=>[x+u*c+v*sn, z-u*sn+v*c], M=mat(x,0,z,1,1,1,rot), L=(u,y,v,sx,sy,sz,ry=0,rx=0,rz=0)=>mm(M,mat(u,y,v,sx,sy,sz,ry,rx,rz));
   const w=S.tholos?9:9.6, d=S.tholos?9:15;
-  let gmin=1e9, gmax=-1e9; for (const [u,v] of [[-1,-1],[1,-1],[-1,1],[1,1],[0,0],[0,-1],[0,1]]){ const [px,pz]=W(u*w/2,v*d/2), h=heightAt(px,pz); gmin=Math.min(gmin,h); gmax=Math.max(gmax,h); }
+  // (the platform's outer edge: the lowest step stands out 1.35 m beyond w and d)
+  const EX=1.35; let gmin=1e9, gmax=-1e9; for (const [u,v] of [[-1,-1],[1,-1],[-1,1],[1,1],[0,0],[0,-1],[0,1],[-1,0],[1,0]]){ const [px,pz]=W(u*(w/2+EX),v*(d/2+EX)), h=heightAt(px,pz); gmin=Math.min(gmin,h); gmax=Math.max(gmax,h); }
   const top=gmax+0.75, DP=0.7;
   // the columns' places, and for each what is left of it: whole, broken off after some drums, a stump, or nothing
   const cols=[];
@@ -6495,7 +6496,9 @@ function buildRuin(gb,ch,R,S){
   /* --- the crepidoma: three steps, the lowest built up from the lowest ground --- */
   // a step's edge is a ring of dressed blocks 0.7 m deep round a core of rubble; the lowest is built in courses of
   // 0.5 m down to the ground; the top within the ring is paved
-  const tiers=[0,1,2].map(k=>({a:(w+1.2-k*1.2)/2, b:(d+1.2-k*1.2)/2, y0:k===0?gmin-0.8:top-0.75+k*0.25, y1:top-0.5+k*0.25}));
+  // (the top step reaches 0.65 m beyond the columns' centres, so that each stands wholly on it, and each step below
+  // stands out 0.6 m beyond the one above)
+  const tiers=[0,1,2].map(k=>({a:w/2+EX-k*0.6, b:d/2+EX-k*0.6, y0:k===0?gmin-0.8:top-0.75+k*0.25, y1:top-0.5+k*0.25}));
   if (!fine){
     for (const t of tiers){ if (S.tholos) gb.add(T.cyl, mat(x,t.y0,z,2*t.a,t.y1-t.y0,2*t.a), tone(worn,0.04), gmin, SMP);
       else gb.add(T.box, mat(x,t.y0,z,2*t.a,t.y1-t.y0,2*t.b,rot), tone(worn,0.04), gmin, SMP); } }
@@ -6539,8 +6542,9 @@ function buildRuin(gb,ch,R,S){
           for (let i=0;i<=nc;i++){ let u0=-t.a+DP+i*cw-sh, u1=u0+cw; u0=Math.max(u0,-t.a+DP); u1=Math.min(u1,t.a-DP); if (u1-u0<0.05) continue;
             const r=J(), dy=r>0.9?-0.02-0.03*J():-J()*0.008;
             gb.add(T.box, L((u0+u1)/2,top-0.14+dy,v,u1-u0-0.008,0.14,rl-0.008,(J()-0.5)*0.006,r>0.9?(J()-0.5)*0.03:0,r>0.9?(J()-0.5)*0.03:0), tone(worn,0.045), top, SMB, BL); } } } } }
-  if (S.tholos) ch.circles.push({x,z,r:w/2+0.6,top});
-  else ch.obbs.push({x,z,hw:w/2+0.6,hd:d/2+0.6,rot,top});
+  // (each step is stood on at its own height)
+  for (const t of tiers){ if (S.tholos) ch.circles.push({x,z,r:t.a,top:t.y1});
+    else ch.obbs.push({x,z,hw:t.a,hd:t.b,rot,top:t.y1}); }
 
   /* --- the columns --- */
   // a Doric shaft without a base, of five fluted drums, each set a little out of true; a whole column has its capital
@@ -6636,7 +6640,7 @@ function buildRuin(gb,ch,R,S){
     const [u,v]=cols[ci];
     const ol=Math.hypot(u,v)||1, ou=S.tholos?u/ol:(Math.abs(Math.abs(u)-(w/2-0.5))<0.1?Math.sign(u):0), ov=S.tholos?v/ol:(ou?0:Math.sign(v));
     const ang=Math.atan2(ou*c+ov*sn, -ou*sn+ov*c), col=tone(marble,0.035);
-    let s=(S.tholos?w/2:(ou?w/2:d/2))+0.6-(S.tholos?Math.hypot(u,v):Math.abs(ou?u:v))+HD/2+0.2, lat=0;
+    let s=(S.tholos?w/2:(ou?w/2:d/2))+EX-(S.tholos?Math.hypot(u,v):Math.abs(ou?u:v))+HD/2+0.2, lat=0;
     for (let k=0;k<ND;k++){ const D=D0*Math.pow(RU_TAPER,k); lat+=(Q()-0.5)*0.5; const tw=(Q()-0.5)*0.5*(1+k*0.3);
       const [px,pz]=W(u+ou*s-ov*lat,v+ov*s+ou*lat); lying(px,pz,D,HD,ang+tw,Q()*6.283,col,true); s+=HD+0.15+Q()*0.5; }
     { s+=0.3; const [px,pz]=W(u+ou*s-ov*lat,v+ov*s+ou*lat), g=heightAt(px,pz), ry=Q()*6.283;
@@ -6645,7 +6649,7 @@ function buildRuin(gb,ch,R,S){
       else { gb.add(T.box, mat(px,g-0.08,pz,1.18,ABH+ECH,1.18,ry), col, g, SMP); Q(); Q(); Q(); Q(); }
       ch.circles.push({x:px,z:pz,r:0.7,top:g+0.5}); } }
   // drums, blocks of the walls and of the entablature, lying about, half sunk in the ground and lying with its slope
-  for (let k=0;k<11;k++){ const a=Q()*6.283, rr=(S.tholos?w/2:d/2)+1.5+Q()*5.5, px=x+Math.cos(a)*rr, pz=z+Math.sin(a)*rr, g=heightAt(px,pz);
+  for (let k=0;k<11;k++){ const a=Q()*6.283, rr=(S.tholos?w/2:d/2)+EX+0.4+Q()*5.5, px=x+Math.cos(a)*rr, pz=z+Math.sin(a)*rr, g=heightAt(px,pz);
     const gx=(heightAt(px+1,pz)-heightAt(px-1,pz))/2, gz=(heightAt(px,pz+1)-heightAt(px,pz-1))/2, kind=Q();
     if (kind<0.45) lying(px,pz,D0*Math.pow(RU_TAPER,Math.floor(Q()*ND)),0.6+Q()*0.6,Q()*6.283,Q()*6.283,tone(marble,0.05),true);
     else { const ry=Q()*6.283, big=kind>0.8, lx=big?1.6+Q()*0.8:1.0+Q()*0.5, ly=big?0.62:0.5, lz=big?0.82:0.7, sink=0.1+Q()*0.2;
@@ -6654,7 +6658,7 @@ function buildRuin(gb,ch,R,S){
       gb.add(T.box, mat(px,g-sink,pz,lx,ly,lz,ry,tz*0.8+(Q()-0.5)*0.15,-tx*0.8+(Q()-0.5)*0.15), tone(big?marble:worn,0.06), g, fine?SMB:SMP, fine?BL:null);
       ch.circles.push({x:px,z:pz,r:0.5,top:g+ly-sink}); } }
   // and close by, chips and small pieces of stone among the grass
-  if (fine) for (let k=0;k<26;k++){ const a=J()*6.283, rr=(S.tholos?w/2:d/2)+0.8+J()*7, px=x+Math.cos(a)*rr, pz=z+Math.sin(a)*rr, g=heightAt(px,pz), s=0.18+J()*0.3;
+  if (fine) for (let k=0;k<26;k++){ const a=J()*6.283, rr=(S.tholos?w/2:d/2)+EX+0.3+J()*7, px=x+Math.cos(a)*rr, pz=z+Math.sin(a)*rr, g=heightAt(px,pz), s=0.18+J()*0.3;
     gb.add(T.box, mat(px,g-s*0.3,pz,s*(1+J()),s*(0.5+0.4*J()),s*(0.8+0.6*J()),J()*6.283,(J()-0.5)*0.5,(J()-0.5)*0.5), tone(J()<0.5?marble:worn,0.08), g, SMP); }
   ch.ruin={x,z,r:(S.tholos?w/2:d/2)+7};
   ch.name=S.tholos?'Tholos':'Tempio antico'; ch.label='Ruins';
