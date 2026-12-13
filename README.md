@@ -512,7 +512,7 @@ The sail trims itself (the assisted setting). A realistic setting, in which W an
 
 The player can never be stuck:
 
-- In irons the boat always falls off within about four seconds, and holding the tiller over chooses the side and shortens this.
+- In irons the boat holds her heading while the tiller is left alone, drifting slowly astern; holding the tiller over turns her out of irons to that side.
 - When she is nearly stopped, W and S paddle at up to 0.6 m/s and A and D still turn her.
 - Grounding, where the water under the hull is less than 0.3 m deep, and contact with moles, quays, rocks and other boats push her out along the contact, never pinning her. On a gentle beach the bow slides up until it is clear of the water and she stops without rebounding.
 - If the player has been giving input for 4 s and the boat has moved less than 0.5 m, a watchdog eases her out to the nearest water at least 1.5 m deep.

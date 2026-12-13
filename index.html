@@ -11602,7 +11602,7 @@ function createDolphins(parent, opts={}){
     return null; }
   function placePod(pod){ const q=deepSpot(); pod.dormant=!q; pod.retry=2; if (!q) return;
     [pod.x,pod.z]=q; pod.head=R()*TAU; pod.speed=pod.cruise; pod.mode='cruise'; pod.boat=null; pod.spread=1;
-    for (const d of pod.members){ d.x=pod.x+(R()-0.5)*6; d.z=pod.z+(R()-0.5)*8; d.y=d.cy; d.vy=0; d.slope=0; d.man=null; d.prev=null; d.head=pod.head; d.speed=pod.cruise; d.breathIn=-1; d.leapIn=-1; }
+    for (const d of pod.members){ d.x=pod.x+(R()-0.5)*6; d.z=pod.z+(R()-0.5)*8; d.y=SEA+d.cy; d.vy=0; d.slope=0; d.man=null; d.prev=null; d.head=pod.head; d.speed=pod.cruise; d.breathIn=-1; d.leapIn=-1; }
     formation(pod); }
   const sizeFor=()=>Array.isArray(O.podSize)?Math.round(rr(O.podSize[0],O.podSize[1])):O.podSize;
   // rows two to four abreast, one behind another; members take the places nearest to where they already are,
@@ -11621,7 +11621,7 @@ function createDolphins(parent, opts={}){
       // its own ways: how far and how fast it drifts about its place, its pace and its beat
       wa:rr(0.5,1.0),wl:rr(0.9,1.9),wd:rr(0.15,0.4),f1:rr(0.07,0.2),f2:rr(0.05,0.14),f3:rr(0.08,0.22),pace:rr(-0.25,0.25),beat:rr(0.85,1.18),
       prev:null,foamT:0,state:'swim',sx:0,sz:0,rx:0,rz:0,ry:-1,rideBreath:3};
-    d.y=d.cy; return d; }
+    d.y=SEA+d.cy; return d; }
   function newPod(){ const q=[FX,FZ], pod={x:q[0],z:q[1],dormant:false,retry:2,size:sizeFor(),head:R()*TAU,speed:rr(2.4,3.6),cruise:rr(2.4,3.6),mode:'cruise',boat:null,t:0,t2:0,rideT:0,cool:rr(0,10),spread:1,cy:rr(-1.9,-1.3),
       breathT:rr(1,6),ph:R()*TAU,members:[]}; return pod; }
   const fresh=[];
@@ -11642,9 +11642,11 @@ function createDolphins(parent, opts={}){
     const dy=((6*u2-6*u)*s.y0+(3*u2-4*u+1)*L*s.m0+(-6*u2+6*u)*s.y1+(3*u2-2*u)*L*s.m1)/L;
     const ddy=((12*u-6)*s.y0+(6*u-4)*L*s.m0+(-12*u+6)*s.y1+(6*u-2)*L*s.m1)/(L*L);
     return [y,dy,ddy,u>=1]; }
-  function startBreath(d){ const riding=d.pod.mode!=='cruise', peak=riding?rr(0.0,0.12):(d.peak??rr(-0.02,0.08));
-    const U=cl((riding?d.speed:d.pod.speed)*2.6,7,15); d.peak=null;
-    d.man={kind:'breath',i:0,vT:0,segs:[H(peak,0,U),H(riding?d.ry:d.cy,0,U*(riding?rr(0.9,1.25):1.05))]}; d.state='breath'; }
+  // a breath rolls the back up to show the blowhole and the fin, its middle at most 0.04 m above the sea as the tide
+  // leaves it, and down again, about a second and a half from the blowhole's breaking the surface to its going under
+  function startBreath(d){ const riding=d.pod.mode!=='cruise', peak=riding?rr(-0.06,0.04):(d.peak??rr(-0.1,0.02));
+    const U=cl((riding?d.speed:d.pod.speed)*1.7,4,11); d.peak=null;
+    d.man={kind:'breath',i:0,vT:0,segs:[H(SEA+peak,0,U),H(SEA+(riding?d.ry:d.cy),0,U*(riding?rr(0.9,1.25):1.05))]}; d.state='breath'; }
   // A leap begins with a dive to between 3 and 3.8 m, then a climb that breaks the surface at the speed and angle of
   // the flight. Most are low, quick porpoising leaps: 5.5 to 7.5 m/s forward and 2.4 to 3.4 m/s up (about 20 to 30
   // degrees, half to seven tenths of a second in the air, the body clearing the water by up to half a metre); about one
@@ -11656,7 +11658,7 @@ function createDolphins(parent, opts={}){
     if (riding&&b){ vx=b.v+0.4; vy=rr(2.4,3.4); }
     else { const big=R()<0.12; vx=big?rr(6,7):rr(5.5,7.5); vy=big?rr(4.2,5):rr(2.4,3.4); }
     const deep=-Math.min(rr(3,3.8),depth(d.x,d.z)-1.5), m=vy/vx, Ur=cl(2.0*(-deep)/m+1.2,3.5,riding?14:10);
-    d.man={kind:'leap',i:0,vT:Math.max(vx,d.speed*0.8),segs:[H(SEA+deep,0,cl(d.speed*1.1,3,9)),H(SEA,m,Ur),{type:'air',vx,vy},H(riding?d.ry:d.cy,0,cl(vx*1.6,5,12))]};
+    d.man={kind:'leap',i:0,vT:Math.max(vx,d.speed*0.8),segs:[H(SEA+deep,0,cl(d.speed*1.1,3,9)),H(SEA,m,Ur),{type:'air',vx,vy},H(SEA+(riding?d.ry:d.cy),0,cl(vx*1.6,5,12))]};
     d.state='leap'; d.leapCool=rr(5,10);
     for (const o of d.pod.members) if (o!==d && !o.man && o.leapIn<0 && R()<0.3) o.leapIn=rr(0.3,1.4); }
 
@@ -11730,7 +11732,7 @@ function createDolphins(parent, opts={}){
     if (O.bowRide && pod.cool<=0) for (const B of boats){ const mine=B===seek; if (B.v<vMin(B) || (pod===seeker && !mine)) continue; const dd=Math.hypot(B.x-pod.x,B.z-pod.z);
       if (dd<(mine?45:170) && R()<(mine?0.12:0.5)*h){ pod.mode='approach'; pod.boat=B; pod.t2=0; pod.rideT=mine?rr(15,35):rr(25,55); rideSlots(pod); for (const d of pod.members) d.breathIn=-1; break; } }
     pod.breathT-=h;
-    if (pod.breathT<=0){ pod.breathT=pod===seeker?rr(6,12):rr(9,20); const ripple=R()<0.6, gap=rr(0.12,0.24), peak=rr(0.03,0.12), dir=R()<0.5;
+    if (pod.breathT<=0){ pod.breathT=pod===seeker?rr(6,12):rr(9,20); const ripple=R()<0.6, gap=rr(0.12,0.24), peak=rr(-0.06,0.0), dir=R()<0.5;
       for (const d of pod.members){ if (!d.man && d.breathIn<0){ const c=dir?d.col:-d.col+4;
         d.breathIn=(ripple?(c*gap+d.row*gap*0.6)%1.6:rr(0,0.35))+rr(0,0.15); d.peak=peak+rr(-0.04,0.04); } } }
   }
@@ -11762,12 +11764,13 @@ function createDolphins(parent, opts={}){
     // keep out of the hulls of boats
     for (const B of boats){ const dx=d.x-B.x, dz=d.z-B.z; if (dx*dx+dz*dz>900) continue;
       const c=Math.cos(B.head), s=Math.sin(B.head), lx=dx*c-dz*s, lz=dx*s+dz*c, hw=(B.beam||6)/2+0.9, hl=(B.len||20)/2+0.6;
-      if (Math.abs(lz)<hl && Math.abs(lx)<hw && d.y>-3){ const push=(Math.sign(lx)||1)*(hw-Math.abs(lx)); d.x+=c*push; d.z+=-s*push; } }
+      if (Math.abs(lz)<hl && Math.abs(lx)<hw && d.y-SEA>-3){ const push=(Math.sign(lx)||1)*(hw-Math.abs(lx)); d.x+=c*push; d.z+=-s*push; } }
     // vertical path
     let curvT=0;
     if (!d.man){
       d.state='swim';
-      const floor=-(depth(d.x,d.z)-1.5), cy=Math.max((riding?d.ry:d.cy+d.wd*Math.sin(pod.t*d.f3+d.ph*2.3)),Math.min(-0.8,floor));
+      // the depth it keeps is measured from the sea as the tide leaves it, as the breath and the leap are
+      const floor=-(depth(d.x,d.z)-1.5), cy=SEA+Math.max((riding?d.ry:d.cy+d.wd*Math.sin(pod.t*d.f3+d.ph*2.3)),Math.min(-0.8,floor));
       if (d.breathIn>=0){ d.breathIn-=h; if (d.breathIn<0) startBreath(d); }
       if (d.leapIn>=0){ d.leapIn-=h; if (d.leapIn<0 && !d.man && depth(d.x,d.z)>O.minDepth) startLeap(d); }
       d.leapCool-=h;
@@ -13085,12 +13088,13 @@ function createDinghy(parent, opts={}){
       S.rud+=cl((inp.steer||0)-S.rud,-2.6*h,2.6*h);
       const auth=0.10+0.30*Math.min(Math.abs(S.u),2.6);
       let yawCmd=-S.rud*auth;
-      // in irons she always falls off within a few seconds; holding the tiller over chooses the side and speeds it
+      // in irons she holds her heading while the tiller is left alone; held over, the tiller turns her out of irons
+      // to that side, more quickly the longer she has lain there
       if (T<44 && S.u<0.55) S.ironsT+=h; else S.ironsT=Math.max(0,S.ironsT-2*h);
       S.inIrons=S.ironsT>0.6;
-      // (fall +1 turns the bow to starboard; the tiller, when held over, decides the side, else the wind does)
+      // (fall +1 turns the bow to starboard)
       if (S.inIrons && pull) S.ironsT=0;
-      if (S.inIrons && !pull){ const fall=Math.abs(S.rud)>0.1?(S.rud>0?1:-1):Math.abs(S.twa)>0.03?(S.twa>0?1:-1):S.bs;
+      if (S.inIrons && !pull && Math.abs(S.rud)>0.1){ const fall=S.rud>0?1:-1;
         yawCmd=-fall*(0.12+0.10*Math.min(S.ironsT,3)+0.3*Math.abs(S.rud)); }
       S.yawRate+=(yawCmd-S.yawRate)*(1-Math.exp(-h/0.35));
       // realistic trim
