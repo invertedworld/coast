@@ -8569,11 +8569,14 @@ function orbitalSky(){
 // galactic pole at the top. starsAt takes a direction in the frame that turns with the sky, the celestial pole along
 // -x, and turns it into galactic coordinates (the J2000 rotation from equatorial ones); the longitude is read from
 // whichever of two copies of it is continuous across the pixel (after Tarini), so that no seam shows where it wraps
-const starU={uStarTex:{value:new THREE.Texture()},uStarK:{value:2.4}};
+// (uSkyDip: the sine of the angle by which the visible horizon, where the sea is lost in the haze, lies below the
+// horizontal at the eye; the stars, the aurora and the haze at the foot of the sky are measured from it, so that from
+// high ground they come down to the horizon rather than stopping short of it. Set by the sky before it is drawn)
+const starU={uStarTex:{value:new THREE.Texture()},uStarK:{value:2.4},uSkyDip:{value:0}};
 new THREE.TextureLoader().load(MOBILE?'sky/stars-4k.jpg':'sky/stars-8k.jpg',t=>{ t.colorSpace=THREE.SRGBColorSpace; t.wrapS=THREE.RepeatWrapping;
   t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy()); starU.uStarTex.value=t; });
 const STARS_GLSL=`
-    uniform sampler2D uStarTex; uniform float uStarK;
+    uniform sampler2D uStarTex; uniform float uStarK, uSkyDip;
     vec3 starsAt(vec3 e, float bias){
       vec3 g=vec3(dot(e,vec3(-0.0548756,-0.8734371,-0.4838350)),dot(e,vec3(0.4941094,-0.4448296,0.7469822)),dot(e,vec3(-0.8676661,-0.1980764,0.4559838)));
       float x=0.5-atan(g.y,g.x)/6.2831853, u1=fract(x), u2=fract(x+0.5)-0.5, u=fwidth(u1)<=fwidth(u2)+1e-6?u1:u2;
@@ -8598,7 +8601,7 @@ const NIGHT_SKY_GLSL=STARS_GLSL+`
       float cr=cos(rot_), sr=sin(rot_); vec3 ds=vec3(d.x, d.y*cr+d.z*sr, -d.y*sr+d.z*cr);
       // (equatorial coordinates: the pole along -x, and the equator's zero turned towards +y)
       // the moon's whole disc, its dark part included, hides the stars behind it
-      a += starsAt(vec3(ds.y,-ds.z,-ds.x),log2(sz_))*nt_*smoothstep(0.02,0.25,d.y)*(1.0-disc);
+      a += starsAt(vec3(ds.y,-ds.z,-ds.x),log2(sz_))*nt_*smoothstep(0.02,0.25,d.y+uSkyDip)*(1.0-disc);
       return a; }
 `;
 // the aurora, read by the sky and by the sea's reflection from a picture of the northern sky (AURORA, below): across
@@ -8609,7 +8612,7 @@ const AURORA_GLSL=`
     uniform sampler2D uAurTex, uAurTex2; uniform float uAurK, uAurF;
     // (the last two finished pictures, faded from the earlier to the later as the next is drawn, so that it moves evenly
     // though a picture is finished only once in eight frames; two readings of each a pixel apart smooth its grain)
-    vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0011,0.0027);
+    vec3 auroraSky(vec3 d){ vec2 uv=vec2(atan(-d.z,-d.x)/${AUR_AZ.toFixed(2)}+0.5,(asin(clamp(d.y,-1.0,1.0))+asin(uSkyDip)-(${AUR_E0.toFixed(3)}))/${(AUR_E1-AUR_E0).toFixed(3)}), px=vec2(0.0011,0.0027);
       return mix(texture2D(uAurTex,uv+px).rgb+texture2D(uAurTex,uv-px).rgb,texture2D(uAurTex2,uv+px).rgb+texture2D(uAurTex2,uv-px).rgb,uAurF)*(0.5*uAurK); }
 `;
 // (uAntiMoon: the direction opposite the moon's. The moon follows the sun's own path twelve hours behind it, leaning to
@@ -8636,8 +8639,10 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
   fragmentShader:ORBITAL?ORB.skyFrag:`uniform vec3 uTop,uMid,uHor,uSun,uSunCol,uMetA,uMetB,uMet,uAntiMoon; uniform float uNight,uDay,uRot,uCres; varying vec3 vDir;
     ${CLOUD_GLSL}${CLOUD_SKY_GLSL}${NIGHT_SKY_GLSL}${AURORA_GLSL}
     void main(){
-      vec3 d=normalize(vDir); float y=d.y;
-      vec3 c = y>0.12 ? mix(uMid,uTop,clamp((y-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((y+0.04)/0.16,0.0,1.0));
+      // (ye: the height above the visible horizon; from high ground the haze at the foot of the sky is wholly the haze's
+      // own colour at the horizon, where the sea is lost in the same haze)
+      vec3 d=normalize(vDir); float y=d.y, ye=y+uSkyDip, yc=ye-0.04*smoothstep(0.0,0.03,uSkyDip);
+      vec3 c = yc>0.12 ? mix(uMid,uTop,clamp((yc-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((yc+0.04)/0.16,0.0,1.0));
       float sd=max(dot(d,uSun),0.0);
       c += uSunCol*(pow(sd,900.0)*6.0 + pow(sd,12.0)*0.35 + pow(sd,3.0)*0.12*(1.0-uDay));
       c += nightSky(d,uAntiMoon,uNight,uRot,uCres,1.0);
@@ -8658,6 +8663,8 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
       #include <colorspace_fragment>
     }`}));
 sky.renderOrder=-1; world.add(sky);
+// the visible horizon: the sea at the reach of the fog, seen from the eye's height above it
+sky.onBeforeRender=(r,sc,cam)=>{ const h=Math.max(0,cam.position.y+ORIGIN.y-tideY), D=scene.fog.far; starU.uSkyDip.value=ORBITAL?0:h/Math.hypot(h,D); };
 
 /* ---------- the aurora ----------
    Late at night an aurora stands in the northern sky: from 22:45 it comes up over an hour, and from 03:15 it fades over
