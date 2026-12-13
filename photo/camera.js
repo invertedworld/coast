@@ -80,7 +80,9 @@ const DEPTH_FN = `
   float linZ(float d){ return uNear*uFar/(uFar-d*(uFar-uNear)); }`;
 
 export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, allowed = () => true, onShutter = null, quickOk = null, cameraKeyOk = null, onCopy = null, sceneOf = null, goTo = null, onChange = null, onGalleryClose = null }) {
-  const S = { on: false, focal: 35, fNumber: 2.8, focus: 5, autofocus: true, ev: 0, vignette: 0, ratio: 0, afTarget: 5, afT: 0, af: false };
+  // afPt: where the AF point stands, as fractions of the window's width and height from its top left; null at the
+  // centre of the frame
+  const S = { on: false, focal: 35, fNumber: 2.8, focus: 5, autofocus: true, ev: 0, vignette: 0, ratio: 0, afTarget: 5, afT: 0, af: false, afPt: null };
   // the frame within the window, as fractions of its width and height, and the height of its centre above the
   // window's, in the window's device coordinates (-1 to 1); set from the viewfinder's layout
   const FR = { x: 1, y: 1, oy: 0 };
@@ -214,12 +216,12 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
     }` });
 
   // autofocus: the nearest surface among points spread over the AF point
-  const afU = { tDepth: { value: null }, uBox: { value: new THREE.Vector2(0.02, 0.03) }, uOy: { value: 0.5 }, ...nearFar() };
-  const afMat = pass(`uniform sampler2D tDepth; uniform vec2 uBox; uniform float uOy; varying vec2 vUv; ${DEPTH_FN}
+  const afU = { tDepth: { value: null }, uBox: { value: new THREE.Vector2(0.02, 0.03) }, uC: { value: new THREE.Vector2(0.5, 0.5) }, ...nearFar() };
+  const afMat = pass(`uniform sampler2D tDepth; uniform vec2 uBox, uC; varying vec2 vUv; ${DEPTH_FN}
     void main(){
       float m=1e9;
       for (int j=-3;j<=3;j++) for (int i=-3;i<=3;i++){
-        vec2 p=vec2(0.5,uOy)+vec2(float(i),float(j))/3.0*uBox; m=min(m,linZ(texture2D(tDepth,p).r)); }
+        vec2 p=uC+vec2(float(i),float(j))/3.0*uBox; m=min(m,linZ(texture2D(tDepth,p).r)); }
       gl_FragColor=vec4(m,0.0,0.0,1.0);
     }`, afU);
 
@@ -283,7 +285,7 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
     // autofocus, read back about eight times a second
     if (S.autofocus && (S.afT -= 1) <= 0) {
       S.afT = 7;
-      afU.tDepth.value = rtScene.depthTexture; afU.uBox.value.set(0.022 / camera.aspect, 0.022); afU.uOy.value = 0.5 + FR.oy * 0.5;
+      afU.tDepth.value = rtScene.depthTexture; afU.uBox.value.set(0.022 / camera.aspect, 0.022); afU.uC.value.set(S.afPt ? S.afPt[0] : 0.5, S.afPt ? 1 - S.afPt[1] : 0.5 + FR.oy * 0.5);
       draw(afMat, rtAF);
       renderer.readRenderTargetPixels(rtAF, 0, 0, 1, 1, afBuf);
       if (afBuf[0] > 0) S.afTarget = clamp(afBuf[0], FOCUS_MIN, FOCUS_MAX);
@@ -521,7 +523,8 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
     if (r) { if (fw / fh > r) fw = fh * r; else fh = fw / r; }
     const cy = top + (H - top - foot) / 2, y0 = cy - fh / 2;
     frEl.style.inset = `${y0}px ${(W - fw) / 2}px ${H - y0 - fh}px`;
-    afEl.style.top = cy + 'px';
+    afEl.style.top = cy + 'px'; afEl.style.left = '';
+    if (S.afPt) { S.afPt = null; S.afT = 0; }   // (a new shape of frame puts the AF point back in the middle)
     FR.x = fw / W; FR.y = fh / H; FR.oy = 1 - 2 * cy / H;
   }
   function enter() {
@@ -531,7 +534,7 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
     hud.hidden = false; if (vignette) vignette.hidden = true; lastVF = ''; setRoll(); updateViewfinder();
     layoutFrame();
   }
-  function exit() { if (!S.on) return; S.on = false; release(); hud.hidden = true; if (vignette) vignette.hidden = false; }
+  function exit() { if (!S.on) return; S.on = false; release(); if (S.afPt) { S.afPt = null; layoutFrame(); } hud.hidden = true; if (vignette) vignette.hidden = false; }
   function toggle() { S.on ? exit() : enter(); }
   function openGallery() { release(); G.open(); }
   const setFocal = mm => { S.focal = clamp(mm, F_MIN, F_MAX); };
@@ -552,6 +555,20 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
   let held = null;
   function release() { if (held) { clearTimeout(held.t); held = null; } }
   hud.addEventListener('mousedown', e => e.preventDefault());   // the controls never take the keyboard's focus
+  // a click (or a tap) on the scene within the frame moves the AF point there and turns autofocus on, so that the
+  // lens focuses on whatever lies under it; a drag turns the view as before
+  let press = null;
+  canvas.addEventListener('pointerdown', e => { press = S.on && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  canvas.addEventListener('pointerup', e => {
+    const p = press; press = null;
+    if (!p || !S.on || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6 || performance.now() - p.t > 500) return;
+    const r = frEl.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    focusAt(e.clientX, e.clientY);
+  });
+  function focusAt(x, y) {
+    S.afPt = [x / innerWidth, y / innerHeight]; S.autofocus = true; S.afT = 0; S.af = false;
+    afEl.style.left = x + 'px'; afEl.style.top = y + 'px'; lastVF = ''; updateViewfinder();
+  }
   // each dial's scale may be dragged along to set its value directly
   const fromScale = (k, f) => {
     if (k === 'focal') setFocal(F_MIN * Math.pow(F_MAX / F_MIN, f));

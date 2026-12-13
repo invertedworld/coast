@@ -18804,7 +18804,8 @@ function galleryGo(m){
   return true; }
 canvas.addEventListener('mousemove',e=>{ if (document.pointerLockElement===canvas){ if (canvas.style.cursor) canvas.style.cursor=''; return; }
   const c=galleryPick(e)?'pointer':''; if (canvas.style.cursor!==c) canvas.style.cursor=c; });
-canvas.addEventListener('mousedown',e=>{ if (e.button===0 && galleryClick(e)) return; dragging=true; lx=e.clientX; ly=e.clientY; if (started&&!PHOTO.on&&document.pointerLockElement!==canvas) lockPointer(); });
+canvas.addEventListener('mousedown',e=>{ if (e.button===0 && !PHOTO.on && galleryClick(e)) return;   // (with the camera raised a click focuses it, photo/camera.js)
+  dragging=true; lx=e.clientX; ly=e.clientY; if (started&&!PHOTO.on&&document.pointerLockElement!==canvas) lockPointer(); });
 addEventListener('mouseup',()=>dragging=false);
 // the top of what stands at (x, z): the ground, or a roof, wall or step on it
 function surfaceTopAt(x,z){ let g=walkGround(x,z,1e4); const cx=Math.floor(x/C), cz=Math.floor(z/C);
@@ -19856,10 +19857,11 @@ const endTouch=e=>{ for (const t of e.changedTouches){ if (t.identifier===joy.id
   if (lookTouch&&t.identifier===lookTouch.id){
     // a short tap, hardly moved: through the telescope it goes to what is in the middle of the view, as a double click
     // does; in a gallery, on a picture, it goes to the place and time it was taken, as a click does; on a dinghy within
-    // 100 m it takes her helm, as 6 does beside her
+    // 100 m it takes her helm, as 6 does beside her; with the camera raised it does none of these
     if (performance.now()-lookTouch.t0<350 && Math.hypot(t.clientX-lookTouch.sx,t.clientY-lookTouch.sy)<14){
       const pic=TELE.on?null:galleryPick(t);
-      if (TELE.on) teleGoThere(); else if (pic) galleryGo(pic); else tapDinghy(t.clientX,t.clientY); }
+      if (PHOTO.on) {}   // (with the camera raised a tap focuses it, photo/camera.js)
+      else if (TELE.on) teleGoThere(); else if (pic) galleryGo(pic); else tapDinghy(t.clientX,t.clientY); }
     lookTouch=null; } } };
 function tapDinghy(cx,cy){
   if (mode!=='street' || sailD || seeding) return;
