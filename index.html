@@ -9996,7 +9996,7 @@ function fadeMat(kind,level,inv){
 }
 matBoat=matBL;
 /* The waves that break on the shore. A wave comes in every SF_T seconds; it is born SF_L metres out, takes two periods
-   to reach the water's edge, slowing as the water shoals, and its place and age are functions of the time and of the
+   to reach the water's edge, at a steady speed, and its place and age are functions of the time and of the
    place along the shore alone (sfPhase), so that the surf band, which draws the wave on the water, and the ground,
    which draws its wash up the sand, agree without being told of each other. The waves do not come in at the same
    moment all along a beach, and each has a height of its own (sfAmp), so that they arrive in sets.
@@ -10009,7 +10009,7 @@ float sfN(vec2 q){ return 0.35*sin(q.x*0.071+q.y*0.043)+0.25*sin(q.x*0.113-q.y*0
 float sfPhase(vec2 q, float t){ return t/SF_T+sfN(q); }
 float sfAmp(float id){ return 0.55+0.6*fract(sin(id*12.9898+4.1)*43758.5453); }
 // where the crest of a wave of age a (in periods, 0 to 2) stands, in metres up the beach from the water's edge
-float sfPos(float a){ return -SF_L*pow(max(0.0,1.0-a*0.5),1.5); }
+float sfPos(float a){ return -SF_L*max(0.0,1.0-a*0.5); }   // (at a steady speed, SF_L/2 metres a period)
 // a wave whose crest stands at sc, seen at s: its height, for a wave of height 1 at breaking; st is how steep its
 // front has grown (0 to 1), brk how far it has broken (0 to 1), and u its profile alone (1 at the crest)
 float sfWave(float s, float sc, out float st, out float brk, out float u){
