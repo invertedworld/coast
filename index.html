@@ -258,6 +258,7 @@ function goThereShow(src,fov,aspect){
       <button type="button" class="hb" data-act="gRocks" data-t><span>Detailed rocks</span></button>
       <button type="button" class="hb" data-act="gTrees" data-t><span>Detailed trees</span></button>
       <button type="button" class="hb" data-act="gAurora" data-t><span>Aurora</span></button>
+      <button type="button" class="hb" data-act="gRelief" data-t><span>Height maps</span></button>
     </div></div>
     <div class="sec"><h3>Draw distance</h3><div class="btns">
       <button type="button" class="hb" data-act="nearer"><span>Nearer</span><span class="k"><kbd>Page Down</kbd></span></button>
@@ -665,13 +666,13 @@ const T={
 // and relief of the ground (ground), the tufts and stones round the player (tufts), the waves that break on the shore
 // (waves), the rounded shapes of the rocks (rocks) and the leaves and bark of the trees (trees). A change to the rocks
 // or the trees builds the blocks near by again.
-const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true,aurora:true};
+const GFX={ground:true,tufts:true,waves:true,rocks:true,trees:true,aurora:true,relief:true};
 try{ const o=JSON.parse(localStorage.getItem('coast.gfx')||'{}'); for (const k in GFX) if (typeof o[k]==='boolean') GFX[k]=o[k]; }catch(_){}
-const gfxGroundU={value:GFX.ground?1:0};
+const gfxGroundU={value:GFX.ground?1:0}, gfxReliefU={value:GFX.relief?1:0};   // (relief: the Height maps switch)
 // the layer of the picture shown (setLayer, Shift+1 to Shift+0): 10 is the whole picture
 let layer=10; const layU={value:1}, layKept=[];
 function setGfx(k,on){ if (!(k in GFX) || GFX[k]===!!on) return; GFX[k]=!!on; try{ localStorage.setItem('coast.gfx',JSON.stringify(GFX)); }catch(_){}
-  gfxGroundU.value=GFX.ground&&layer>=3?1:0; SWARD.on=GFX.tufts&&layer>=4;
+  gfxGroundU.value=GFX.ground&&layer>=3?1:0; SWARD.on=GFX.tufts&&layer>=4; gfxReliefU.value=GFX.relief?1:0;
   if (k==='rocks' || k==='trees'){ for (const ch of chunks.values()) if (ch.lod<2) ch.redo=true; chunkState=''; } }
 function rockTpl(seed,detail,crag){
   let s=(seed*2654435761)>>>0; const R=()=>{ s=(Math.imul(s,1664525)+1013904223)>>>0; return s/4294967296; };
@@ -5799,6 +5800,54 @@ function updateClocks(){
 /* ================= night lights ================= */
 
 const BULB=hex('#ffd58a'), WIRE=hex('#2b2622'), WARM=[1.0,0.78,0.45];
+/* A street lamp of cast iron. The post is turned (LMP_POST): a square plinth's moulded foot, a swelling base with
+   rings, a shaft tapering a little to a collar, and a ball at its top. A bracket lamp's arm runs out level from below
+   the ball, carried by a brace curved as a quarter ellipse with a scroll in the angle between them, and the lantern
+   hangs from its end on a short hook. A post-top lamp's lantern stands on the collar. The lantern is four-sided
+   (LMP_PAN, LMP_GLASS, LMP_ROOF): a pan with a drop finial below, panes of glass widening upward, framed by iron at
+   their corners, and a roof that flares out over them and rises to a chimney and a finial. Developed in
+   testbench/lamps.html. */
+const lathe=(pts,seg,phi=0)=>tpl(new THREE.LatheGeometry(pts.map(([r,y])=>new THREE.Vector2(r,y)),seg,phi),seg>4);
+const LMP_K=1.3;   // (the lantern's scale)
+const LMP_POST=lathe([[0,0],[0.17,0],[0.17,0.1],[0.155,0.12],[0.155,0.2],[0.13,0.26],[0.11,0.36],[0.1,0.46],[0.115,0.49],[0.115,0.54],[0.085,0.58],
+  [0.072,0.66],[0.066,0.7],[0.058,2.9],[0.074,2.93],[0.074,2.99],[0.052,3.03],[0.048,3.62],[0.064,3.65],[0.064,3.71],[0.045,3.74],[0.055,3.78],
+  [0.056,3.82],[0.045,3.86],[0.02,3.89],[0,3.9]],12);
+const LMP_PAN=lathe([[0,-0.14],[0.02,-0.12],[0.012,-0.09],[0.03,-0.07],[0.11,-0.03],[0.13,-0.015],[0.13,0],[0,0]].map(([r,y])=>[r*LMP_K,y*LMP_K]),4,Math.PI/4);
+const LMP_GLASS=lathe([[0,0],[0.118,0],[0.16,0.4],[0,0.4]].map(([r,y])=>[r*LMP_K,y*LMP_K]),4,Math.PI/4);
+const LMP_ROOF=lathe([[0,0.4],[0.18,0.4],[0.18,0.43],[0.235,0.445],[0.2,0.47],[0.12,0.53],[0.06,0.57],[0.045,0.58],[0.045,0.61],[0.06,0.615],[0.06,0.63],
+  [0.03,0.64],[0.018,0.67],[0.028,0.69],[0.02,0.71],[0,0.73]].map(([r,y])=>[r*LMP_K,y*LMP_K]),4,Math.PI/4);
+const LMP_GH=0.4*LMP_K;   // (the height of the glass)
+// the lantern with the bottom of its glass at (x,y,z), turned by rot; glass is drawn as a lamp's light (6)
+function lmpLantern(gb,x,y,z,rot,iron){
+  gb.add(LMP_PAN, mat(x,y,z,1,1,1,rot), iron, null); gb.add(LMP_GLASS, mat(x,y,z,1,1,1,rot), BULB, null, 6); gb.add(LMP_ROOF, mat(x,y,z,1,1,1,rot), iron, null);
+  // the frame at the corners of the glass, and a band round its foot
+  const r0=0.124*LMP_K, r1=0.166*LMP_K;
+  for (let k=0;k<4;k++){ const a=rot+Math.PI/4+k*Math.PI/2, s=Math.sin(a), c=Math.cos(a);
+    segBox(gb,[x+s*r0,y,z+c*r0],[x+s*r1,y+LMP_GH,z+c*r1],0.016,0.016,iron); }
+}
+// a street lamp standing on the ground at (x,y,z), its post's foot carried down to foot. (dx,dz) is the direction of a
+// bracket lamp's arm; with dx=dz=0 the lantern stands on top of the post. Returns the centre of its light
+function streetLamp(gb,ch,x,y,z,dx,dz,foot,iron=WIRE){
+  if (foot<y) gb.add(T.cyl8, mat(x,foot,z,0.3,y-foot+0.02,0.3), iron, null);
+  const top=!dx&&!dz, rot=top?0:Math.atan2(dx,dz);
+  if (top){ // the post stops at its collar and the lantern stands on it
+    gb.add(LMP_POST, mat(x,y,z,1,0.86,1), iron, null);   // (its upper collar at 3.1 m)
+    gb.add(T.cylC, mat(x,y+3.24,z,0.1,0.06,0.1), iron, null);
+    const gy=y+3.27+0.14*LMP_K; lmpLantern(gb,x,gy,z,0,iron); ch.circles.push({x,z,r:0.17,top:Infinity}); return [x,gy+LMP_GH*0.5,z]; }
+  gb.add(LMP_POST, mat(x,y,z), iron, null);
+  const P=(u,h)=>[x+dx*u,y+h,z+dz*u];
+  // the arm, with a knob at its end, and the brace below it
+  segBox(gb,P(0.03,3.69),P(0.8,3.69),0.04,0.045,iron); gb.add(T.sphLo, mat(...P(0.82,3.69),0.06,0.06,0.06), iron, null);
+  let q=P(0.04,3.3); for (let i=1;i<=8;i++){ const t=i/8*Math.PI/2, p=P(0.62-0.58*Math.cos(t),3.3+0.37*Math.sin(t)); segBox(gb,q,p,0.03,0.026,iron); q=p; }
+  // the scroll in the angle between them, a spiral of 1.25 turns
+  { const cu=0.2, ch_=3.56; let s=null; for (let i=0;i<=14;i++){ const t=i/14*2.5*Math.PI, r=0.085*(1-0.72*i/14), p=P(cu+r*Math.cos(t+Math.PI),ch_+r*Math.sin(t+Math.PI));
+      if (s) segBox(gb,s,p,0.02,0.018,iron); s=p; } }
+  // the hook, and the lantern hanging from it
+  const hx=x+dx*0.72, hz=z+dz*0.72, gy=y+3.69-0.04-(0.73-0.4)*LMP_K-0.05-LMP_GH;
+  segBox(gb,[hx,y+3.67,hz],[hx,gy+0.73*LMP_K-0.02,hz],0.018,0.018,iron);
+  lmpLantern(gb,hx,gy,hz,rot,iron);
+  ch.circles.push({x,z,r:0.17,top:Infinity}); return [hx,gy+LMP_GH*0.5,hz];
+}
 function glow(ch,x,y,z,size,col=WARM){ ch.glow.push(x,y,z,size,col[0],col[1],col[2]); }
 // a string of bulbs hung between two absolute points, sagging in the middle
 function festoon(gb,ch,a,b,sag){
@@ -6153,7 +6202,7 @@ function buildStation(gb,ch,R,S){
     const [tx,tz]=at(S.x+dx,0), M=mat(bx,platTop(S.x+dx),bz,1,1,1,Math.atan2(tx-bx,tz-bz));
     for (const sx of [-0.5,0.5]) addSeat(ch,M,gb.oy,sx,0.45,0,0.45,'bench'); }
   for (const dx of [-24,-18,18,24]){ const [lx,lz]=at(S.x+dx,sd*4.4), ry=railY(S.x+dx);
-    gb.add(T.cyl8, mat(lx,platTop(S.x+dx),lz,0.14,3.4,0.14), posts, null); gb.add(T.boxC, mat(lx,ry+4.45,lz,0.32,0.4,0.32), BULB, null, 6); glow(ch,lx,ry+4.45,lz,2.8); }
+    const L=streetLamp(gb,ch,lx,platTop(S.x+dx),lz,0,0,platTop(S.x+dx),posts); glow(ch,L[0],L[1],L[2],2.8); }
   // flowers, on their own random sequence so that the rest of the station is laid out as before: a hanging basket on
   // a bracket from each of the canopy's posts, hung out over the platform towards the track, and groups of pots along
   // the back of the platform, clear of the posts, the benches and the lamps
@@ -7744,11 +7793,7 @@ function genChunk(cx,cz,lod=0){
     const y=heightAt(x,z); let gmin=y; for (const [dx,dz] of [[0.3,0],[-0.3,0],[0,0.3],[0,-0.3]]) gmin=Math.min(gmin,heightAt(x+dx,z+dz));
     if (gmin<y-1.0) continue;
     const foot=gmin-0.5;
-    gb.add(T.cyl8, mat(x,foot,z,0.18,y+3.6-foot,0.18), WIRE, null);
-    gb.add(T.boxC, mat(x,y+3.5,z+sd*0.35,0.07,0.07,0.8), WIRE, null);
-    gb.add(T.boxC, mat(x,y+3.22,z+sd*0.72,0.3,0.42,0.3), BULB, null, 6);
-    gb.add(T.pyr, mat(x,y+3.43,z+sd*0.72,0.44,0.24,0.44), WIRE, null);
-    glow(ch,x,y+3.22,z+sd*0.72,3.0); ch.circles.push({x,z,r:0.18,top:Infinity});
+    const L=streetLamp(gb,ch,x,y,z,0,sd,foot); glow(ch,L[0],L[1],L[2],3.0);
   }
 
   /* --- goods lines: ballast, sleepers and rails, as on the main line --- */
@@ -9227,7 +9272,7 @@ function patchBuildings(mat,clip=false,local=false){
       // dimmed with its depth from the portal, to a tenth by 14 m in
       .replace('#include <project_vertex>','#include <project_vertex>\nvSurf=surf; vFloc=floc; vLit=1.0; if (surf>99.5){ float q=surf-100.0, c=floor(q/32.0+0.001); vSurf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; vLit=exp(-(q-c*32.0)/6.0); }\nvSurf*=uLayD;\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);'+(local?' vPP=transformed; vPN=objectNormal;':' vPP=vWP; vPN=vWN;'));
     sh.uniforms.uOrig=origU; sh.uniforms.uLayD=layU;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+ROCK_GLSL+RUIN_GLSL+GOODS_GLSL+ROOM_GLSL+CAB_GLSL+WH_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+'; float rkH=0.0, rkK=0.0;')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>',LIGHTS_BORE).replace('#include <common>','#include <common>\nvarying float vSurf; varying vec2 vFloc; varying float vLit; uniform vec3 uOrig; varying vec3 vPP; varying vec3 vPN;\n#define PAT_BL(a,b,w) '+(local?'(1.-smoothstep(a,b,w))':'1.')+'\n'+GLSL_LIB+ROCK_GLSL+RUIN_GLSL+GOODS_GLSL+ROOM_GLSL+CAB_GLSL+WH_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig, _pp='+(local?'vPP':'vPP+uOrig')+'; float rkH=0.0, rkK=0.0; vec2 bkUV=vec2(0.0), bkG=vec2(0.0); float bkK=0.0;')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float k=1.; float dist=length(_wp-_cp); float amp=1.-smoothstep(35.,90.,dist);
         vec3 n=normalize(vPN);
@@ -9301,13 +9346,17 @@ function patchBuildings(mat,clip=false,local=false){
         // in the gaps between them and darker, dirtier patches; beyond a few metres only the patches are left
         else if (vSurf>41.5 && vSurf<42.5){ vec3 gp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); vec2 uv=abs(n.y)>0.6?gp.xz:(abs(n.x)>abs(n.z)?gp.zy:gp.xy);
           float fw=max(length(fwidth(uv)),1e-4), near=1.-smoothstep(0.01,0.045,fw); k=0.68*(0.86+0.2*vn(uv*1.3)+0.1*(vn(uv*5.3)-0.5)); if (near<=0.0) k*=0.78;
-          if (near>0.0){ vec2 p=uv/0.042, ci=floor(p), cf=fract(p); float F1=8., F2=8., id=0.;
-            for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 g=vec2(float(x),float(y)), c=ci+g, o=vec2(h21(c),h21(c+17.3))*0.8+0.1; float dd=length(g+o-cf);
-              if (dd<F1){ F2=F1; F1=dd; id=h21(c+3.1); } else if (dd<F2) F2=dd; }
+          if (near>0.0){ vec2 p=uv/0.042, ci=floor(p), cf=fract(p); float F1=8., F2=8., id=0.; vec2 d1=vec2(1.,0.), d2=vec2(1.,0.);
+            for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 g=vec2(float(x),float(y)), c=ci+g, o=vec2(h21(c),h21(c+17.3))*0.8+0.1, r=cf-g-o; float dd=length(r);
+              if (dd<F1){ F2=F1; d2=d1; F1=dd; d1=r; id=h21(c+3.1); } else if (dd<F2){ F2=dd; d2=r; } }
             float e=smoothstep(0.07,0.3+fw/0.042,F2-F1), id2=h21(vec2(id,5.1));
             vec3 st=id2<0.55?vec3(0.93,0.96,1.0):id2<0.72?vec3(1.1,0.96,0.84):id2<0.9?vec3(0.72,0.75,0.8):vec3(1.16,1.16,1.14);
             diffuseColor.rgb*=mix(vec3(0.78),st*mix(0.3+0.12*vn(uv*90.0),0.66+0.6*id,e)*(1.1-0.35*F1*F1),near);
-            rkH=0.03*e*(1.0-F1*F1)*(0.6+0.8*id)*near; rkK=1.0-smoothstep(4.0,14.0,dist); }
+            // the stones' relief, from the exact slope of their height 0.03 e (1 - F1^2): the gradient of F2 - F1 is the
+            // difference of the unit vectors from the two nearest points, and that of F1^2 is twice the vector from the
+            // nearest; lit through the face's coordinates below (bkUV, bkG per metre), to 30 m
+            { float a=0.07, b=0.3+fw/0.042, t=clamp((F2-F1-a)/(b-a),0.0,1.0); vec2 gE=d2/max(F2,1e-4)-d1/max(F1,1e-4);
+              bkG=(0.03/0.042)*(0.6+0.8*id)*near*((6.0*t*(1.0-t)/(b-a))*(1.0-F1*F1)*gE-2.0*e*d1); bkUV=uv; bkK=1.0-smoothstep(12.0,30.0,dist); } }
           amp=1.0; }
         // a mass of leaves seen from afar: mottled light and dark at the size of its sprays
         else if (vSurf>40.5 && vSurf<41.5){ vec3 lp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); float fw3=max(length(fwidth(vPP)),1e-4), mid=1.-smoothstep(0.08,0.6,fw3);
@@ -9338,27 +9387,42 @@ function patchBuildings(mat,clip=false,local=false){
         diffuseColor.rgb*=mix(1.,k,amp); }`);
   };
   const prev=mat.onBeforeCompile;
-  mat.onBeforeCompile=(sh)=>{ prev(sh); sh.uniforms.uNight=nightU; Object.assign(sh.uniforms,GLASS_U); if (clip){ addRoomClip(sh); addWinClip(sh); }
-    sh.fragmentShader=sh.fragmentShader.replace('varying float vSurf;','varying float vSurf; uniform float uNight;'+GLASS_GLSL)
+  mat.onBeforeCompile=(sh)=>{ prev(sh); sh.uniforms.uNight=nightU; sh.uniforms.uRelief=gfxReliefU; Object.assign(sh.uniforms,GLASS_U); if (clip){ addRoomClip(sh); addWinClip(sh); }
+    sh.fragmentShader=sh.fragmentShader.replace('varying float vSurf;','varying float vSurf; uniform float uNight, uRelief;'+GLASS_GLSL)
       // the plaster's small relief, catching the sun, close by (to 30 m); bricks and dressed stone bevelled at their edges,
       // standing proud of the joints
       .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+        // (all of it only with the Height maps switch on)
+        if (uRelief>0.5){
         if (rkK>0.0){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1);
           vec3 gr=sign(det)*(dFdx(rkH)*r1+dFdy(rkH)*r2); normal=normalize(abs(det)*normal-1.6*rkK*gr); }
-        if ((vSurf>6.5 && vSurf<7.5) || (vSurf>2.5 && vSurf<3.5)){ vec3 nw=normalize(vWN); if (abs(nw.y)<0.7){
-          float fd=1.0-smoothstep(8.0,25.0,length(vWP-cameraPosition));
-          { vec2 dw=fwidth(wallUV(_pp,nw)); fd*=1.0-smoothstep(0.002,0.006,max(dw.x,dw.y)); }
-          if (fd>0.0){ vec2 uv=wallUV(_pp,nw); bool br=vSurf>6.5; float bw=br?0.225:0.75, bh=br?0.075:0.38, bv=br?0.012:0.03;
+        // the ballast's stones, from their exact slope in the face's coordinates (bkG), turned into the view through the
+        // gradients of those coordinates across the screen (not where they wrap, every 64 m)
+        if (bkK>0.0){ vec2 du1=dFdx(bkUV), du2=dFdy(bkUV);
+          if (max(length(du1),length(du2))<1.0){ vec3 p1=dFdx(-vViewPosition), p2=dFdy(-vViewPosition), q2=cross(p2,normal), q1=cross(normal,p1); float det=dot(p1,q2);
+            if (abs(det)>1e-12) normal=normalize(normal-((q2*du1.x+q1*du2.x)*bkG.x+(q2*du1.y+q1*du2.y)*bkG.y)/det*2.0*bkK); } }
+        // the stone of walls (3) and steps (14) and brick (7), on every face: the slope of each block's bevel is found
+        // from the pattern itself in the face's own coordinates (uv, metres), and turned into the view through the
+        // gradients of u and v across the surface (from the screen derivatives of the position and of uv, which are
+        // smooth across a face), so that the relief is sharp however close; it fades where a pixel grows wider than
+        // the bevel, and from 20 to 45 m
+        if ((vSurf>6.5 && vSurf<7.5) || (vSurf>2.5 && vSurf<3.5) || (vSurf>13.5 && vSurf<14.5)){ vec3 nw=normalize(vWN);
+          bool br=vSurf>6.5 && vSurf<7.5, st=vSurf>13.5; vec2 uv=st?vFloc:abs(nw.y)>0.7?_pp.xz:wallUV(_pp,nw);
+          float bw=br?0.225:st?0.36:0.75, bh=br?0.075:st?(abs(nw.y)>0.7?0.18:0.108):0.38, bv=br?0.012:st?0.02:0.03;
+          vec2 du1=dFdx(uv), du2=dFdy(uv); float fd=(1.0-smoothstep(20.0,45.0,length(vWP-cameraPosition)))*(1.0-smoothstep(bv*0.3,bv*1.1,max(length(du1),length(du2))));
+          if (fd>0.0){
             float row=floor(uv.y/bh); vec2 f=fract(vec2(uv.x/bw+0.5*mod(row,2.),uv.y/bh)), d=vec2(f.x*bw,f.y*bh), e=vec2((1.-f.x)*bw,(1.-f.y)*bh);
             float sx=(1.-smoothstep(0.0,bv,d.x))-(1.-smoothstep(0.0,bv,e.x)), sy=(1.-smoothstep(0.0,bv,d.y))-(1.-smoothstep(0.0,bv,e.y));
-            vec3 tu=abs(nw.x)>abs(nw.z)?vec3(0.,0.,1.):vec3(1.,0.,0.);
-            normal=normalize(normal-(viewMatrix*vec4(tu*sx+vec3(0.,1.,0.)*sy,0.0)).xyz*0.35*fd); } } }
+            vec3 p1=dFdx(-vViewPosition), p2=dFdy(-vViewPosition), q2=cross(p2,normal), q1=cross(normal,p1); float det=dot(p1,q2);
+            if (abs(det)>1e-12){ vec3 gu=(q2*du1.x+q1*du2.x)/det, gv=(q2*du1.y+q1*du2.y)/det;
+              normal=normalize(normal-(gu*sx+gv*sy)*2.0*fd); } } }
         if (vSurf>0.5 && vSurf<1.5){ vec3 nw=normalize(vWN); if (abs(nw.y)<0.5){ float fd=1.0-smoothstep(10.0,30.0,length(vWP-cameraPosition));
           if (fd>0.0){ vec2 uv=wallUV(_pp,nw); float e=0.01;
             #define WH(p) (0.6*vn((p)*4.0)+0.4*vn((p)*13.0))
             float gu=(WH(uv+vec2(e,0.))-WH(uv-vec2(e,0.)))/(2.*e), gv=(WH(uv+vec2(0.,e))-WH(uv-vec2(0.,e)))/(2.*e);
             vec3 tu=abs(nw.x)>abs(nw.z)?vec3(0.,0.,1.):vec3(1.,0.,0.);
-            normal=normalize(normal-(viewMatrix*vec4(tu*gu+vec3(0.,1.,0.)*gv,0.0)).xyz*0.014*fd); } } }`)
+            normal=normalize(normal-(viewMatrix*vec4(tu*gu+vec3(0.,1.,0.)*gv,0.0)).xyz*0.014*fd); } } }
+        }`)
       // a window's pane (glazed, 5 and 11, or dark, 10) reflects the sky as glass does, strongly at a glancing angle and
       // a little even face on, less where it is lit from within at night
       .replace('#include <opaque_fragment>',`if ((vSurf>4.5 && vSurf<5.5) || (vSurf>9.5 && vSurf<11.5)){
@@ -9473,6 +9537,14 @@ vec3 gVor(vec2 q, float n, float jit){ vec2 p=q*(n/64.0), i=floor(p), f=fract(p)
     vec2 o=0.5+jit*(vec2(h21(c),h21(c+17.3))-0.5); float dd=length(g+o-f);
     if (dd<F1){ F2=F1; F1=dd; id=h21(c+3.1); } else if (dd<F2) F2=dd; }
   return vec3(F1,F2-F1,id); }
+// gVor, with the gradient of the distance to the edge (F2-F1) across the lattice in gVG: the difference of the unit
+// vectors from the two nearest points, so that a stone's bevel can be lit from its exact slope
+vec2 gVG;
+vec3 gVorG(vec2 q, float n, float jit){ vec2 p=q*(n/64.0), i=floor(p), f=fract(p); float F1=8., F2=8., id=0.; vec2 d1=vec2(1.,0.), d2=vec2(1.,0.);
+  for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++){ vec2 g=vec2(float(x),float(y)), c=mod(i+g,n);
+    vec2 o=0.5+jit*(vec2(h21(c),h21(c+17.3))-0.5), r=f-g-o; float dd=length(r);
+    if (dd<F1){ F2=F1; d2=d1; F1=dd; d1=r; id=h21(c+3.1); } else if (dd<F2){ F2=dd; d2=r; } }
+  gVG=d2/max(F2,1e-4)-d1/max(F1,1e-4); return vec3(F1,F2-F1,id); }
 // a stone m metres from its joint: its tone, darker in the joint, and its height h, rounded at its edge by r metres
 float gStone(float m, float idv, float fw, float r, out float h){ float e=smoothstep(0.004,0.012+fw,m); h=smoothstep(0.0,r,m);
   return mix(0.62,0.9+0.2*idv,e); }
@@ -9483,7 +9555,9 @@ float gStone(float m, float idv, float fw, float r, out float h){ float e=smooth
 // stones; other patches are worn pale and smooth; there are dark stains; one stone in eight is cracked across, and one
 // in forty is missing, with earth in its place. Returns the tone; h is the height of the surface (0 in a joint, 1 on
 // a stone), tint its colour
-float pavePat(float st, vec2 q, float fw, out float h, out vec3 tint){
+// (pvG: the gradient of h across the ground, per metre)
+vec2 pvG;
+float pavePat(float st, vec2 q, float fw, out float h, out vec3 tint){ pvG=vec2(0.);
   float n=st<1.5?192.:st<3.5?160.:224., jit=mod(st,2.)<0.5?0.75:0.92, cell=64./n;
   vec3 A=st<0.5?vec3(1.04,1.0,0.93):st<1.5?vec3(0.95,0.97,1.0):st<2.5?vec3(1.07,0.99,0.84):st<3.5?vec3(1.05,0.98,0.93):st<4.5?vec3(0.98,0.99,0.99):vec3(1.04,0.96,0.86);
   vec3 B=st<0.5?vec3(0.9,0.93,0.97):st<1.5?vec3(0.8,0.86,0.96):st<2.5?vec3(0.96,0.84,0.66):st<3.5?vec3(1.08,0.85,0.8):st<4.5?vec3(1.05,0.96,0.84):vec3(0.86,0.76,0.66);
@@ -9491,7 +9565,7 @@ float pavePat(float st, vec2 q, float fw, out float h, out vec3 tint){
   if (uGDet<0.5){ vec3 v0=gVor(q,n,jit); tint=mix(A,B,smoothstep(0.25,0.75,h21(vec2(v0.z,9.3)))); h=smoothstep(0.0,0.12,v0.y);
     return mix(0.62,0.9+0.2*v0.z,smoothstep(0.03,0.15+fw/cell,v0.y))*(1.06-0.2*v0.x*v0.x); }
   vec2 w=q+0.24*vec2(GI(q,0.5)-0.5,GI(q+31.,0.5)-0.5);
-  vec3 v=gVor(w,n,jit); float m=v.y, id=v.z, id2=h21(vec2(id,9.3)), id3=h21(vec2(id,4.7));
+  vec3 v=gVorG(w,n,jit); float m=v.y, id=v.z, id2=h21(vec2(id,9.3)), id3=h21(vec2(id,4.7));
   float dirt=smoothstep(0.42,0.7,GI(q,0.25)*0.6+GI(q+5.,1.0)*0.4), wear=smoothstep(0.5,0.78,GI(q+11.,0.25)*0.7+GI(q+3.,0.75)*0.3);
   float stain=smoothstep(0.58,0.85,GI(q+21.,0.5)*0.65+GI(q,2.0)*0.35), gr=GI(q,24.)*0.5+GI(q,64.)*0.5, gone=step(id3,0.025);
   float e=smoothstep(0.03+0.05*dirt,0.15+0.1*dirt+fw/cell,m);
@@ -9500,7 +9574,9 @@ float pavePat(float st, vec2 q, float fw, out float h, out vec3 tint){
   c*=1.0-0.26*stain; c=mix(c,c*1.07+0.015,wear*e*(1.0-dirt)*0.7); c=mix(c,0.56+0.12*gr,gone*e);
   tint=mix(A,B,smoothstep(0.25,0.75,id2)); if (id3>0.88) tint*=vec3(0.84,0.83,0.84);
   tint=mix(tint,vec3(0.9,0.82,0.68),max(0.4*dirt*(1.0-0.5*e),gone*e)); tint=mix(tint,vec3(0.8,0.77,0.72),0.7*stain);
-  h=smoothstep(0.0,0.12,m)*(1.0-0.75*gone)*(1.0-0.3*wear); return c; }
+  h=smoothstep(0.0,0.12,m)*(1.0-0.75*gone)*(1.0-0.3*wear);
+  { float t=clamp(m/0.12,0.0,1.0); pvG=gVG*(n/64.0)*(6.0*t*(1.0-t)/0.12)*(1.0-0.75*gone)*(1.0-0.3*wear); }
+  return c; }
 // the flags of a square, a quay or a forecourt in one of four layings: 0 coursed ashlar, 1 courses of random lengths
 // and three depths, 2 square flags laid on the diagonal, 3 large slabs with a small square stone at each crossing
 float flagPat(float st, vec2 q, float fw, out float h, out vec3 tint){ tint=vec3(1.); h=1.; float m, idv;
@@ -9563,8 +9639,8 @@ function patchGround(mat){
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 pave; attribute vec4 plaza; attribute vec4 gnd; varying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; varying vec3 vWP; varying vec3 vWN;')
       .replace('#include <project_vertex>','#include <project_vertex>\nvPave=pave; vPlz=plaza; vGnd=gnd; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=objectNormal;');
     sh.uniforms.uOrig=origU;
-    sh.uniforms.uBedView=bedViewU; sh.uniforms.uTide=tideU.uTide; sh.uniforms.uWet=tideU.uWet; sh.uniforms.uSfOn=sfOnU; sh.uniforms.uGDet=gfxGroundU; sh.uniforms.uGN={value:GN_TEX}; sh.uniforms.uSfT=seaUniforms.uTime; sh.uniforms.uSfA=SEA.uniforms.uSwellA;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; uniform vec3 uOrig; uniform float uBedView; uniform float uTide, uWet, uSfT, uSfA, uSfOn, uGDet; uniform sampler2D uGN;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL+GROUND_GLSL+SURF_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig; float gH=0.0, gHk=0.0;')
+    sh.uniforms.uBedView=bedViewU; sh.uniforms.uTide=tideU.uTide; sh.uniforms.uWet=tideU.uWet; sh.uniforms.uSfOn=sfOnU; sh.uniforms.uGDet=gfxGroundU; sh.uniforms.uRelief=gfxReliefU; sh.uniforms.uGN={value:GN_TEX}; sh.uniforms.uSfT=seaUniforms.uTime; sh.uniforms.uSfA=SEA.uniforms.uSwellA;
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; uniform vec3 uOrig; uniform float uBedView; uniform float uTide, uWet, uSfT, uSfA, uSfOn, uGDet, uRelief; uniform sampler2D uGN;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL+GROUND_GLSL+SURF_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig; float gH=0.0, gHk=0.0; vec2 gG=vec2(0.0);')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float dist=length(_wp-_cp); float amp=1.-smoothstep(30.,85.,dist);
         float k=0.94+0.1*fb(_wp.xz*1.6)+0.04*vn(_wp.xz*9.);
@@ -9579,11 +9655,18 @@ function patchGround(mat){
           // moss in the joints here and there, and stains
           if (uGDet>0.5){ float moss=smoothstep(0.55,0.75,GI(gq,0.5))*(1.0-ph)*near; pt=mix(pt,vec3(0.72,0.86,0.5),0.55*moss);
             c*=1.0-0.12*smoothstep(0.6,0.85,GI(gq+21.0,0.25)); }
-          k=mix(k,c,brk); ptone=mix(ptone,pt,brk*amp); gH=mix(gH,ph*0.012,brk); gHk=max(gHk,brk); cobW=brk; }
+          k=mix(k,c,brk); ptone=mix(ptone,pt,brk*amp); gH=mix(gH,0.0,brk); gG=mix(gG,pvG*0.012,brk); gHk=max(gHk,brk); cobW=brk; }
         float ptint=0.; vec3 pstone=vec3(1.);
         if (vPave.y>0.02){ float fh=1.0; vec3 ft=vec3(1.); float c=flagPat(fst,gq,gfw,fh,ft);
-          if (vPlz.z>0.){ vec2 q=_wp.xz-vPlz.xy; if (length(q)<vPlz.z-0.15){ float id=mod(vPlz.w,10.); c=plazaPat(q,vPlz.z,id,ptint); pstone=PLAZA_STONE[int(floor(vPlz.w/10.))]; ft=vec3(1.); fh=smoothstep(0.7,0.86,c); } }
-          c*=0.97+0.06*vn(_wp.xz*3.); k=mix(k,c,flagW); ptint*=flagW; ptone=mix(ptone,ft,flagW*amp); gH=mix(gH,fh*0.006,flagW); gHk=max(gHk,flagW); }
+          bool plz=false;
+          if (vPlz.z>0.){ vec2 q=_wp.xz-vPlz.xy; if (length(q)<vPlz.z-0.15){ float id=mod(vPlz.w,10.); c=plazaPat(q,vPlz.z,id,ptint); pstone=PLAZA_STONE[int(floor(vPlz.w/10.))]; ft=vec3(1.); fh=smoothstep(0.7,0.86,c); plz=true; } }
+          c*=0.97+0.06*vn(_wp.xz*3.); k=mix(k,c,flagW); ptint*=flagW; ptone=mix(ptone,ft,flagW*amp);
+          // the flags' slope, from the pattern read 4 mm along and across, close by (a square's own pattern keeps its
+          // height for the screen's derivatives)
+          if (!plz && dist<45.0 && uRelief>0.5){ float hx, hz; vec3 td; flagPat(fst,gq+vec2(0.004,0.0),gfw,hx,td); flagPat(fst,gq+vec2(0.0,0.004),gfw,hz,td);
+            gG=mix(gG,(vec2(hx,hz)-fh)/0.004*0.006,flagW); gH=mix(gH,0.0,flagW); }
+          else gH=mix(gH,fh*0.006,flagW);
+          gHk=max(gHk,flagW); }
         diffuseColor.rgb*=ptone;
         diffuseColor.rgb=mix(diffuseColor.rgb,pstone,ptint);
         diffuseColor.rgb*=mix(0.97,k,amp);
@@ -9638,11 +9721,15 @@ function patchGround(mat){
       normal=normalize(normal+(viewMatrix*vec4(-bedG.x,0.0,-bedG.y,0.0)).xyz*uwK);
       // the relief of the ground's surfaces close by, catching the sun: the normal is tilted against the slope of
       // their height (gH, metres) across the screen
-      { float fd=(1.0-smoothstep(12.0,34.0,length(_wp-_cp)))*gHk*(1.0-uwK)*uGDet;
+      { float fd=(1.0-smoothstep(12.0,34.0,length(_wp-_cp)))*gHk*(1.0-uwK)*uGDet*uRelief;
         if (fd>0.0){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1);
           vec3 gr=sign(det)*(dFdx(gH)*r1+dFdy(gH)*r2);
           // (not on the skirt that hangs from a block's edges, which stands upright under the ground's own normal)
-          if (abs(det)>0.3*length(cross(sx,sy))) normal=normalize(abs(det)*normal-2.2*fd*gr); } }`)
+          if (abs(det)>0.3*length(cross(sx,sy))) normal=normalize(abs(det)*normal-2.2*fd*gr); } }
+      // and the paving's, from the exact slope of its stones (gG, per metre across the ground), sharp however close:
+      // faded where a pixel grows wider than the stones' bevel, and from 20 to 45 m
+      { float fd=(1.0-smoothstep(20.0,45.0,length(_wp-_cp)))*(1.0-smoothstep(0.012,0.04,max(length(fwidth(vWP.xz)),1e-4)))*(1.0-uwK)*uGDet*uRelief;
+        if (fd>0.0 && dot(gG,gG)>0.0) normal=normalize(normal-(viewMatrix*vec4(gG.x,0.0,gG.y,0.0)).xyz*5.0*fd); }`)
       // the caustics, drawn by the ground itself on its smooth and detailed surface; the water's composite leaves it
       // alone, told so by the alpha
       .replace('#include <opaque_fragment>',`if (uwK>0.0){ vec3 nw=normalize(bedN+vec3(-bedG.x,0.0,-bedG.y)); float fw=max(length(fwidth(vWP.xz)),1e-4), dep=max(0.0,uSurfY-vWP.y);
@@ -15991,8 +16078,7 @@ function buildJetty(gb,ch,R0,J){
   { const [kx,kz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,7.5), blueK=hex('#2d5f9e');
     gb.add(T.box, mat(kx-J.nx*0.6,top,kz-J.nz*0.6,1.6,2.3,2.2,rotH), C_.white, top, SP); gb.add(T.box, mat(kx-J.nx*0.6,top+2.3,kz-J.nz*0.6,2.0,0.14,2.6,rotH), blueK, null);
     ch.obbs.push({x:kx-J.nx*0.6,z:kz-J.nz*0.6,hw:0.8,hd:1.1,rot:rotH,top:Infinity}); }
-  { const [lx,lz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,-10.5); gb.add(T.cyl8, mat(lx,top,lz,0.12,3.6,0.12), hex('#2c2a28'), top);
-    gb.add(T.box, mat(lx,top+3.6,lz,0.3,0.4,0.3), BULB, null, 6); glow(ch,lx,top+3.8,lz,3.2); }
+  { const [lx,lz]=localToWorld({x:J.hx,z:J.hz,rot:rotH},0,-10.5); const L=streetLamp(gb,ch,lx,top,lz,0,0,top,hex('#2c2a28')); glow(ch,L[0],L[1],L[2],3.2); }
   buildPontoon(ch,J.hx+J.nx*2+J.tx*FGZ,J.hz+J.nz*2+J.tz*FGZ,J.nx,J.nz);   // where the ferry's gangway comes, heading along the head
 }
 /* The ferry's landing: a steel pontoon moored off the quay's face, its deck PON_F above the water, level with the
@@ -22611,13 +22697,13 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
     island:open(()=>openIsland()), share:open(()=>openShare()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
     full:set(toggleFullScreen), compass:set(()=>COMPASS.toggle()), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
-    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)), gAurora:set(()=>setGfx('aurora',!GFX.aurora)),
+    gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)), gAurora:set(()=>setGfx('aurora',!GFX.aurora)), gRelief:set(()=>setGfx('relief',!GFX.relief)),
     nearer:set(()=>setDrawLvl(-1)), further:set(()=>setDrawLvl(1)), auto:set(()=>setDrawLvl(0)),
     camera:open(()=>PHOTO.api.toggle()), snap:open(()=>setTimeout(()=>PHOTO.api.quick(),250)), copy:open(()=>setTimeout(()=>PHOTO.api.copy(),250)),
     gallery:open(()=>PHOTO.api.openGallery()), tele:go(()=>{ if (TELE.on) teleLower(); else teleRaise(); })};
   const ON={fly:()=>flying(), camp:()=>!!CAMP.c, torch:()=>torchOn, night:()=>nightU.value>0.5, moon:()=>skyU.uCres.value>0.5, pause:()=>paused,
     clouds:()=>cloudsOn, sound:()=>!muted, full:()=>!!document.fullscreenElement, compass:()=>COMPASS.on, perf:()=>!statsEl.hidden, tilt:()=>tiltShift, ao:()=>aoOn,
-    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks, gTrees:()=>GFX.trees, gAurora:()=>GFX.aurora,
+    gGround:()=>GFX.ground, gTufts:()=>GFX.tufts, gWaves:()=>GFX.waves, gRocks:()=>GFX.rocks, gTrees:()=>GFX.trees, gAurora:()=>GFX.aurora, gRelief:()=>GFX.relief,
     auto:()=>drawLvl<0, tele:()=>TELE.on};
   const btns=[...H.querySelectorAll('[data-act]')], refl=[...H.querySelectorAll('[data-refl]')];
   const tod=document.getElementById('todIn'), todO=document.getElementById('todOut'), ppl=document.getElementById('pplIn'), pplO=document.getElementById('pplOut');
@@ -22719,7 +22805,7 @@ if (TOUCH){
   const det=sec('gfx','Detail');
   item(det,'Ground detail',()=>setGfx('ground',!GFX.ground),{toggle:()=>GFX.ground}); item(det,'Grass tufts',()=>setGfx('tufts',!GFX.tufts),{toggle:()=>GFX.tufts});
   item(det,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(det,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks});
-  item(det,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees}); item(det,'Aurora',()=>setGfx('aurora',!GFX.aurora),{toggle:()=>GFX.aurora});
+  item(det,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees}); item(det,'Aurora',()=>setGfx('aurora',!GFX.aurora),{toggle:()=>GFX.aurora}); item(det,'Height maps',()=>setGfx('relief',!GFX.relief),{toggle:()=>GFX.relief});
   const dd=sec('gfx','Draw distance');
   item(dd,'Nearer',()=>setDrawLvl(-1),{stay:true}); item(dd,'Further',()=>setDrawLvl(1),{stay:true}); item(dd,'Automatic',()=>setDrawLvl(0),{toggle:()=>drawLvl<0});
 
