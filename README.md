@@ -69,6 +69,16 @@ Coast may be played at <https://invertedworld.itch.io/coast>. The user guide is 
 | `testbench/fauna.html` | A stand-alone page for developing the small creatures, from the modules in `fauna/`: butterflies, bees, dragonflies, moths and fireflies; swifts, swallows, pigeons, sparrows, a little egret and a shag; wall lizards and geckos; and rock crabs, hermit crabs and spider crabs, about a house front, a small square, a garden with lavender, flowers and a pond, a dry-stone wall, a rocky shelf with a rock pool, sandy shallows and a clear sea, each kind with views of its own and a view that follows one creature, at any time of day. The player may be dragged about, and the creatures keep away from it. The butterflies, bees, moths, swifts, wall lizards and rock crabs are also in the game (see [Small creatures](#small-creatures)); the others are kept to this page. |
 | `testbench/people.html` | A stand-alone page for developing the townspeople, who are not yet in the game: their bodies, clothes and poses, and a crowd that walks, sits, talks and plays in a small piazza with four streets. A line-up shows two rows of people standing, walking, running, sitting or talking. The research behind it is in [`docs/people-research.md`](docs/people-research.md). |
 
+## Credits
+
+The About box (from the help panel) credits the work of others that the game uses or follows:
+
+- The cats: [Michi-Neko: The Cat Philosopher's Path](https://github.com/c1t1zen1/Michi-Neko-The-Cat-Philosophers-Path) by c1t1zen1, MIT licence (`cat/LICENSE`).
+- The night sky: the Milky Way panorama by [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0 (`sky/LICENSE`).
+- [three.js](https://threejs.org) r160, MIT licence; the copy served with the published game carries its licence (`vendor/three/LICENSE`).
+- The type: [Marcellus](https://fonts.google.com/specimen/Marcellus) by Brian J. Bonislawsky and [Alegreya Sans](https://github.com/huertatipografica/Alegreya-Sans) by Huerta Tipográfica, SIL Open Font License 1.1; the copies served with the published game carry the licence (`fonts/OFL.txt`).
+- Techniques followed, with no code taken: the waves out at sea follow the ocean renderer [Atlantis](https://github.com/Noniv/atlantis) by Noniv, and the flames of a campfire follow [Stylized 3D Fire and Smoke](https://godotshaders.com/shader/stylized-3d-fire-and-smoke/) on Godot Shaders.
+
 ## Running the program
 
 The page must be served over HTTP, because the browser refuses to load the module and the audio files from a `file://` address. Any static server will do, for example:
