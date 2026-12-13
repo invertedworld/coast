@@ -19765,9 +19765,17 @@ function campBuild(x,z,rot){
   CAMP.seats=CAMP.c.seats.map(q=>{ const [sx,sz]=campW(q.x,q.z); return {...q,x:sx,y:q.y+y,z:sz,fx:q.fx*c+q.fz*s,fz:-q.fx*s+q.fz*c,camp:true}; });
   CAMP.ch={obbs:CAMP.c.obbs.map(o=>{ const [ox,oz]=campW(o.x,o.z); return {...o,x:ox,z:oz,rot:o.rot+rot,top:o.top+y}; }),
     circles:CAMP.c.circles.map(q=>{ const [ox,oz]=campW(q.x,q.z); return {...q,x:ox,z:oz,top:q.top+y}; })};
+  CAMP.wood=campW(1.13,0.68); CAMP.v=(CAMP.v||0)+1;
 }
+// whether the camp covers (x,z), where no tuft of grass may stand: within its tent, the seat log and the ring of the
+// fire, as the colliders of a block keep the tufts off, and under the stack of firewood
+function campCovers(x,z){ if (Math.abs(x-CAMP.x)>5 || Math.abs(z-CAMP.z)>5) return false;
+  for (const b of CAMP.ch.obbs){ const [u,v]=obbLocal(b,x,z); if (Math.abs(u)<=b.hw+0.22 && Math.abs(v)<=b.hd+0.22) return true; }
+  for (const c of CAMP.ch.circles) if (Math.hypot(x-c.x,z-c.z)<=c.r+0.2) return true;
+  return Math.hypot(x-CAMP.wood[0],z-CAMP.wood[1])<0.45; }
 function campStrike(quiet){
   if (!CAMP.c) return;
+  CAMP.v=(CAMP.v||0)+1;
   if (sit && sit.s.camp) sit=null;
   world.remove(CAMP.c.group); CAMP.c.dispose(); CAMP.c=null; CAMP.ch=null; CAMP.seats=[]; campLight.intensity=0;
   if (!quiet) toast('Camp','Struck');
@@ -21373,6 +21381,7 @@ const SWARD=(()=>{
         const R=lcg((cs0^Math.imul(q+1,2654435761))>>>0); R(); const rx=R(), rz=R(), rot=R()*6.2832, sz=R(), u=R(), tn=R();
         const x=xa+rx*SW_CELL, z=za+rz*SW_CELL, lx=x-A.x0, lz=z-A.z0;
         if (A.o[Math.min(79,Math.floor(lz*2))*80+Math.min(79,Math.floor(lx*2))]) continue;
+        if (CAMP.ch && campCovers(x,z)) continue;
         const N=A.N, gx=Math.min(N-1e-4,lx/A.st), gz=Math.min(N-1e-4,lz/A.st), i=Math.floor(gx), j=Math.floor(gz), fx=gx-i, fz=gz-j, a=j*(N+1)+i, b=a+1, c=a+N+1, e=c+1;
         // the weights of the corners of the ground's triangle under the place (the cell is cut from b to c)
         let wa, wb, wc, we; if (fx+fz<1){ wa=1-fx-fz; wb=fx; wc=fz; we=0; } else { wa=0; wb=1-fz; wc=1-fx; we=fx+fz-1; }
@@ -21399,7 +21408,8 @@ const SWARD=(()=>{
   const _sg=[]; let sgN=0;
   function sig(ex,ez){ const a=Math.floor((ex-SW_R-3)/C), b=Math.floor((ex+SW_R+3)/C), c=Math.floor((ez-SW_R-3)/C), e=Math.floor((ez+SW_R+3)/C); let n=0, same=true;
     for (let kz=c;kz<=e;kz++) for (let kx=a;kx<=b;kx++){ const ch=chunks.get(key(kx,kz)), v=ch&&ch.lod===0?ch:null; if (_sg[n]!==v){ _sg[n]=v; same=false; } n++; }
-    if (n!==sgN){ sgN=n; same=false; } if (!same) sgV++; return sgV; }
+    if (n!==sgN){ sgN=n; same=false; } if ((CAMP.v||0)!==sgCamp){ sgCamp=CAMP.v||0; same=false; } if (!same) sgV++; return sgV; }
+  let sgCamp=0;   // (a camp pitched or struck lays the tufts out afresh)
   let sgV=0;
   function update(dt,wdt){
     _e.copy(camera.position).add(ORIGIN); const sp=dt>0?Math.hypot(_e.x-last.x,_e.z-last.z)/dt:0; last.copy(_e); since+=dt;
