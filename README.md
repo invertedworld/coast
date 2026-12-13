@@ -77,6 +77,7 @@ The About box (from the help panel) credits the work of others that the game use
 - The night sky: the Milky Way panorama by [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0 (`sky/LICENSE`).
 - [three.js](https://threejs.org) r160, MIT licence; the copy served with the published game carries its licence (`vendor/three/LICENSE`).
 - The type: [Marcellus](https://fonts.google.com/specimen/Marcellus) by Brian J. Bonislawsky and [Alegreya Sans](https://github.com/huertatipografica/Alegreya-Sans) by Huerta Tipográfica, SIL Open Font License 1.1; the copies served with the published game carry the licence (`fonts/OFL.txt`).
+- The sounds were all made with ElevenLabs (see [Sound](#sound)), and need no credit.
 - Techniques followed, with no code taken: the waves out at sea follow the ocean renderer [Atlantis](https://github.com/Noniv/atlantis) by Noniv, and the flames of a campfire follow [Stylized 3D Fire and Smoke](https://godotshaders.com/shader/stylized-3d-fire-and-smoke/) on Godot Shaders.
 
 ## Running the program
@@ -927,6 +928,8 @@ Butterflies, bees, moths, swifts, wall lizards and rock crabs live about the pla
 - **Debug.** `window.__village.SWARD` holds the sward (`on`, `count`, the time of its last building in `ms`); `GFX` and `setGfx(key,on)` hold and set the five switches of detail, `FERRY_INT_GEO` is the ferry's saloon, and `LEAF` holds the leaves' sheet (`canvas`, `tex`) and material. `window.__village.FAUNA` holds the habitat, the modules (`mods`), `stats()` and a switch (`calm`) that puts the player out of the creatures' reach for automated checks.
 
 ## Sound
+
+Every sound in `sounds/` was made by Mark Hammond with ElevenLabs's sound generator; none is taken from another project or library of recordings.
 
 ### Engine
 
