@@ -8640,8 +8640,9 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
     ${CLOUD_GLSL}${CLOUD_SKY_GLSL}${NIGHT_SKY_GLSL}${AURORA_GLSL}
     void main(){
       // (ye: the height above the visible horizon; from high ground the haze at the foot of the sky is wholly the haze's
-      // own colour at the horizon, where the sea is lost in the same haze)
-      vec3 d=normalize(vDir); float y=d.y, ye=y+uSkyDip, yc=ye-0.04*smoothstep(0.0,0.03,uSkyDip);
+      // own colour at the horizon, where the sea is lost in the same haze, and at night the haze rises higher the higher
+      // the eye, so that the dark sky gives way to it gradually above the horizon)
+      vec3 d=normalize(vDir); float y=d.y, ye=y+uSkyDip, yc=(ye-0.04*smoothstep(0.0,0.03,uSkyDip))/(1.0+4.0*uSkyDip*uNight);
       vec3 c = yc>0.12 ? mix(uMid,uTop,clamp((yc-0.12)/0.6,0.0,1.0)) : mix(uHor,uMid,clamp((yc+0.04)/0.16,0.0,1.0));
       float sd=max(dot(d,uSun),0.0);
       c += uSunCol*(pow(sd,900.0)*6.0 + pow(sd,12.0)*0.35 + pow(sd,3.0)*0.12*(1.0-uDay));
@@ -8660,6 +8661,9 @@ const sky=new THREE.Mesh(ORBITAL?new THREE.SphereGeometry(500,64,32):new THREE.S
         vec4 cl=cloudBase(c,cameraPosition.xz+d.xz*t,t,y,sd,uSun.y,exp(-t/16000.0),d.xz/max(y,0.03)); c=mix(c,cl.rgb,cl.a); }
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
+      // at night, at the horizon the sky is the haze's colour as the scenery lost in the haze shows it, which is not tone
+      // mapped, so that the sea and the land far off meet the dark sky without an edge; it gives way to the sky's own above
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,uHor,(1.0-smoothstep(0.02,0.16,yc))*uNight);
       #include <colorspace_fragment>
     }`}));
 sky.renderOrder=-1; world.add(sky);
