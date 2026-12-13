@@ -19449,15 +19449,89 @@ function createCamp(opts={}){
     put(G.log,new THREE.Matrix4().compose(V(0,fy+0.01,0),q,V(0.72,0.04,0.72)),hex('#4a4440'),0); }
   // two logs lying across each other on the ash, and over them logs leaning together, their feet in the ash, their
   // tops meeting over the middle and charred
-  for (const a of [0.5,2.1]){ const c=Math.cos(a)*0.3, s=Math.sin(a)*0.3, k=a>1?0.07:0; rod(V(-c,gAt(-c,-s)+0.06+k,-s),V(c,gAt(c,s)+0.06+k,s),0.05,hex('#4a3626')); }
+  /* a log from a to b of radius r: a round of bark of n faces in rings along its length, a little out of round, tapering
+     towards b, the bark's faces in light and dark furrows, and each sawn end showing its rim of bark, pale wood and a
+     darker heart. opts: char, the part towards b that is burnt black, with a glowing edge where the burning stops;
+     capA, capB, false to leave an end open (where it is buried in the ash); taper, the radius at b against that at a */
+  const LOG_CUT=hex('#c9a273'), LOG_HEART=hex('#a47a4c'), LOG_CHAR=hex('#211b18'), LOG_GLOW=hex('#8a3014');
+  const logR=(a,b,r,bark,o={})=>{ const d=b.clone().sub(a), L=d.length(), ax=d.clone().multiplyScalar(1/L);
+    const u=new THREE.Vector3().crossVectors(ax,Math.abs(ax.y)<0.9?V(0,1,0):V(1,0,0)).normalize(), w=new THREE.Vector3().crossVectors(ax,u);
+    const taper=o.taper??0.9, ch=o.char||0, ov=0.03+R()*0.03, ph=R()*6;
+    // the bark is cut by furrows about every 4 cm round, which wander along the log and are deeper in some places than
+    // others; the log swells and narrows a little along its length, its ends are sawn a little out of
+    // square, and it has a few knots, each a swelling of the bark round a dark scar. It is built with four vertices
+    // to a furrow, and shaded from the slope of its own surface
+    const K=Math.max(4,Math.round(Math.PI*2*r/0.042)), n=4*K, ns=Math.max(o.segs||2,Math.round(L/0.04)), s1=R()*9, s2=R()*9, s3=R()*9, s4=R()*9;
+    const bu=0, bw=0;   // (the log is straight)
+    const knots=[]; for (let q=0,nk=o.knots??Math.round(L*(2+R()*3)*(r>0.08?1.4:1));q<nk;q++) knots.push({t:0.12+R()*0.76, th:R()*Math.PI*2, s:r*(0.14+R()*0.14), h:0.06+R()*0.06});
+    const cutU=(R()-0.5)*0.25, cutW=(R()-0.5)*0.25;
+    const base=(t,th)=>r*lerp(1,taper,t)*(1+ov*Math.cos(2*th+ph))*(1+0.05*Math.sin(t*L*5+s3)+0.03*Math.sin(t*L*13+s4+th));
+    const furrow=(t,th)=>{ const f=0.5+0.5*Math.cos(K*th+0.9*Math.sin(t*L*9+s1)+0.5*Math.sin(t*L*23+s2+th*3)); return (0.06+0.06*(0.5+0.5*Math.sin(t*L*6+th*2+s4)))*f*f*f; };
+    const knot=(t,th)=>{ let k=0, sc=0; for (const q of knots){ let dth=th-q.th; dth-=Math.round(dth/(Math.PI*2))*Math.PI*2;
+        const dd=Math.hypot((t-q.t)*L,dth*r)/q.s; if (dd<2.2){ k+=q.h*Math.exp(-dd*dd*1.5)-0.06*Math.exp(-dd*dd*12); sc=Math.max(sc,Math.exp(-dd*dd*5)); } } return [k,sc]; };
+    const surf=(t,th,out)=>{ const cs=Math.cos(th), sn=Math.sin(th), bend=Math.sin(Math.PI*t), [k]=knot(t,th);
+      const rr=base(t,th)*(1-furrow(t,th)*(1-Math.min(1,k*6)))+r*k;
+      const end=t<=0?-1:t>=1?1:0, cut=end?r*(cutU*cs+cutW*sn):0;
+      return out.copy(a).addScaledVector(ax,L*t+cut).addScaledVector(u,bend*bu+cs*rr).addScaledVector(w,bend*bw+sn*rr); };
+    const _p=V(0,0,0), _q=V(0,0,0), _t1=V(0,0,0), _t2=V(0,0,0);
+    const ring=[]; for (let i=0;i<=ns;i++){ const t=i/ns, row=[], nr=[], cl=[], bend=Math.sin(Math.PI*t);
+      const c=a.clone().addScaledVector(ax,L*t).addScaledVector(u,bend*bu).addScaledVector(w,bend*bw);
+      for (let j=0;j<n;j++){ const th=j/n*Math.PI*2, er=u.clone().multiplyScalar(Math.cos(th)).addScaledVector(w,Math.sin(th));
+        const p=surf(t,th,V(0,0,0)); row.push(p);
+        _t1.subVectors(surf(t,th+0.004,_p),surf(t,th-0.004,_q)); const t0=Math.max(0,t-0.004/L*4), t1=Math.min(1,t+0.004/L*4);
+        _t2.subVectors(surf(t1===1&&t<1?Math.min(t1,0.9999):t1,th,_p),surf(t0===0&&t>0?Math.max(t0,0.0001):t0,th,_q));
+        const nn=new THREE.Vector3().crossVectors(_t1,_t2).normalize(); if (nn.dot(er)<0) nn.negate(); nr.push(nn);
+        const [k,sc]=knot(t,th), hole=furrow(t,th)/0.12*(1-Math.min(1,k*6));
+        let col=bark.clone().multiplyScalar((1.1-0.9*hole)*(0.86+R()*0.22)*(1-0.55*sc));
+        if (ch>0){ const e=1-ch; if (t>e+0.1) col=LOG_CHAR.clone().multiplyScalar((1-0.5*hole)*(0.85+R()*0.35)); else if (t>e-0.02) col=R()<0.4?LOG_GLOW.clone().lerp(LOG_CHAR,R()*0.5):LOG_CHAR.clone().lerp(bark,0.25); else if (t>e-0.2) col.lerp(LOG_CHAR,0.5); }
+        cl.push(col); } ring.push({c,row,nr,cl}); }
+    // a smooth-shaded triangle, with a normal and a colour at each corner
+    const triS=(p,q,s,np,nq,ns_,cp,cq,cs)=>{ P.push(p.x,p.y,p.z,q.x,q.y,q.z,s.x,s.y,s.z); N.push(np.x,np.y,np.z,nq.x,nq.y,nq.z,ns_.x,ns_.y,ns_.z);
+      Cc.push(cp.r,cp.g,cp.b,cq.r,cq.g,cq.b,cs.r,cs.g,cs.b); S.push(0,0,0); };
+    // which way round (j, j+1) runs when seen from outside
+    _c.subVectors(ring[0].row[1],ring[0].row[0]).cross(_b.subVectors(ring[1].row[0],ring[0].row[0])); const fwd=_c.dot(ring[0].nr[0])>0;
+    for (let i=0;i<ns;i++){ const A=ring[i], B=ring[i+1];
+      for (let j=0;j<n;j++){ const j1=(j+1)%n;
+        if (fwd){ triS(A.row[j],A.row[j1],B.row[j1],A.nr[j],A.nr[j1],B.nr[j1],A.cl[j],A.cl[j1],B.cl[j1]); triS(A.row[j],B.row[j1],B.row[j],A.nr[j],B.nr[j1],B.nr[j],A.cl[j],B.cl[j1],B.cl[j]); }
+        else { triS(A.row[j],B.row[j1],A.row[j1],A.nr[j],B.nr[j1],A.nr[j1],A.cl[j],B.cl[j1],A.cl[j1]); triS(A.row[j],B.row[j],B.row[j1],A.nr[j],B.nr[j],B.nr[j1],A.cl[j],B.cl[j],B.cl[j1]); } } }
+    // a triangle turned to face away from the point m (flat-shaded, for the sawn ends)
+    const face=(p,q,s,col,m)=>{ _c.subVectors(q,p).cross(_b.subVectors(s,p)); if (_c.dot(_a.subVectors(p,m))>=0) tri(p,q,s,col); else tri(p,s,q,col); };
+    // a sawn end, a few millimetres in from the end of the bark: the rim of bark, then the growth rings of the wood,
+    // pale early wood and darker late wood by turns, each ring a little uneven, closing on a dark heart; a burnt end
+    // is black throughout
+    const cap=(k,sgn,burnt)=>{ const {c,row}=ring[k], cc=c.clone().addScaledVector(ax,-sgn*0.003), m=c.clone().addScaledVector(ax,-sgn);
+      // the wood within the bark is drawn as true circles about the heart, in the plane of the cut
+      const R0=r*lerp(1,taper,k/ns)*(1-ov)*0.88, nRing=burnt?1:Math.max(4,Math.round(r/0.011)), fr=[];
+      for (let q=0;q<=nRing;q++) fr.push((1-q/(nRing+1))*(q?1+(R()-0.5)*0.25/(nRing+1):1));
+      const circ=f=>row.map((p,j)=>{ const th=j/n*Math.PI*2, cs=Math.cos(th), sn=Math.sin(th);
+        return cc.clone().addScaledVector(u,cs*R0*f).addScaledVector(w,sn*R0*f).addScaledVector(ax,R0*f*(cutU*cs+cutW*sn)); });
+      const rings=[row,...fr.map(circ)];
+      const late=LOG_HEART.clone().lerp(LOG_CUT,0.35);
+      for (let q=0;q<rings.length;q++){ const o0=rings[q], o1=rings[q+1];
+        const col=burnt?LOG_CHAR.clone().multiplyScalar(0.9+R()*0.3):q===0?bark.clone().multiplyScalar(0.62):(q%2?LOG_CUT:late).clone().multiplyScalar(0.95+R()*0.1).lerp(LOG_HEART,q/rings.length*0.5);
+        for (let j=0;j<n;j++){ const j1=(j+1)%n; if (o1){ face(o0[j],o0[j1],o1[j1],col,m); face(o0[j],o1[j1],o1[j],col,m); } else face(o0[j],o0[j1],cc,burnt?col:LOG_HEART.clone().multiplyScalar(0.8),m); } } };
+    if (o.capA!==false) cap(0,-1,false); if (o.capB!==false) cap(ns,1,ch>0);
+    return {ax,u,w,at:t=>a.clone().addScaledVector(ax,L*t)}; };
+  // two logs lying across each other on the ash, burnt through in the middle
+  for (const a of [0.5,2.1]){ const c=Math.cos(a)*0.3, s=Math.sin(a)*0.3, k=a>1?0.07:0;
+    const A=V(-c,gAt(-c,-s)+0.06+k,-s), B=V(c,gAt(c,s)+0.06+k,s), M0=A.clone().lerp(B,0.5);
+    logR(A,M0,0.05,hex('#4f3a28'),{char:0.55,n:12,segs:3,taper:0.85}); logR(B,M0,0.05,hex('#4f3a28'),{char:0.55,n:12,segs:3,taper:0.85}); }
+  // over them, split and round logs leaning together, their feet in the ash and their tops meeting over the middle, charred
   const nlog=5;
   for (let i=0;i<nlog;i++){ const a=i/nlog*Math.PI*2+0.3+R()*0.3, rf=0.27+R()*0.04, ht=0.4+R()*0.08, rad=0.035+R()*0.012;
-    const F=V(Math.cos(a)*rf,gAt(Math.cos(a)*rf,Math.sin(a)*rf)+0.04,Math.sin(a)*rf), Tp=V(-Math.cos(a)*0.04,fy+ht*0.72,-Math.sin(a)*0.04), Mid=F.clone().lerp(Tp,0.62);
-    rod(F,Mid,rad,hex('#6a4a30').multiplyScalar(0.85+R()*0.3)); rod(Mid,Tp,rad*0.95,hex('#2a2320')); }
-  // a log beside the fire to sit on, lying across the line to the fire, and a few more stacked by it
+    const F=V(Math.cos(a)*rf,gAt(Math.cos(a)*rf,Math.sin(a)*rf)+0.02,Math.sin(a)*rf), Tp=V(-Math.cos(a)*0.04,fy+ht*0.72,-Math.sin(a)*0.04);
+    logR(F,Tp,rad,hex('#6a4a30').multiplyScalar(0.85+R()*0.3),{char:0.4+R()*0.12,n:12,segs:5,taper:0.75,capA:false}); }
+  // a log beside the fire to sit on, lying across the line to the fire, with the stub of a lopped branch, and a small
+  // stack of firewood by the fire
   const lx=-1.15, lz=0.55, la=Math.atan(lx/lz), ly=gAt(lx,lz), lr=0.14, ld=V(Math.cos(la),0,-Math.sin(la)).multiplyScalar(0.55);
-  { const A=V(lx,0,lz).sub(ld), B=V(lx,0,lz).add(ld); A.y=gAt(A.x,A.z)+lr-0.02; B.y=gAt(B.x,B.z)+lr-0.02; rod(A,B,lr,hex('#7a5a3c')); }
-  for (const [x,z,y] of [[1.1,0.62,0.06],[1.17,0.75,0.06],[1.13,0.68,0.15]]){ const d=V(Math.cos(1.22),0,-Math.sin(1.22)).multiplyScalar(0.31), A=V(x,0,z).sub(d), B=V(x,0,z).add(d); A.y=gAt(A.x,A.z)+y; B.y=gAt(B.x,B.z)+y; rod(A,B,0.055,hex('#6e5136')); }
+  { const A=V(lx,0,lz).sub(ld), B=V(lx,0,lz).add(ld); A.y=gAt(A.x,A.z)+lr-0.02; B.y=gAt(B.x,B.z)+lr-0.02;
+    const S=logR(A,B,lr,hex('#6f5238'),{n:24,segs:6,taper:0.92}), o=S.at(0.68), dir=S.w.clone().multiplyScalar(0.8).addScaledVector(S.u,0.6).normalize();
+    logR(o.clone().addScaledVector(dir,lr*0.7),o.clone().addScaledVector(dir,lr+0.05),0.032,hex('#6f5238'),{segs:1,taper:0.9,capA:false,knots:0}); }
+  { const da=1.22, d=V(Math.cos(da),0,-Math.sin(da)), p=V(Math.sin(da),0,Math.cos(da)), cx=1.13, cz=0.68, hl=0.3, rw=0.052;
+    const stack=[[-1,0],[0,0],[1,0],[-0.5,1],[0.5,1],[0,2]];
+    for (const [k,row] of stack){ const off=k*2.05*rw+(R()-0.5)*0.01, sl=(R()-0.5)*0.06, y=rw+row*rw*1.75;
+      const C=V(cx,0,cz).addScaledVector(p,off).addScaledVector(d,sl), A=C.clone().addScaledVector(d,-hl), B=C.clone().addScaledVector(d,hl);
+      A.y=gAt(cx,cz)+y; B.y=gAt(cx,cz)+y; logR(A,B,rw*(0.92+R()*0.14),hex('#6e5136').multiplyScalar(0.9+R()*0.2),{n:16,segs:2,taper:0.95}); } }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); geo.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3)); geo.setAttribute('surf',new THREE.Float32BufferAttribute(S,1));
