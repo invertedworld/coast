@@ -133,6 +133,11 @@ kbd{font:500 .76rem/1 var(--font-body);background:var(--plaster);color:var(--ink
 .tmenu header h2{margin:0;font:400 1.35rem/1 var(--font-display)}
 .tmenu header button{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:var(--plaster);display:grid;place-items:center}
 .tmenu header svg{width:24px;height:24px}
+.tmenu .ttabs{display:flex;gap:2px;margin:0 -6px 4px;border-bottom:1px solid var(--line);position:sticky;top:calc(-12px - env(safe-area-inset-top));background:var(--panel);z-index:1}
+.tmenu .ttabs button{flex:1 1 auto;font:inherit;font-size:.7rem;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--plaster-dim);background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:6px 4px 10px;min-height:44px}
+.tmenu .ttabs button[aria-selected=true]{color:var(--plaster);border-bottom-color:var(--verdigris)}
+.tmenu .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.tmenu .foot button{min-height:44px;padding:6px 16px;border-radius:4px;border:1px solid var(--line);background:rgba(245,233,215,.08);color:var(--plaster);font:inherit}
 .tmenu h3{margin:16px 0 8px;font-size:.72rem;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--verdigris)}
 .tmenu .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
 .tmenu .grid button{min-height:46px;padding:6px 8px;border-radius:4px;border:1px solid var(--line);background:rgba(245,233,215,.08);color:var(--plaster);
@@ -5010,12 +5015,14 @@ function flValerian(gb,M,R){ FL_KIND='valerian'; const F=flB(gb,M,R), {V}=F, col
     let p0=p, rot=R()*3; for (let k=1;k<=3;k++){ const p1=at(k/3); F.rod(p0,p1,0.007,lf); if (k<3) for (const sd of [0,Math.PI]) F.blade(p1,V(Math.cos(rot+sd),0.4,Math.sin(rot+sd)),FL_UP,0.08,FL_W.lance,lf,{seg:2,fold:0.3,droop:0.3}); rot+=Math.PI/2; p0=p1; }
     F.head(at(1),0.03,9,col,0.018); } }
 // a patch of wild flowers r metres across at a point on the ground: poppies, white and yellow daisies, borage, grass
-function flWild(gb,M,R,r,hAt){ FL_KIND='wild'; const F=flB(gb,M,R), {V}=F, grass=[hex('#7f9445'),hex('#8f9a53'),hex('#6f8a3c')];
+// (dens multiplies the number of flowers; the banks of towns are sown FL_TOWN() times as thickly as open country: 1.6, or 0.8 on a phone)
+const FL_TOWN=()=>MOBILE?0.8:1.6;
+function flWild(gb,M,R,r,hAt,dens=1){ FL_KIND='wild'; const F=flB(gb,M,R), {V}=F, grass=[hex('#7f9445'),hex('#8f9a53'),hex('#6f8a3c')];
   const at=()=>{ const t=R()*6.283, q=Math.sqrt(R())*r, x=Math.cos(t)*q, z=Math.sin(t)*q; return [x,hAt(x,z),z,q/r]; };
   if (gb.lod>0) return;
   for (let i=0;i<Math.round(r*r*12);i++){ const [x,y,z]=at(), col=pick(R,grass); for (let k=0;k<4;k++){ const a=R()*6.283, l=0.08+R()*0.14, lean=0.3+R()*0.5, w=0.012, s=V(-Math.sin(a)*w,0,Math.cos(a)*w);
     F.tri(V(x,y,z).add(s),V(x,y,z).sub(s),V(x+Math.cos(a)*lean*l,y+l,z+Math.sin(a)*lean*l),shade(col,R,0.1)); } }
-  const N=Math.round(r*r*26);
+  const N=Math.round(r*r*26*dens);
   for (let i=0;i<N;i++){ const [x,y,z,e]=at(); if (R()<e*e*0.6) continue; const q=R(), tilt=()=>V((R()-0.5)*0.6,1,(R()-0.5)*0.6), h=q<0.34?0.14+R()*0.14:q<0.62?0.08+R()*0.1:0.15+R()*0.12, top=V(x+(R()-0.5)*0.08,y+h,z+(R()-0.5)*0.08);
     F.rod(V(x,y,z),top,0.006,FL_STEM);
     if (q<0.34){ if (R()<0.4){ const a=R()*6.283; for (let k=0;k<3;k++) F.blade(V(x,y+0.01,z),V(Math.cos(a+k*2.1),0.25,Math.sin(a+k*2.1)),FL_UP,0.09,FL_W.cut,FL_LEAF.poppy,{seg:3,fold:0.2,droop:0.15}); }
@@ -6096,6 +6103,22 @@ function buildStation(gb,ch,R,S){
     for (let x=S.x-40; x<S.x+40-0.01; x+=2){ const xb=Math.min(x+2,S.x+40), hA=stHalf(S,x), hB=stHalf(S,xb);
       const [ax,az]=at(x,sd*(hA+ST_EDGE+0.1-TH/2)), [bx,bz]=at(xb,sd*(hB+ST_EDGE+0.1-TH/2)), [gxa,gza]=at(x,sd*(hA+ST_EDGE+0.6)), [gxb,gzb]=at(xb,sd*(hB+ST_EDGE+0.6));
       const ya=railY(x)-0.2, yb=railY(xb)-0.2, ta=heightAt(gxa,gza)+0.1, tb=heightAt(gxb,gzb)+0.1;
+      // where the ground falls away from the yard's edge instead, more than 1.2 m within 5 m of it, the edge is a parapet
+      // (along the widened yard, not the ordinary bed at its ends):
+      // a wall of stone from below the ground to 0.1 m above the yard, its face on the yard's edge, with a coping and an
+      // iron railing on it; open where a street meets the edge at the yard's level
+      { const [oxa,oza]=at(x,sd*(hA+5)), [oxb,ozb]=at(xb,sd*(hB+5)), oa=heightAt(oxa,oza), ob=heightAt(oxb,ozb);
+        if (Math.min(hA,hB)>5 && Math.max(ya-oa,yb-ob)>1.2){ pend=null;
+          const [pa,pz_a]=at(x,sd*(hA+0.25)), [pb,pz_b]=at(xb,sd*(hB+0.25)), [ma,mz]=at((x+xb)/2,sd*((hA+hB)/2+0.25));
+          // (a street that meets the edge at the yard's level; one that passes below it does not open the parapet)
+          const [qa,qz]=at((x+xb)/2,sd*((hA+hB)/2+1.5));
+          if ((roadDist(ma,mz)<1.6 || roadDist(pa,pz_a)<1.0 || roadDist(pb,pz_b)<1.0) && Math.abs(heightAt(qa,qz)-(ya+yb)/2)<0.8) continue;
+          const A=ya+0.1, B=yb+0.1, lo=Math.min(oa,ob,ya,yb)-0.8;
+          shearBox(gb,pa,pz_a,A,pb,pz_b,B,Math.max(A,B)-lo,0.5,stone,SS);
+          shearBox(gb,pa,pz_a,A+0.1,pb,pz_b,B+0.1,0.12,0.62,C_.trim,0);
+          ironRail(gb,ch,pa,pz_a,A+0.1,pb,pz_b,B+0.1,true);
+          const L=Math.hypot(pb-pa,pz_b-pz_a); ch.obbs.push({x:(pa+pb)/2,z:(pz_a+pz_b)/2,hw:0.25,hd:L/2+0.02,rot:Math.atan2(pb-pa,pz_b-pz_a),top:Math.max(A,B)+1.1});
+          pend=[pb,pz_b,B+0.1]; continue; } }
       if (Math.max(ta-ya,tb-yb)<ST_WALL+0.1){ flush(); continue; }
       const A=Math.max(ta,ya+0.3), B=Math.max(tb,yb+0.3), lo=Math.min(ya,yb)-0.8;
       shearBox(gb,ax,az,A,bx,bz,B,Math.max(A,B)-lo,TH,stone,SS);
@@ -7281,7 +7304,10 @@ function genChunk(cx,cz,lod=0){
         // edge beside its steps is left open over the drop)
         if (ch.alleys.some(A=>Math.abs(alleyS(A,wx,wz))<A.hw) && (streetTread(wx,wz,0.6)??-1e9)>P.level-0.6) continue;
         if (galAt(a)){ R(); continue; }   // (its stone's draw kept, so that the rest of the square is as before)
-        const bot=baseH(P.x+Math.cos(a)*(P.r+2.4),P.z+Math.sin(a)*(P.r+2.4))-0.8-P.level;
+        // its foot 0.8 m under the lowest ground just outside it, the hillside's or the ground levelled lower than it (a
+        // street, the railway's bed), so that where the ground was cut away the wall still reaches it
+        let gm=Infinity; for (const q of [1.6,2.4,3.2,4.2]){ const gx=P.x+Math.cos(a)*(P.r+q), gz=P.z+Math.sin(a)*(P.r+q); gm=Math.min(gm,baseH(gx,gz),heightAt(gx,gz),heightAtExact(gx,gz)); }
+        const bot=gm-0.8-P.level;
         gb.add(T.box, mat(wx,bot,wz,seg,-bot+0.1,0.6,rot), shade(C_.stone,R,0.03), bot, SS);
         (ch.belv||(ch.belv={P,nseg,segs:new Set()})).segs.add(i);
         if (da<gapHalf) continue;
@@ -7658,6 +7684,24 @@ function genChunk(cx,cz,lod=0){
       else flWild(gb,M,RF,r,(lx,lz)=>heightAt(x+lx,z+lz)-h);
       (ch.plants||(ch.plants=[])).push({kind:lav?'lavender':'wild',x,y:h,z}); made++; }
   }
+  /* --- flowers on the grass banks of a town, on their own random sequence: up to twenty-four patches of poppies, daisies
+     and borage on ground that slopes 0.3 to 2.5 (as far as the grass goes), clear of the streets, the alleys, the square, the railway, the
+     buildings and the walls --- */
+  if (gb.lod===0 && isVillage(cx,cz)){
+    const RF=rng(Math.floor(hash(cx,cz,9303)*4294967296)), P=ch.piazza;
+    let made=0;
+    for (let t=0;t<260 && made<24;t++){ const r=0.8+RF()*0.8, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
+      if (h<1.2 || coveShaped(x,z)) continue;
+      const sl=Math.hypot(heightAt(x+0.5,z)-heightAt(x-0.5,z),heightAt(x,z+0.5)-heightAt(x,z-0.5));
+      if (sl<0.3 || sl>2.5) continue;
+      if (roadDist(x,z)<r+0.6 || ch.alleys.some(A=>Math.abs(alleyS(A,x,z))<A.hw+r+0.4) || railPerp(x,z)<r+3.8) continue;
+      if (P && Math.hypot(x-P.x,z-P.z)<P.r+r+1.4) continue;
+      if (ch.place.some(o=>obbCircleDist(o,x,z)<r+0.2) || ch.obbs.some(o=>obbCircleDist(o,x,z)<r+0.3) || ch.circles.some(c=>Math.hypot(c.x-x,c.z-z)<c.r+r)) continue;
+      if (ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r+r) continue;
+      const M=new THREE.Matrix4().makeTranslation(x,h-gb.oy,z);
+      flWild(gb,M,RF,r,(lx,lz)=>heightAt(x+lx,z+lz)-h,FL_TOWN());
+      (ch.plants||(ch.plants=[])).push({kind:'wild',x,y:h,z}); made++; }
+  }
   /* --- seaward parapet along the coastal road (crParapet) --- */
   for (const sd of SIDES) for (let x=x0+0.75; x<x0+C; x+=1.5){
     const zr=coastRoadZ(sd,x); if (zr<z0||zr>=z0+C) continue;
@@ -8003,7 +8047,10 @@ function genChunk(cx,cz,lod=0){
     if (rd<0.6 && h>0.3){ const t=clamp((0.6-rd)/1.2,0,1); const country=COUNTRY.has(ch.kind);
       cA.lerp((country?DIRT:C_.road).clone().multiplyScalar(0.94+n2*0.1),t); cob=country?t*0.12:t; if (!country) pv=t; gG*=1-t; }
     { const dr=railPerp(x,z); if (dr<3.4 && h>0.3 && railState(x)!=='tunnel'){ const t=clamp((3.4-dr)/1.2,0,1); cA.lerp(GRAVEL,t); cob*=1-t; pv*=1-t; gG*=1-t; }
-      else if (dr<16 && stationNear(x,38)){ cA.lerp(C_.piazza,0.85); flag=1; cob=0; pv=Math.max(pv,0.85); gG=0; quay=Math.round(stationNear(x,38).x)+0.5; } }
+      // a station's forecourt is paved only where the ground is nearly level and within about a metre and a half of the
+      // track's height; the banks and cuttings beside it keep their grass, where they had been paved like a sheet
+      else if (dr<16 && stationNear(x,38)){ const t=(1-smooth((slope-0.15)/0.2))*(1-smooth((Math.abs(h-railY(x))-1.5)/1.0));
+        if (t>0){ cA.lerp(C_.piazza,0.85*t); flag=t; cob*=1-t; pv=Math.max(pv,0.85*t); gG*=1-t; quay=Math.round(stationNear(x,38).x)+0.5; } } }
     if (ch.field){ const [lu,lv]=obbLocal(ch.field,x,z); if (Math.abs(lu)<ch.field.hw && Math.abs(lv)<ch.field.hd){ cA.copy(((Math.floor(lu/1.4)%2)+2)%2?FIELD_A:FIELD_B); cob=0; pv=0; gG=0; } }
     if (COUNTRY.has(ch.kind) && ch.kind!=='coast' && ch.kind!=='mount' && rd>0.6){ const d=vnoise(x*0.05,z*0.05,991); cA.lerp(d>0.55?LIMESTONE:DRYGRASS,ch.kind==='rocky'?0.45:0.3); if (d>0.55){ const t=smooth((d-0.55)/0.08)*(ch.kind==='rocky'?0.7:0.45); gR=Math.max(gR,t); gG*=1-t; } }
     // the paving fades into the ground beyond the square's edge, under the houses round it; where a belvedere's wall
@@ -8013,7 +8060,10 @@ function genChunk(cx,cz,lod=0){
       if (dd<P.r+1.2 || walled){ const t=walled?1:clamp((P.r+1.2-dd)/1.5,0,1); cA.lerp(C_.piazza.clone().multiplyScalar(0.96+n2*0.06),t); if (P.small) cob=Math.max(cob,t); else { flag=t; cob*=1-t; } pv=Math.max(pv,t); gG*=1-t; } }
     for (const sd of SIDES){ const HB=harbourAt(sd,x); if (HB){ const sh=hbS(HB,x,z); if (sh>=-0.3 && sh<9.5 && Math.abs(x-HB.x)<HB.W/2+3){ const t=clamp((9.5-sh)/1.5,0,1); cA.lerp(C_.piazza,t); flag=Math.max(flag,t); cob=0; pv=Math.max(pv,t); gG*=1-t; quay=Math.round(HB.x)+sd*0.25; } } }
     if (ch.garden){ const [lu,lv]=obbLocal(ch.garden,x,z); if (Math.abs(lu)<ch.garden.hw-0.4 && Math.abs(lv)<ch.garden.hd-0.4){ cA.copy(C_.grass).lerp(C_.grass2,n1); cob=0; pv=0; gG=1; gR=0; } }
-    if (slope>0.75){ const t=clamp((slope-0.75)*1.6,0,0.85)*(1-cob)*(1-basinIn(x,z)); cA.lerp(C_.rock,t); gR=Math.max(gR,t); gG*=1-t; }
+    // in a town the banks are grass: unpaved ground sloping more than 0.25 turns green, wholly from 0.55
+    if (!COUNTRY.has(ch.kind) && pv<1 && slope>0.25 && h>1.2){ const t=smooth((slope-0.25)/0.3)*0.8*(1-pv)*(1-cob); cA.lerp(_gMt.copy(C_.grass).lerp(C_.grass2,n1),t); gG=Math.max(gG,t); gS*=1-t; }
+    // (bare rock shows on ground sloping more than 0.75, or in a town, whose banks are grass, more than 2.5)
+    { const r0=COUNTRY.has(ch.kind)?0.75:2.5; if (slope>r0){ const t=clamp((slope-r0)*1.6,0,0.85)*(1-cob)*(1-basinIn(x,z)); cA.lerp(C_.rock,t); gR=Math.max(gR,t); gG*=1-t; } }
     // the mountain's garrigue, maquis and rock colour the ground high up, but not its paving: a square, a street or a
     // station's forecourt keeps its stone at any height
     if (hr>120 && pv<1){ mtTint(_gMt.copy(cA),hr,slope,n1,vnoise(x*0.025,z*0.025,995)); cA.lerp(_gMt,1-pv);
@@ -8501,7 +8551,8 @@ const NIGHT_SKY_GLSL=STARS_GLSL+`
       // the star field turns about the same axis as the sun and moon
       float cr=cos(rot_), sr=sin(rot_); vec3 ds=vec3(d.x, d.y*cr+d.z*sr, -d.y*sr+d.z*cr);
       // (equatorial coordinates: the pole along -x, and the equator's zero turned towards +y)
-      a += starsAt(vec3(ds.y,-ds.z,-ds.x),log2(sz_))*nt_*smoothstep(0.02,0.25,d.y);
+      // the moon's whole disc, its dark part included, hides the stars behind it
+      a += starsAt(vec3(ds.y,-ds.z,-ds.x),log2(sz_))*nt_*smoothstep(0.02,0.25,d.y)*(1.0-disc);
       return a; }
 `;
 // the aurora, read by the sky and by the sea's reflection from a picture of the northern sky (AURORA, below): across
@@ -9962,7 +10013,9 @@ surfMat.uniforms.uTime=seaUniforms.uTime; fountMat.uniforms.uTime=seaUniforms.uT
    so 0.65 m at 6 m/s and 1.5 m at 9 m/s). A change of wind direction brings up a second set of components at the
    new direction while the first dies away, so the waves never swing across the whole sea at once. The swell is
    three long components. Each component is drawn only where the mesh is fine enough to carry it (four or more
-   vertices to a wavelength), so the distant sea keeps its long waves and does not shimmer. Near the shore the
+   vertices to a wavelength), so the distant sea keeps its long waves and does not shimmer; the shader draws the
+   rest in the slope of each pixel until they are finer than the pixel, and then counts their slope as roughness,
+   which spreads the sun's glitter into a path. Near the shore the
    waves grow and steepen as the water shoals, and break into surf; behind the mole and in the lee of the land
    they are smaller.
 
@@ -10096,11 +10149,11 @@ function createSea(parent, opts={}){
   U.uSpc.value=spcF;
   const mat=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{}]),fog:true,transparent:true,depthWrite:true,side:THREE.DoubleSide,
     vertexShader:`${GLSL}
-      varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ;
+      varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ, vP0;
       #include <fog_pars_vertex>
       void main(){
         vec3 wp=(modelMatrix*vec4(position,1.0)).xyz; vec2 q0=wp.xz+uOff.xz; vec3 dp, nr; float fo, swl; seaSurf(q0,dp,nr,fo,swl);
-        vec3 fa=seaField(q0); vec3 p=wp+dp; vP=p; vN=nr; vFold=fo; vDepth=fa.z+uLevel; vWf=fa.y; vSwl=swl; vH=dp.y; vQ=q0+dp.xz;
+        vec3 fa=seaField(q0); vec3 p=wp+dp; vP=p; vN=nr; vFold=fo; vDepth=fa.z+uLevel; vWf=fa.y; vSwl=swl; vH=dp.y; vQ=q0+dp.xz; vP0=q0;
         vec4 mvPosition=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
@@ -10112,7 +10165,8 @@ function createSea(parent, opts={}){
       uniform vec2 uWindDir, uDrift, uStep; uniform sampler2D uGustTex; uniform vec4 uGust; uniform float uGustAmt;
       uniform sampler2D uScene, uSceneDepth; uniform vec2 uRes; uniform mat4 uProjInv, uCamWorld; uniform float uClarity, uHasScene, uPassFar, uDetail; uniform sampler2D uRefl, uReflD; uniform mat4 uReflM, uReflPI; uniform float uReflOn, uReflK; uniform vec3 uSkySun; uniform float uSkyNight, uSkyRot, uSkyCres;
       ${NIGHT_SKY_GLSL}${AURORA_GLSL}
-      varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ;
+      varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ, vP0;
+      uniform vec4 uW[${NT}]; uniform float uPh[${NT}]; uniform int uN; uniform vec2 uCentre; uniform float uSpc, uScale;
       uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside; uniform float uLevel;
       // the shore field again, read for each pixel, so that the edges of the shallows follow the sea bed and not the mesh
       vec3 seaFieldF(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
@@ -10122,6 +10176,10 @@ function createSea(parent, opts={}){
       float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
       mat2 rot2(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+      // value noise with its gradient
+      vec3 n2d(vec2 p){ vec2 i=floor(p), f=fract(p), u=f*f*(3.0-2.0*f), du=6.0*f*(1.0-f);
+        float a=h2(i), b=h2(i+vec2(1,0)), c=h2(i+vec2(0,1)), d=h2(i+vec2(1,1));
+        return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx)); }
       // how far a pattern of frequency f, drifting at k times the wind's drift, moves past the eye in one frame, in
       // cells of its noise: 1 while it moves less than a quarter of a cell, falling to 0 by 0.45, so that a pattern
       // never moves so far between frames that it seems to stand still or run backwards
@@ -10154,10 +10212,32 @@ function createSea(parent, opts={}){
         float g=0.0;
         // the ripples on the surface, from wherever it is seen and not only from on the water, so that the water of a
         // sheltered harbour is never a still mirror; the gusts' darkening only close by, on the water
+        // the slope of the waves too fine for the pixel, as a variance: it widens the sun's glitter and roughens the
+        // reflections, so that distant water is a sheen with a broad path of glitter under the sun, as the waves
+        // too fine to be drawn still tilt the surface (after the open sea of Noniv's Atlantis)
+        float sVar=0.0;
         { vec2 dq=fwidth(q); float px=max(dq.x,dq.y); g=uDetail>0.0?gustAt(q)*uDetail:0.0;
-          float rk=(0.035+0.01*uWind)*(1.0+1.5*g)*(1.0-smoothstep(30.0,300.0,cd)), e=0.15;
+          float rk0=(0.035+0.01*uWind)*(1.0+1.5*g), rk=rk0*(1.0-smoothstep(30.0,300.0,cd)), e=0.15;
           float rx=rip(q+vec2(e,0.0),t,px)-rip(q-vec2(e,0.0),t,px), rz=rip(q+vec2(0.0,e),t,px)-rip(q-vec2(0.0,e),t,px);
-          N=normalize(N+vec3(-rx,0.0,-rz)*rk/e*0.5); }
+          N=normalize(N+vec3(-rx,0.0,-rz)*rk/e*0.5);
+          sVar+=0.06*rk0*rk0*(1.0-rk/max(rk0,1e-5)*(1.0-smoothstep(0.12,0.3,px*2.1)));
+          // the waves the mesh is too coarse to carry are drawn here in the slope of the surface, each until its length
+          // is less than four pixels, and below two its slope is counted in the variance instead
+          vec2 dp0=fwidth(vP0); float pp=max(max(dp0.x,dp0.y),1e-4), r0=length(vP0-uCentre), spc=uSpc*uScale*pow(max(r0/uScale,1.0),0.6667);
+          vec2 sl=vec2(0.0);
+          for (int i=0;i<${NT};i++){ if (i>=uN) break; vec4 w=uW[i]; float k=length(w.xy); if (k<1e-5) continue;
+            float lam=6.2832/k, m=smoothstep(4.0,6.0,lam/spc); if (m>0.999) continue;
+            float A=w.z*(1.0-m)*(i<${NS}?faF.x:faF.y)*k, pf=smoothstep(2.0,4.0,lam/pp);
+            if (pf>0.0) sl-=w.xy/k*A*pf*cos(dot(w.xy,vP0)+uPh[i]);
+            sVar+=0.5*A*A*(1.0-pf); }
+          // and over them, three layers of noise of 41, 15 and 5.5 m, turned and drifting with the wind, so that the
+          // pattern of the waves never repeats and the glitter breaks into sparks; each fades into the variance
+          float na=0.05+0.012*uWind;
+          for (int j=0;j<3;j++){ float L=j==0?41.0:j==1?15.0:5.5, a=na*(j==0?0.6:j==1?0.8:0.6), pf=smoothstep(1.5,3.0,L/pp);
+            mat2 R=rot2(float(j)*2.1+0.4);
+            if (pf>0.0){ vec3 nd=n2d(R*vP0/L+uDrift*(0.6+0.3*float(j))/L*4.0); sl-=(nd.yz*R)*a*pf; }
+            sVar+=0.5*a*a*(1.0-pf); }
+          N=normalize(N+vec3(sl.x,0.0,sl.y)); }
         vec3 V=normalize(cameraPosition-vP); float NV=clamp(dot(N,V),0.0,1.0);
         // the sky reflected, strongest at a grazing angle
         float Fr=0.02+0.7*pow(1.0-NV,5.0);
@@ -10174,7 +10254,7 @@ function createSea(parent, opts={}){
         // level), broken up by the waves, in place of the sky where they stand in it; the water reflects them more
         // strongly than a true surface would, as a calm harbour seems to
         float rOcc=0.0;   // how far what the reflection shows stands before the sky, and so hides the sun's glitter
-        if (uReflOn>0.0){ vec4 rp=uReflM*vec4(vP.x,0.0,vP.z,1.0); vec2 ruv=rp.xy/rp.w+N.xz*0.06*(1.0-smoothstep(200.0,900.0,cd));
+        if (uReflOn>0.0){ vec4 rp=uReflM*vec4(vP.x,0.0,vP.z,1.0); vec2 ruv=rp.xy/rp.w+N.xz*0.06*(1.0-0.7*smoothstep(200.0,900.0,cd));
           ruv=clamp(ruv,0.001,0.999); vec4 rc=texture2D(uRefl,ruv); float rA=rc.a*uReflOn; rOcc=rA;
           // (at an edge the colour is blended with the clear black around it, which is divided out)
           rc.rgb/=max(rc.a,0.02);
@@ -10255,7 +10335,13 @@ function createSea(parent, opts={}){
         // the shadow of the clouds on the water, and on the sun's glitter
         float cldK=uCloud.w>0.0?1.0-0.6*cloudAt(vP.xz+uSunDir.xz*(${CLOUD_H.toFixed(1)}-vP.y)/max(uSunDir.y,0.06),0.0):1.0;
         vec3 col=mix(under*cldK,sky*uBright,Fr)+ns*max(Fr,uReflK*uReflOn);
-        float sd=max(dot(Rf,uSunDir),0.0); col+=cldK*uSunCol*(pow(sd,900.0)*7.0+pow(sd,90.0)*0.25)*smoothstep(0.0,0.08,uSunDir.y)*(1.0-rOcc);   // the sun's glitter
+        // the sun's glitter: a Beckmann lobe about the mirror direction, as wide as the sun's disc, the waves too fine to
+        // be drawn and a quarter of the ripples' slope by Cox and Munk (0.003 + 0.00512 U) allow, so that near by it
+        // glints on single facets and far off it spreads into a path
+        float sd=max(dot(Rf,uSunDir),0.0);
+        { vec3 Hh=normalize(V+uSunDir); float nh=max(dot(N,Hh),1e-3), nh2=nh*nh, s2=0.0011+sVar+0.25*(0.003+0.00512*uWind);
+          float Db=exp(-(1.0-nh2)/(nh2*2.0*s2))/(6.2832*s2*nh2*nh2), Fs=0.02+0.98*pow(1.0-max(dot(V,Hh),0.0),5.0);
+          col+=cldK*uSunCol*(min(2.0*Db*Fs/(4.0*max(NV,0.08)),12.0)+pow(sd,90.0)*0.25)*smoothstep(0.0,0.08,uSunDir.y)*(1.0-rOcc); }
         // foam: soft flecks on the swell's crests, lacy whitecaps on the steepest wind crests, and the shore wash
         float fl=n2(q*0.7+vec2(t*0.15,-t*0.1))*0.6+mix(0.5,n2(q*1.9-vec2(t*0.25,t*0.2)),steady(1.9,0.0))*0.4;
         float lace=0.5+0.5*sin(q.x*2.3+q.y*1.1+fl*6.0-t*1.3);
@@ -22551,9 +22637,10 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
   setInterval(()=>{ if (!H.hidden) refresh(); },250); refresh(); }
 
 /* ================= touch screens: the menu and the buttons for the actions of the moment =================
-   On a touch screen (or with ?touch in the address) a menu button stands at the top right. Its menu takes the player to
-   each of the scenes the number keys reach, raises the camera, takes a snapshot and opens the gallery (and from it the
-   the Art Studio), sets the time of day, pauses, and sets the view, the sound and the number of people. Beside the left
+   On a touch screen (or with ?touch in the address) a menu button stands at the top right. Its menu is in the tabs of
+   the help panel, Scene, Environment, Graphics and Pictures, with the same sections and settings, and the tab last shown
+   is kept in the browser; it adds the camera's distance, nearer and further. The camera button at the foot of the
+   screen takes a snapshot; the camera itself is raised from the Pictures tab. Beside the left
    thumb's stick, a row of buttons at the foot of the screen does what the moment calls for: jump, crouch and sit on foot; rise, dive and
    the torch in the water; nearer and further when following or watching from afar. Each button acts as its key does,
    by pressing that key or holding it while it is held. Everything is hidden while the camera, the gallery or a panel
@@ -22574,51 +22661,77 @@ if (TOUCH){
   const menuBtn=round('menu','Menu'); menuBtn.classList.add('tmenu-btn'); document.body.appendChild(menuBtn);
   const acts=el('div','tacts'); document.body.appendChild(acts);
   const menu=el('aside','tmenu'); menu.hidden=true; menu.setAttribute('aria-label','Menu'); document.body.appendChild(menu);
-  // the menu: its sections, each a grid of buttons or a row of sliders
+  // the menu, in the tabs of the help panel (Scene, Environment, Graphics and Pictures), with the same sections and
+  // the same settings: each tab a pane of sections, each section a grid of buttons or a row of sliders
   menu.innerHTML=`<header><h2>${ORBITAL?'Orbital':'Coast'}</h2><button type="button" data-a="close" aria-label="Close">${IC.close}</button></header>`;
-  const sec=(title)=>{ menu.appendChild(el('h3',null,title)); const g=el('div','grid'); menu.appendChild(g); return g; };
+  const TABS=[['scene','Scene'],['env','Environment'],['gfx','Graphics'],['pics','Pictures']];
+  const tabBar=el('div','ttabs'); tabBar.setAttribute('role','tablist'); menu.appendChild(tabBar);
+  const panes={}, tabBtns=TABS.map(([id,label])=>{ const t=el('button',null,label); t.type='button'; t.setAttribute('role','tab'); t.dataset.tab=id; tabBar.appendChild(t);
+    const pn=el('div','tpane'); pn.setAttribute('role','tabpanel'); panes[id]=pn; menu.appendChild(pn); tapBtn(t,()=>showTab(id)); return t; });
+  function showTab(id){ if (!panes[id]) id='scene';
+    for (const t of tabBtns) t.setAttribute('aria-selected',t.dataset.tab===id?'true':'false');
+    for (const k in panes) panes[k].hidden=k!==id;
+    menu.scrollTop=0; try{ localStorage.setItem('coast.tmenuTab',id); }catch(_){} }
+  const sec=(pane,title)=>{ panes[pane].appendChild(el('h3',null,title)); const g=el('div','grid'); panes[pane].appendChild(g); return g; };
   // (a switch leaves the menu open, unless it changes the view or the place, as Fly, Camp and Telescope do)
   const item=(g,label,f,{toggle=null,stay=false,shut=false}={})=>{ const b=el('button',null,label); b.type='button'; g.appendChild(b);
     if (toggle) b.dataset.t='1', b._t=toggle;
     tapBtn(b,()=>{ f(); refresh(); if (!stay && (!toggle || shut)) closeMenu(); }); return b; };
-  const slider=(label,min,max,step,get,set,fmt)=>{ const r=el('div','sl'), id='ts'+Math.random().toString(36).slice(2,7);
-    r.innerHTML=`<label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}"><output></output>`; menu.appendChild(r);
+  const slider=(pane,label,min,max,step,get,set,fmt)=>{ const r=el('div','sl'), id='ts'+Math.random().toString(36).slice(2,7);
+    r.innerHTML=`<label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}"><output></output>`; panes[pane].appendChild(r);
     const inp=r.querySelector('input'), out=r.querySelector('output'); inp.addEventListener('input',()=>{ set(+inp.value); out.textContent=fmt(+inp.value); });
-    return {sync(){ const v=get(); inp.value=v; out.textContent=fmt(v); }}; };
+    return {sync(){ if (document.activeElement===inp) return; const v=get(); inp.value=v; out.textContent=fmt(v); }}; };
+  const snapLater=f=>{ closeMenu(); setTimeout(f,250); };
 
-  const places=sec('Places');
-  item(places,'Start',()=>press('Digit1')); item(places,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying(),shut:true}); item(places,'Passenger train',()=>press('Digit2'));
-  item(places,'Freight train',()=>press('Digit3')); item(places,'Ferry',()=>press('Digit4')); item(places,'Sailing dinghy',()=>press('Digit5'));
-  item(places,'Whale',()=>press('Digit6')); item(places,'Dolphin',()=>press('Digit7')); item(places,'Shipwreck',()=>press('Digit8'));
-  item(places,'Next view',()=>press('Digit0')); item(places,'Jump in the sea',()=>press('KeyJ')); item(places,'Torch',()=>press('KeyY'));
-  item(places,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c,shut:true});
-  const pics=sec('Pictures');
-  item(pics,'Camera',()=>PHOTO.api.toggle()); item(pics,'Telescope',()=>{ if (TELE.on) teleLower(); else teleRaise(); },{toggle:()=>TELE.on,shut:true}); item(pics,'Compass',()=>COMPASS.toggle(),{toggle:()=>COMPASS.on,shut:true}); item(pics,'Snapshot',()=>{ closeMenu(); setTimeout(()=>PHOTO.api.quick(),250); },{stay:true}); item(pics,'Gallery and Art Studio',()=>PHOTO.api.openGallery());
-  const timeG=sec('Time');
+  const places=sec('scene','Places');
+  item(places,'Origin',()=>press('Digit1')); item(places,'Passenger train',()=>press('Digit2')); item(places,'Goods train',()=>press('Digit3'));
+  item(places,'Ferry',()=>press('Digit4')); item(places,'Sailing dinghy',()=>press('Digit5')); item(places,'Whale',()=>press('Digit6'));
+  item(places,'Dolphin',()=>press('Digit7')); item(places,'Shipwreck',()=>press('Digit8')); item(places,'Next view',()=>press('Digit0'));
+  const foot=sec('scene','On foot');
+  item(foot,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying(),shut:true}); item(foot,'Jump in the sea',()=>press('KeyJ'));
+  item(foot,'Sit',()=>sitKey()); item(foot,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c,shut:true}); item(foot,'Torch',()=>press('KeyY'),{toggle:()=>torchOn});
+  const isl=sec('scene','Island');
+  item(isl,'New island',()=>openIsland()); item(isl,'Share this scene',()=>openShare());
+
   const hm=v=>{ const h=Math.floor(v)%24, m=Math.floor((v-Math.floor(v))*60); return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); };
-  const tSl=slider('Time of day',0,23.95,0.05,()=>hour,v=>{ hour=v; SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); },hm);
-  item(timeG,'Pause',()=>{ paused=!paused; lastClock=null; },{toggle:()=>paused});
-  item(timeG,'Day or night',()=>press('KeyN'),{stay:true});
-  const viewG=sec('View');
-  item(viewG,'Tilt-shift',()=>setTilt(!tiltShift),{toggle:()=>tiltShift});
-  item(viewG,'Ambient occlusion',()=>setAO(!aoOn),{toggle:()=>aoOn});
-  item(viewG,'Reflections',()=>{ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); },{toggle:()=>reflLvl>0,stay:true});
-  item(viewG,'Ground detail',()=>setGfx('ground',!GFX.ground),{toggle:()=>GFX.ground}); item(viewG,'Grass tufts',()=>setGfx('tufts',!GFX.tufts),{toggle:()=>GFX.tufts});
-  item(viewG,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(viewG,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks}); item(viewG,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees}); item(viewG,'Aurora',()=>setGfx('aurora',!GFX.aurora),{toggle:()=>GFX.aurora});
-  item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement});
+  panes.env.appendChild(el('h3',null,'Time'));
+  const tSl=slider('env','Time of day',0,23.95,0.05,()=>hour,v=>{ hour=v; SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); },hm);
+  const timeB=el('div','grid'); panes.env.appendChild(timeB);
+  item(timeB,'Night',()=>press('KeyN'),{toggle:()=>nightU.value>0.5}); item(timeB,'Crescent moon',()=>press('KeyN',true),{toggle:()=>skyU.uCres.value>0.5});
+  item(timeB,'Pause',()=>press('KeyP'),{toggle:()=>paused});
+  const wx=sec('env','Weather'); item(wx,'Clouds',()=>press('KeyU'),{toggle:()=>cloudsOn});
+  panes.env.appendChild(el('h3',null,'People'));
+  const pSl=slider('env','People',0,9,1,()=>PEOPLE.level,v=>setPeopleLevel(v),v=>String(Math.round(v)));
+  const snd=sec('env','Sound'); item(snd,'Sound',()=>setMuted(!muted),{toggle:()=>!muted});
+
+  const fovIn=document.getElementById('fovIn');
+  panes.gfx.appendChild(el('h3',null,'View'));
+  const fSl=slider('gfx','Field of view',fovIn?+fovIn.min:50,fovIn?+fovIn.max:125,1,()=>fovIn?+fovIn.value:FOV,v=>{ if (fovIn){ fovIn.value=v; fovIn.dispatchEvent(new Event('input')); } },v=>Math.round(v)+'°');
+  const viewG=el('div','grid'); panes.gfx.appendChild(viewG);
+  item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement}); item(viewG,'Compass',()=>COMPASS.toggle(),{toggle:()=>COMPASS.on});
+  item(viewG,'Performance overlay',()=>{ statsEl.hidden=!statsEl.hidden; statsT=0; },{toggle:()=>!statsEl.hidden});
   const nudge=code=>{ keys[code]=true; setTimeout(()=>{ keys[code]=false; },350); };
   item(viewG,'Camera nearer',()=>nudge('Equal'),{stay:true}); item(viewG,'Camera further',()=>nudge('Minus'),{stay:true});
-  item(viewG,'Draw nearer',()=>setDrawLvl(-1),{stay:true}); item(viewG,'Draw further',()=>setDrawLvl(1),{stay:true}); item(viewG,'Automatic distance',()=>setDrawLvl(0),{stay:true});
-  item(viewG,'Performance',()=>{ statsEl.hidden=!statsEl.hidden; statsT=0; },{toggle:()=>!statsEl.hidden});
-  const fovIn=document.getElementById('fovIn');
-  const fSl=slider('Field of view',fovIn?+fovIn.min:50,fovIn?+fovIn.max:125,1,()=>fovIn?+fovIn.value:FOV,v=>{ if (fovIn){ fovIn.value=v; fovIn.dispatchEvent(new Event('input')); } },v=>Math.round(v)+'°');
-  const sndG=sec('Sound and people');
-  item(sndG,'Sound',()=>setMuted(!muted),{toggle:()=>!muted});
-  item(sndG,'Fewer people',()=>{ setPeopleLevel(PEOPLE.level-1); },{stay:true});
-  item(sndG,'More people',()=>{ setPeopleLevel(PEOPLE.level+1); },{stay:true});
-  const worldG=sec('World');
-  item(worldG,'New island',()=>openIsland()); item(worldG,'Share',()=>openShare()); item(worldG,'Help',()=>press('KeyH')); item(worldG,'About',()=>{ aboutEl.hidden=false; });
-  function refresh(){ for (const b of menu.querySelectorAll('button[data-t]')) b.setAttribute('aria-pressed',b._t()?'true':'false'); tSl.sync(); fSl.sync(); }
+  const fx=sec('gfx','Reflections');
+  REFL_NAMES.forEach((n,i)=>item(fx,n[0].toUpperCase()+n.slice(1),()=>setRefl(i),{toggle:()=>reflLvl===i}));
+  const fx2=sec('gfx','Effects');
+  item(fx2,'Tilt-shift',()=>setTilt(!tiltShift),{toggle:()=>tiltShift}); item(fx2,'Ambient occlusion',()=>setAO(!aoOn),{toggle:()=>aoOn});
+  const det=sec('gfx','Detail');
+  item(det,'Ground detail',()=>setGfx('ground',!GFX.ground),{toggle:()=>GFX.ground}); item(det,'Grass tufts',()=>setGfx('tufts',!GFX.tufts),{toggle:()=>GFX.tufts});
+  item(det,'Breaking waves',()=>setGfx('waves',!GFX.waves),{toggle:()=>GFX.waves}); item(det,'Detailed rocks',()=>setGfx('rocks',!GFX.rocks),{toggle:()=>GFX.rocks});
+  item(det,'Detailed trees',()=>setGfx('trees',!GFX.trees),{toggle:()=>GFX.trees}); item(det,'Aurora',()=>setGfx('aurora',!GFX.aurora),{toggle:()=>GFX.aurora});
+  const dd=sec('gfx','Draw distance');
+  item(dd,'Nearer',()=>setDrawLvl(-1),{stay:true}); item(dd,'Further',()=>setDrawLvl(1),{stay:true}); item(dd,'Automatic',()=>setDrawLvl(0),{toggle:()=>drawLvl<0});
+
+  const pics=sec('pics','Pictures');
+  item(pics,'Camera',()=>PHOTO.api.toggle()); item(pics,'Snapshot',()=>snapLater(()=>PHOTO.api.quick()),{stay:true});
+  item(pics,'Copy snapshot',()=>snapLater(()=>PHOTO.api.copy()),{stay:true}); item(pics,'Gallery and Art Studio',()=>PHOTO.api.openGallery());
+  item(pics,'Telescope',()=>{ if (TELE.on) teleLower(); else teleRaise(); },{toggle:()=>TELE.on,shut:true});
+
+  const ft=el('div','foot'); menu.appendChild(ft);
+  { const b=el('button',null,'About'); b.type='button'; ft.appendChild(b); tapBtn(b,()=>{ closeMenu(); aboutEl.hidden=false; }); }
+  { let id='scene'; try{ id=localStorage.getItem('coast.tmenuTab')||'scene'; }catch(_){} showTab(id); }
+  function refresh(){ for (const b of menu.querySelectorAll('button[data-t]')) b.setAttribute('aria-pressed',b._t()?'true':'false'); tSl.sync(); fSl.sync(); pSl.sync(); }
   function openMenu(){ refresh(); menu.hidden=false; }
   function closeMenu(){ menu.hidden=true; }
   tapBtn(menuBtn,()=>{ if (menu.hidden) openMenu(); else closeMenu(); });
@@ -22634,7 +22747,7 @@ if (TOUCH){
     ['down','Crouch',()=>mode==='swim'?{hold:'KeyC'}:flying()?{hold:'KeyZ'}:['street','coach','ferry'].includes(mode)?{tap:()=>press('KeyZ')}:null],
     ['sit','Sit',()=>(['street','coach','ferry'].includes(mode)&&sitNear())||inCabView()?{tap:()=>press('KeyX')}:null],
     ['view','Next view',()=>['dinghy','ferry','train','chase','coach'].includes(mode)?{tap:()=>press('Digit0')}:null],
-    ['cam','Camera',()=>({tap:()=>PHOTO.api.toggle()})]];
+    ['cam','Snapshot',()=>({tap:()=>PHOTO.api.quick()})]];
   const rowBtns=ROW.map(([icon,label,act])=>{ const b=round(icon,label); acts.appendChild(b); let held=null;
     b.addEventListener('pointerdown',e=>{ e.preventDefault(); const r=act(); if (!r) return;
       if (r.toggle){ runOn=!runOn; keys.ShiftLeft=runOn; b.classList.toggle('on',runOn); b.setAttribute('aria-pressed',String(runOn)); }
@@ -22650,7 +22763,7 @@ if (TOUCH){
     const G=PHOTO.api.studio, busy=PHOTO.api.state.on || (G && (G.isOpen||G.artOpen)) || islandShown() || shareShown() || !helpEl.hidden || !aboutEl.hidden || !started;
     menuBtn.hidden=busy; acts.hidden=busy||!menu.hidden; if (busy && !menu.hidden) closeMenu();
     enable();
-    if (!menu.hidden) tSl.sync();
+    if (!menu.hidden) refresh();
   },250);
 }
 // the shape of the land, for tests: the mountains, the islands and how each block is used
