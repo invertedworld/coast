@@ -10150,7 +10150,7 @@ function createSea(parent, opts={}){
   const swPh=[R()*TAU,R()*TAU,R()*TAU];
   const W=new Float32Array(NT*4), PH=new Float32Array(NT);              // per component: kx, kz, amplitude, Q; phase
   const U={uW:{value:[...Array(NT)].map(()=>new THREE.Vector4())},uPh:{value:new Array(NT).fill(0)},uN:{value:NT},
-    uCentre:{value:new THREE.Vector2()},uSpc:{value:1},uField:{value:null},uFieldR:{value:new THREE.Vector4(0,0,1,1)},
+    uCentre:{value:new THREE.Vector2()},uSpc:{value:1},uFineS2:{value:new THREE.Vector2()},uField:{value:null},uFieldR:{value:new THREE.Vector4(0,0,1,1)},
     uSunDir:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color(1,1,1)},uSkyTop:{value:new THREE.Color()},uSkyHor:{value:new THREE.Color()},
     uDeep:{value:new THREE.Color('#0a3a64')},uMid:{value:new THREE.Color('#2c79b4')},uThin:{value:new THREE.Color('#3fb3a8')},uShallow:{value:new THREE.Color('#5cc4c0')},
     uFoam:{value:new THREE.Color('#f4f1e8')},uTime:{value:0},uWind:{value:0},uWindDir:{value:new THREE.Vector2(0,1)},uDrift:{value:new THREE.Vector2(0,0)},uStep:{value:new THREE.Vector2(0,0)},uWhite:{value:1},uBright:{value:1},uSwellA:{value:0.3},
@@ -10279,7 +10279,7 @@ function createSea(parent, opts={}){
       uniform sampler2D uScene, uSceneDepth; uniform vec2 uRes; uniform mat4 uProjInv, uCamWorld; uniform float uClarity, uHasScene, uPassFar, uDetail; uniform sampler2D uRefl, uReflD; uniform mat4 uReflM, uReflPI; uniform float uReflOn, uReflK; uniform vec3 uSkySun; uniform float uSkyNight, uSkyRot, uSkyCres;
       ${NIGHT_SKY_GLSL}${AURORA_GLSL}
       varying vec3 vP; varying vec3 vN; varying float vFold, vDepth, vSwl, vH, vWf; varying vec2 vQ, vP0;
-      uniform vec4 uW[${NT}]; uniform float uPh[${NT}]; uniform int uN; uniform vec2 uCentre; uniform float uSpc, uScale;
+      uniform vec4 uW[${NT}]; uniform float uPh[${NT}]; uniform int uN; uniform vec2 uCentre; uniform float uSpc, uScale; uniform vec2 uFineS2;
       uniform float uGustC; uniform vec3 uOff; uniform sampler2D uField; uniform vec4 uFieldR; uniform vec3 uOutside; uniform float uLevel;
       // the shore field again, read for each pixel, so that the edges of the shallows follow the sea bed and not the mesh
       vec3 seaFieldF(vec2 p){ vec2 f=(p-uFieldR.xy)/uFieldR.z; if (f.x<0.0||f.y<0.0||f.x>uFieldR.w-1.0||f.y>uFieldR.w-1.0) return uOutside;
@@ -10338,7 +10338,10 @@ function createSea(parent, opts={}){
           // is less than four pixels, and below two its slope is counted in the variance instead
           vec2 dp0=fwidth(vP0); float pp=max(max(dp0.x,dp0.y),1e-4), r0=length(vP0-uCentre), spc=uSpc*uScale*pow(max(r0/uScale,1.0),0.6667);
           vec2 sl=vec2(0.0);
-          for (int i=0;i<${NT};i++){ if (i>=uN) break; vec4 w=uW[i]; float k=length(w.xy); if (k<1e-5) continue;
+          // (on a phone this loop, a fifth of the frame where the sea fills the view, is left out, and the slope of the waves
+          // the mesh lets go of far off is counted in the variance as a whole, from their sum uFineS2, swell and wind)
+          ${MOBILE?'sVar+=0.5*(uFineS2.x*faF.x*faF.x+uFineS2.y*faF.y*faF.y)*smoothstep(1.0,8.0,spc);':''}
+          for (int i=0;i<${MOBILE?0:NT};i++){ if (i>=uN) break; vec4 w=uW[i]; float k=length(w.xy); if (k<1e-5) continue;
             float lam=6.2832/k, m=smoothstep(4.0,6.0,lam/spc); if (m>0.999) continue;
             float A=w.z*(1.0-m)*(i<${NS}?faF.x:faF.y)*k, pf=smoothstep(2.0,4.0,lam/pp);
             if (pf>0.0) sl-=w.xy/k*A*pf*cos(dot(w.xy,vP0)+uPh[i]);
@@ -10510,6 +10513,8 @@ function createSea(parent, opts={}){
     for (let i=0;i<NT;i++){ const c=all[i]; W[i*4]=c.kx; W[i*4+1]=c.kz; W[i*4+2]=c.a; W[i*4+3]=i<NS?Math.min(Q,0.4):Q;
       PH[i]=((c.ph-c.w*st.time)%TAU+TAU)%TAU; U.uW.value[i].set(W[i*4],W[i*4+1],W[i*4+2],W[i*4+3]);
       U.uPh.value[i]=((PH[i]+c.kx*st.qx+c.kz*st.qz)%TAU+TAU)%TAU; }
+    // the mean square slope of the swell and of the wind's waves, for the phone's sea (see uFineS2 above)
+    { let a=0,b=0; for (let i=0;i<NT;i++){ const c=all[i], s2=0.5*(Math.hypot(c.kx,c.kz)*c.a)**2; if (i<NS) a+=s2; else b+=s2; } U.uFineS2.value.set(a,b); }
     U.uWind.value=st.U; U.uSwellA.value=Math.max(0.15,(st.swellH+hs)/2*0.6); U.uWindDir.value.set(Math.sin(st.dirT),Math.cos(st.dirT)); U.uWhite.value=O.whitecaps?1:0;
   }
   function update(dt,ctx={}){
@@ -20781,6 +20786,28 @@ const seaSeen={gl:null,q:null,pending:false,open:false,main:false,hid:0};
 if (renderer.capabilities.isWebGL2){ const gl=seaSeen.gl=renderer.getContext();
   sea.onBeforeRender=()=>{ const S=seaSeen; if (!S.main || S.pending || S.open) return; if (!S.q) S.q=gl.createQuery(); gl.beginQuery(gl.ANY_SAMPLES_PASSED,S.q); S.open=true; };
   sea.onAfterRender=()=>{ const S=seaSeen; if (!S.open) return; gl.endQuery(gl.ANY_SAMPLES_PASSED); S.open=false; S.pending=true; }; }
+// While the answers say that none of the sea is seen, it is drawn with a stand-in that asks the question and costs
+// little: the same disc, flat at the level, the colour of open water with the sky's at the horizon by Fresnel's
+// reflectance, in the haze. The sea's own shaders, which work out every wave at each of the disc's vertices and pixels,
+// are then not run at all, nor its depth pass, until an answer says that some of it is seen again, which takes from a
+// few frames to a few dozen; meanwhile the plain water stands in for it where it has come into view
+const seaReal=sea.material, seaStand=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{}]),fog:true,transparent:true,depthWrite:true,side:THREE.DoubleSide,
+  vertexShader:`varying vec3 vW;
+    #include <fog_pars_vertex>
+    void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader:`uniform vec3 uDeep, uMid, uSkyHor; uniform float uBright; varying vec3 vW;
+    #include <common>
+    #include <fog_pars_fragment>
+    void main(){ vec3 V=normalize(cameraPosition-vW); float f=0.02+0.98*pow(1.0-abs(V.y),5.0);
+      gl_FragColor=vec4(mix(mix(uDeep,uMid,0.45)*uBright*uBright,uSkyHor,f),1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`});
+Object.assign(seaStand.uniforms,{uDeep:SEA.uniforms.uDeep,uMid:SEA.uniforms.uMid,uSkyHor:SEA.uniforms.uSkyHor,uBright:SEA.uniforms.uBright});
+function seaOut(){ return !!seaSeen.gl && seaSeen.hid>=3 && mode!=='dinghy' && mode!=='ferry' && mode!=='swim' && !(wetView&&wetView()); }
 function seaSeenPoll(){ const S=seaSeen, gl=S.gl; if (!gl) return;
   if (S.open){ gl.endQuery(gl.ANY_SAMPLES_PASSED); S.open=false; S.pending=true; }   // left open by a frame that failed
   if (!S.pending || !gl.getQueryParameter(S.q,gl.QUERY_RESULT_AVAILABLE)) return;
@@ -20880,7 +20907,8 @@ function render0(){
   if (ORBITAL) farWallHide();
   GLASS_U.uGIn.value=indoors?1:0;
   seaReflPass();
-  SEA.mesh.material.visible=!seaHidden; surfMat.visible=!seaHidden; bedViewU.value=seaHidden?1:0; if (UW.surface.material) UW.surface.material.visible=!seaHidden;
+  { const out=seaOut(); SEA.mesh.material=out?seaStand:seaReal; if (out) seaDepth.on=false; }
+  seaReal.visible=seaStand.visible=!seaHidden; surfMat.visible=!seaHidden; bedViewU.value=seaHidden?1:0; if (UW.surface.material) UW.surface.material.visible=!seaHidden;
   seaDepthPass();
   // in the water, under it or with the waterline across the lens, the water draws the frame
   // with the water hidden (the key left of 1) the frame is drawn as in air even under the surface, so the sea bed and what swims
