@@ -23182,7 +23182,7 @@ if (TOUCH){
   item(foot,'Fly',()=>{ if (flying()) flyLand(); else flyStart(); },{toggle:()=>flying(),shut:true}); item(foot,'Jump in the sea',()=>press('KeyJ'));
   item(foot,'Sit',()=>sitKey()); item(foot,'Camp',()=>campKey(),{toggle:()=>!!CAMP.c,shut:true}); item(foot,'Torch',()=>press('KeyY'),{toggle:()=>torchOn});
   const isl=sec('scene','Island');
-  item(isl,'New island',()=>openIsland()); item(isl,'Share this scene',()=>openShare());
+  item(isl,'New island',()=>openIsland()); item(isl,'Share this scene',()=>openShare()); item(isl,'Edit the scene',()=>openSceneEd());
 
   const hm=v=>{ const h=Math.floor(v)%24, m=Math.floor((v-Math.floor(v))*60); return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'); };
   panes.env.appendChild(el('h3',null,'Time'));
