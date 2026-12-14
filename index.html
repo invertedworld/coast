@@ -111,6 +111,30 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--sea);color:var(-
 .island button.pri{background:var(--accent);color:#fff}
 .island button.pri:hover:not(:disabled){background:var(--accent-deep)}
 .island input:focus-visible,.island button:focus-visible{outline:2px solid var(--verdigris);outline-offset:2px}
+.sced{position:fixed;z-index:8;top:50%;left:50%;transform:translate(-50%,-50%);width:min(580px,calc(100vw - 24px));max-height:calc(100% - 32px);box-sizing:border-box;
+  background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px 22px 20px;backdrop-filter:blur(8px);display:flex;flex-direction:column;gap:12px}
+.sced[hidden]{display:none}
+.sced h3{margin:0;font-size:.72rem;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--verdigris)}
+.sced .body{overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px;display:flex;flex-direction:column;gap:14px}
+.sced fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:10px 0 0;display:grid;grid-template-columns:minmax(0,1fr) 210px 2.6em;gap:6px 10px;align-items:center}
+.sced legend{padding:0 8px 0 0;font-size:.72rem;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--plaster-dim)}
+.sced label.r{display:contents;font-size:.92rem}
+.sced .u{font-size:.8rem;color:var(--plaster-dim)}
+.sced input:not([type=checkbox]),.sced select{width:100%;height:30px;box-sizing:border-box;padding:0 8px;border-radius:4px;border:1px solid var(--line);background:rgba(13,24,36,.55);color:var(--plaster);font:inherit;font-size:.9rem}
+.sced input[type=checkbox]{justify-self:start;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.sced .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.sced button{font:500 .95rem/1 var(--font-body);color:var(--plaster);background:rgba(245,233,215,.11);border:1px solid transparent;border-radius:4px;padding:0 14px;height:38px;cursor:pointer}
+.sced button:hover{background:rgba(245,233,215,.18)}
+.sced button.pri{background:var(--accent);color:#fff}
+.sced button.pri:hover{background:var(--accent-deep)}
+.sced input:focus-visible,.sced select:focus-visible,.sced button:focus-visible{outline:2px solid var(--verdigris);outline-offset:1px}
+.sced .num{display:flex;align-items:stretch;min-width:0}
+.sced .num input{flex:1;min-width:0;border-top-right-radius:0;border-bottom-right-radius:0;text-align:right;font-variant-numeric:tabular-nums lining-nums}
+.sced .spin{display:flex;flex-direction:column;width:22px;border:1px solid var(--line);border-left:0;border-radius:0 4px 4px 0;overflow:hidden}
+.sced .spin button{flex:1;height:auto;padding:0;border:0;border-radius:0;background:rgba(245,233,215,.08);font-size:.5rem;line-height:1;color:var(--plaster-dim);touch-action:manipulation}
+.sced .spin button+button{border-top:1px solid var(--line)}
+.sced .spin button:hover{background:rgba(245,233,215,.2);color:var(--plaster)}
+@media (max-width:480px){ .sced{padding:14px 12px 16px} .sced fieldset{grid-template-columns:minmax(0,1fr) 180px 1.8em;gap:6px 6px} .sced .spin{width:28px} }
 kbd{font:500 .76rem/1 var(--font-body);background:var(--plaster);color:var(--ink);border-radius:3px;padding:3px 6px;margin-right:3px;display:inline-block;min-width:1em;text-align:center;box-shadow:0 2px 0 var(--plaster-dim)}
 .joy{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:2px solid rgba(245,233,215,.55);pointer-events:none;z-index:3}
 .joy i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(245,233,215,.7)}
@@ -224,6 +248,7 @@ function goThereShow(src,fov,aspect){
     <div class="sec"><h3>Island</h3><div class="btns">
       <button type="button" class="hb" data-act="island"><span>New island</span><span class="k"><kbd>I</kbd></span></button>
       <button type="button" class="hb" data-act="share"><span>Share this scene</span><span class="k"><kbd>L</kbd></span></button>
+      <button type="button" class="hb" data-act="sceneEd"><span>Edit the scene</span><span class="k"><kbd>Shift I</kbd></span></button>
     </div></div>
   </div>
   <div class="pane" role="tabpanel" data-pane="env" hidden>
@@ -383,6 +408,11 @@ function goThereShow(src,fov,aspect){
   <h3>New island</h3>
   <label>Seed <input id="seedIn" type="text" maxlength="32" spellcheck="false" autocomplete="off" autocapitalize="characters"></label>
   <div class="btns"><button id="seedRandom">Random</button><button id="seedCopy">Copy</button><button id="seedCancel">Cancel</button><button id="seedGo" class="pri">Generate</button></div>
+</aside>
+<aside class="sced" id="sceneEd" hidden role="dialog" aria-label="Scene">
+  <h3>Scene</h3>
+  <form class="body" id="sceneEdBody" novalidate></form>
+  <div class="btns"><button type="button" id="scedClose">Close</button></div>
 </aside>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -18239,6 +18269,8 @@ function currentCell(){
 /* ================= input & camera ================= */
 const keys={};
 let mode='street', started=true;
+// while the scene panel (Shift+I) is open the game takes no keys: taken before every other listener
+addEventListener('keydown',e=>{ if (sceneEdShown()) sceneEdKey(e); },true);
 const helpEl=document.getElementById('help');
 // the About box, opened from the help panel. Its build number is written into the page when it is published
 // (publish-site.sh): the number of commits, and the commit itself
@@ -18702,7 +18734,7 @@ addEventListener('keydown',e=>{
   if (code==='KeyH' && !e.repeat){ helpEl.hidden=!helpEl.hidden; aboutEl.hidden=true; lastCell=null; if (!helpEl.hidden && document.pointerLockElement) document.exitPointerLock(); }
   if (code==='Escape' && !aboutEl.hidden) aboutEl.hidden=true;
   else if (code==='Escape' && !helpEl.hidden){ helpEl.hidden=true; lastCell=null; }
-  if (code==='KeyI' && !e.repeat) openIsland();
+  if (code==='KeyI' && !e.repeat){ if (e.shiftKey) openSceneEd(); else openIsland(); }
   if (code==='KeyZ' && !e.repeat && !flying()) crouch=!crouch;
   if (code==='KeyX' && !e.repeat) sitKey();
   if (code==='KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) campKey();
@@ -18792,7 +18824,7 @@ let helpShutT=-1e9;
 addEventListener('pointerdown',e=>{ if (helpEl.hidden || helpEl.contains(e.target) || aboutEl.contains(e.target)) return;
   helpEl.hidden=true; aboutEl.hidden=true; lastCell=null; helpShutT=performance.now(); e.stopPropagation(); e.preventDefault(); },true);
 for (const t of ['mousedown','click','touchstart']) addEventListener(t,e=>{ if (performance.now()-helpShutT<600){ e.stopPropagation(); if (t!=='touchstart') e.preventDefault(); } },true);
-function lockPointer(){ if (!helpEl.hidden || !shareEl.hidden) return; try{ const p=canvas.requestPointerLock(); if (p&&p.catch) p.catch(()=>{}); }catch(_){} }
+function lockPointer(){ if (!helpEl.hidden || !shareEl.hidden || sceneEdShown()) return; try{ const p=canvas.requestPointerLock(); if (p&&p.catch) p.catch(()=>{}); }catch(_){} }
 // with the camera raised the mouse is never captured, so that its controls on the screen can be clicked: a drag turns the view
 // in a gallery, with the pointer free, a click on a picture goes to the place and time it was taken (as Go there in the
 // gallery does), the picture growing from where it hangs on the screen; the pointer over a picture shows a hand
@@ -20293,7 +20325,7 @@ function qrDraw(cv,Q,s){ const n=Q.size+8; cv.width=cv.height=n*s; const g=cv.ge
    leg wait]; C the coach [car,lx,lz]; S the trackside spot [x,y,z,tx]; F the ferry [island x,island z,s,at,next,v,
    wait]; Fs the ferries not ridden, each as F; E the ferry's deck [lx,lz,level,eye]; D the dinghy [harbour n,side,x,z,head,u,boom,sheet,the wind's
    direction]; x the seat (in the world [x,y,z,L0], in a coach or the ferry [index,L0]); r the place to return to
-   [x,y,z,yaw]; c the camera [focal,f-number,focus (0 autofocus),ev,ratio]; K the camp [the fire's x,z, the turn] */
+   [x,y,z,yaw]; c the camera [focal,f-number,focus (0 autofocus),ev,ratio,vignette]; K the camp [the fire's x,z, the turn] */
 const sr1=v=>Math.round(v*10)/10, sr2=v=>Math.round(v*100)/100;
 function sceneState(){
   const o={v:1,s:SEED_TEXT,h:sr2(hour)}; if (paused) o.z=1;
@@ -20328,7 +20360,7 @@ function sceneState(){
   // and the ferries not ridden, each where it is on its route (Fs, a list of records like F's)
   const fs=ferries.filter(q=>q.R && q!==ridden).map(q=>[sr1(q.R.I.x),sr1(q.R.I.z),sr1(q.s),q.at,q.next,sr2(q.v),sr1(Math.max(0,q.wait))]); if (fs.length) o.Fs=fs;
   o.t=tiltShift?1:0;   // tilt-shift, as it was
-  const ph=PHOTO.api.state; if (ph.on) o.c=[sr1(ph.focal),ph.fNumber,ph.autofocus?0:sr2(ph.focus),sr2(ph.ev),ph.ratio];
+  const ph=PHOTO.api.state; if (ph.on) o.c=[sr1(ph.focal),ph.fNumber,ph.autofocus?0:sr2(ph.focus),sr2(ph.ev),ph.ratio,sr2(ph.vignette||0)];
   return o; }
 async function sceneLink(){ return sceneLinkOf(sceneState()); }
 // the link to a scene once recorded (as every photo records the scene it was taken in, for Go there in the gallery)
@@ -20526,8 +20558,11 @@ function sceneRestore(o){
         const L=yaw-Math.PI, p=fpPitch; sitKey({s:best,fr:'world',home:[player.x,player.z,player.y]}); if (!sit) return;
         sit.L0=N(o.x,3,sit.L0); sitLookSet('world',L,p); sit.k=1; };
       find(); } }
-  if (Array.isArray(o.c)){ const A=PHOTO.api; A.enter(); A.setFocal(N(o.c,0,35)); A.setAperture(N(o.c,1,2.8)); A.setFocus(N(o.c,2)>0?N(o.c,2):null); A.setEV(N(o.c,3)); if (typeof o.c[4]==='string') A.setRatio(o.c[4]); }
+  if (Array.isArray(o.c)) sceneCamera(o.c);
 }
+// the camera raised and set as a scene records it (c)
+function sceneCamera(c){ const A=PHOTO.api, N=sceneNum; A.enter(); A.setFocal(N(c,0,35)); A.setAperture(N(c,1,2.8)); A.setFocus(N(c,2)>0?N(c,2):null); A.setEV(N(c,3));
+  if (typeof c[4]==='string') A.setRatio(c[4]); if (Number.isFinite(+c[5])) A.setVignette(+c[5]); }
 // the panel: the QR code, the link, and the two ways of copying them
 const shareEl=document.getElementById('share'), shareQR=document.getElementById('shareQR'), shareURL=document.getElementById('shareURL');
 let shareLink='', shareN=0;
@@ -20554,6 +20589,222 @@ addEventListener('keydown',e=>{ if (islandShown()) return;
   if (e.code==='KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat){ if (shareShown()) closeShare(); else openShare(); } return; }
   if (e.code==='Escape' && shareShown()){ e.preventDefault(); e.stopImmediatePropagation(); closeShare(); }
 },true);
+
+/* ================= the scene panel =================
+   Shift+I opens a form of the whole scene, as sceneState records it for a shared link (the seed, the time, the mode,
+   where the player is and which way they look, the trains, the ferries, the dinghy, the seat, the camp and the
+   camera), with the conditions that the record leaves to the simulation: the moon, the clouds, the wind, the swell
+   and the population. The form is filled from the scene as it is when the panel is opened, and each change is put
+   into the world as soon as it is made (sceneEdApply): a field's as it loses the keys or Enter is pressed, a box's or
+   a list's at once. A change to the seed, the mode, the place or any vehicle builds the scene afresh, as Go there in
+   the gallery does. Angles are shown in degrees, the view's heading on foot, in flight and in the water as a bearing
+   from north (-x), clockwise (east is -z); distances in metres. While the panel is open the game takes no keys and the
+   mouse is free; Esc, Close or Shift+I outside a field closes it. */
+let SCED=null;   // { o: the scene as read, w: the form's copy, c0 and c: the conditions as read and in the form }
+function sceneEdShown(){ const el=document.getElementById('sceneEd'); return !!el && !el.hidden; }
+const SCED_MODES=[['walk','On foot'],['fly','Flying'],['swim','Swimming'],['cab','In the cab'],['front','Forward view from the train'],
+  ['chase','Following the train'],['side','Beside the line'],['coach','In a coach'],['ferry','On the ferry'],['stern','The ferry from astern'],
+  ['helm','At the dinghy’s helm'],['astern','The dinghy from astern'],['gull','Following a gull'],['dolphin','Following a dolphin'],['whale','Following a whale']];
+const SCED_VEH=['cab','front','chase','side','coach','ferry','stern','helm','astern'], SCED_DIST={chase:34,stern:70,astern:11,gull:6,dolphin:6,whale:6}, SCED_WORLD=['walk','fly','swim'], SCED_TRAIN=['cab','front','chase','side'];
+const SCED_RATIOS=['Full','16:9','3:2','4:3','5:4','1:1','4:5','2:3','9:16'];
+function scedCan(m,w){ if (SCED_TRAIN.includes(m)) return !!(w.T||w.G); if (m==='coach') return !!w.T;
+  if (m==='ferry'||m==='stern') return !!(w.F||w.Fs); if (m==='helm'||m==='astern') return !!w.D; return true; }
+// the view's heading as a bearing (yaw 0 faces -z, east) and back
+const sr4=v=>Math.round(v*1e4)/1e4, scedBear=y=>((90-y*180/Math.PI)%360+360)%360, scedYaw=b=>(90-b)*Math.PI/180;
+function scedRead(){
+  const w=sceneState();
+  const W=WIND.options;
+  const c={moon:skyU.uCres.value>0.5, clouds:cloudsOn, wFrom:Math.round(((270-W.dir*180/Math.PI)%360+360)%360), wSpeed:sr1(W.speed),
+    swAuto:swOverride===null, swell:sr2(swOverride??swH), people:PEOPLE.level};
+  SCED={o:JSON.parse(JSON.stringify(w)), w, c0:{...c}, c}; }
+function openSceneEd(){ if (seeding || !started) return; if (document.pointerLockElement) document.exitPointerLock();
+  for (const k in keys) keys[k]=false; if (shareShown()) closeShare(); if (islandShown()) closeIsland(); helpEl.hidden=true; aboutEl.hidden=true;
+  scedRead(); scedBuild(); document.getElementById('sceneEd').hidden=false; document.getElementById('scedClose').focus({preventScroll:true}); }
+function closeSceneEd(){ document.getElementById('sceneEd').hidden=true; if (document.activeElement) document.activeElement.blur(); canvas.focus({preventScroll:true});
+  if (started && !TOUCH && !PHOTO.on) lockPointer(); }   // (the mouse taken for the view again, where the browser allows it)
+// the mouse is free while the panel is open, whatever asks for it
+document.addEventListener('pointerlockchange',()=>{ if (document.pointerLockElement && sceneEdShown()) document.exitPointerLock(); });
+function sceneEdKey(e){ e.stopImmediatePropagation();
+  const t=e.target, field=t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) && t.type!=='checkbox';
+  if (e.code==='Escape'){ e.preventDefault(); closeSceneEd(); }
+  else if ((e.code==='ArrowUp'||e.code==='ArrowDown') && t && t._step){ e.preventDefault(); t._step(e.code==='ArrowUp'?(e.shiftKey?10:1):(e.shiftKey?-10:-1)); }
+  else if ((e.code==='Enter'||e.code==='NumpadEnter') && field){ e.preventDefault(); if (!e.repeat) t.blur(); }   // (a field's change is made as it loses the keys)
+  else if (e.code==='KeyI' && e.shiftKey && !field){ e.preventDefault(); if (!e.repeat) closeSceneEd(); } }
+// a change of mode in the form: the look keeps its heading and pitch and takes the new mode's own third value, and what
+// the new mode needs and the scene does not hold is supplied
+function scedMode(m){ const w=SCED.w, was=w.m; if (m===was) return; w.m=m;
+  const l=Array.isArray(w.l)?w.l.slice(0,2):[0,0]; while (l.length<2) l.push(0);
+  if (m==='fly') l.push(0);
+  else if (m==='swim') l.push(0);
+  else if (SCED_DIST[m]) l.push(SCED_DIST[m]);
+  w.l=l; delete w.x;
+  if (SCED_TRAIN.includes(m)||m==='coach'){ if (m==='coach'||!w.G) w.g=0; else if (!w.T) w.g=1; else if (w.g===undefined) w.g=0; } else delete w.g;
+  if (m==='coach' && !Array.isArray(w.C)) w.C=[1,0,0];
+  if ((m==='ferry'||m==='stern') && !w.F && Array.isArray(w.Fs) && w.Fs.length){
+    // the ferry boarded is the one nearest the player of those on their routes
+    let bi=0, bd=Infinity; w.Fs.forEach((a,i)=>{ const d=Math.hypot(a[0]-w.p[0],a[1]-w.p[2]); if (d<bd){ bd=d; bi=i; } });
+    w.F=w.Fs.splice(bi,1)[0]; if (!w.Fs.length) delete w.Fs; }
+  if (['swim','gull','dolphin','whale'].includes(m) && !Array.isArray(w.r)) w.r=[...w.p,sr2(SCED_WORLD.includes(was)?w.l[0]:yaw)];
+  // the place, where the new mode cannot begin where the player is: aboard the ferry where she lies on her route; back
+  // on foot or in flight from the water or a creature, at the place to return to; and otherwise the nearest water to
+  // swim in, or the nearest land to walk on
+  const p=w.p, wet=(x,z)=>heightAt(x,z)<tideY-1.2;
+  if ((m==='ferry'||m==='stern') && Array.isArray(w.F)){ const R=sceneRoute(+w.F[0],+w.F[1]); if (R){ const q=ferryAt({R},+w.F[2]); w.p=[sr1(q[0]),sr1(tideY+3),sr1(q[1])]; } }
+  else if ((m==='walk'||m==='fly') && Array.isArray(w.r)){ w.p=w.r.slice(0,3); w.l[0]=w.r[3]; }
+  else if (m==='swim'||m==='walk'){ const want=m==='swim';
+    if (wet(p[0],p[2])!==want){ const q=scedNear(p[0],p[2],(x,z)=>wet(x,z)===want); if (q) w.p=[sr1(q[0]),sr1(want?tideY+0.2:heightAt(q[0],q[1])),sr1(q[1])]; } }
+  if (m==='fly') w.l[2]=sr1(flyGround(w.p[0],w.p[2])+50);
+  if (m!=='swim' && !['gull','dolphin','whale'].includes(m)) delete w.r; }
+// the nearest point to (x,z) where ok holds, searched in rings out to 3 km, and then 4 m on, clear of the edge
+function scedNear(x,z,ok){
+  for (let r=4;r<=3000;r+=r<200?4:16){ const n=Math.max(16,Math.round(r*0.8));
+    for (let k=0;k<n;k++){ const a=k/n*Math.PI*2, qx=x+r*Math.cos(a), qz=z+r*Math.sin(a);
+      if (ok(qx,qz)){ const ex=qx+4*Math.cos(a), ez=qz+4*Math.sin(a); return ok(ex,ez)?[ex,ez]:[qx,qz]; } } }
+  return null; }
+function scedBuild(){
+  const w=SCED.w, C=SCED.c, B=document.getElementById('sceneEdBody'), top=B.scrollTop; B.textContent='';
+  const mk=(t,p)=>Object.assign(document.createElement(t),p||{});
+  const sec=title=>{ const f=mk('fieldset'); f.append(mk('legend',{textContent:title})); B.append(f); return f; };
+  const row=(f,label,el,unit='')=>{ const r=mk('label',{className:'r'}); r.append(mk('span',{textContent:label}),el,mk('span',{className:'u',textContent:unit})); f.append(r); return el; };
+  const dec=st=>st>=1?0:st>=0.1?1:2;
+  // a number, in a field of text so that it may be shown with its thousands separated, with buttons and the arrow keys
+  // to step it (held, they repeat); a step is taken at once, steps close together as one, and a typed value as the
+  // field loses the keys
+  const num=(f,label,unit,get,set,st=0.1,lo,hi)=>{ const d=dec(st), i=mk('input',{type:'text',spellcheck:false,autocomplete:'off',className:'n'});
+    const show=()=>{ const v=get(); i.value=Number.isFinite(+v)?(+v).toLocaleString('en-GB',{minimumFractionDigits:d,maximumFractionDigits:d}):''; }; show();
+    const parse=()=>parseFloat(i.value.replace(/[,\s\u202f]/g,'').replace(/\u2212/g,'-'));
+    const take=v=>{ if (!Number.isFinite(v)) return show(); if (lo!==undefined) v=Math.max(lo,v); if (hi!==undefined) v=Math.min(hi,v); set(v); show(); };
+    i.addEventListener('change',()=>take(parse()));
+    const step=k=>{ const v=parse(); take(Math.round(((Number.isFinite(v)?v:+get()||0)+k*st)/st)*st);
+      clearTimeout(i._t); i._t=setTimeout(()=>{ if (i.isConnected) sceneEdApply(); },200); };
+    i._step=step;   // (the arrow keys, sceneEdKey)
+    const box=mk('span',{className:'num'}), sp=mk('span',{className:'spin'});
+    for (const [k,t,a] of [[1,'\u25b2','Increase'],[-1,'\u25bc','Decrease']]){ const b=mk('button',{type:'button',tabIndex:-1,textContent:t}); b.setAttribute('aria-label',a);
+      let rep=0; const stop=()=>{ clearTimeout(rep); clearInterval(rep); rep=0; };
+      b.addEventListener('pointerdown',e=>{ e.preventDefault(); step(k); stop(); rep=setTimeout(()=>{ rep=setInterval(()=>step(k),70); },400); });
+      for (const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev,stop);
+      b.addEventListener('click',e=>e.preventDefault()); sp.append(b); }
+    box.append(i,sp); row(f,label,box,unit); return i; };
+  const chk=(f,label,get,set,again)=>{ const i=mk('input',{type:'checkbox',checked:!!get()}); i.addEventListener('change',()=>{ set(i.checked); if (again) scedBuild(); }); return row(f,label,i); };
+  const sel=(f,label,opts,get,set,again)=>{ const i=mk('select'); for (const [v,t] of opts) i.append(mk('option',{value:String(v),textContent:t})); i.value=String(get());
+    i.addEventListener('change',()=>{ const o=opts.find(q=>String(q[0])===i.value); set(o?o[0]:i.value); if (again) scedBuild(); }); return row(f,label,i); };
+  const txt=(f,label,get,set,max)=>{ const i=mk('input',{type:'text',value:get(),maxLength:max,spellcheck:false,autocomplete:'off'}); i.setAttribute('autocapitalize','characters');
+    i.addEventListener('input',()=>{ const p=i.selectionStart, v=i.value.toUpperCase(); if (v!==i.value){ i.value=v; i.setSelectionRange(p,p); } });
+    i.addEventListener('change',()=>{ const v=seedText(i.value); if (v) set(v); i.value=get(); }); return row(f,label,i); };
+  const R=180/Math.PI;
+  // a field of an array in the scene: m metres, n hundredths, i whole numbers, deg an angle, dir along the line
+  // (+x is south), side a coast (1 the east, -z), b a yes or no
+  const at=(f,a,k,label,unit,kind)=>{ const g=()=>+a[k], s=v=>{ a[k]=v; };
+    if (kind==='deg') return num(f,label,unit||'°',()=>g()*R,v=>s(sr4(v/R)),1);
+    if (kind==='dir') return sel(f,label,[[1,'South (+x)'],[-1,'North (−x)']],()=>g()<0?-1:1,s);
+    if (kind==='side') return sel(f,label,[[1,'East'],[-1,'West']],()=>g()<0?-1:1,s);
+    if (kind==='b') return chk(f,label,()=>!!g(),v=>s(v?1:0));
+    return num(f,label,unit,g,s,kind==='i'?1:kind==='n'?0.01:0.1); };
+  const list=(f,a,spec)=>spec.forEach(([label,unit,kind],k)=>{ if (k<a.length) at(f,a,k,label,unit,kind); });
+
+  let f=sec(ORBITAL?'Orbital':'Island');
+  txt(f,'Seed',()=>w.s,v=>{ w.s=v; },SEED_MAX);
+  if (ORBITAL) num(f,'Strip','',()=>w.k||0,v=>{ v=Math.round(v); if (v) w.k=v; else delete w.k; },1,-STRIP_MAX,STRIP_MAX);
+
+  f=sec('Time');
+  { const i=mk('input',{type:'time',step:'60'}); const show=()=>{ const m=Math.round(w.h*60)%1440; i.value=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }; show();
+    i.addEventListener('change',()=>{ const q=/^(\d+):(\d+)/.exec(i.value); if (q) w.h=sr2(+q[1]+(+q[2])/60); show(); }); row(f,'Time of day',i); }
+  chk(f,'Paused',()=>w.z,v=>{ if (v) w.z=1; else delete w.z; });
+
+  f=sec('Player');
+  sel(f,'Mode',SCED_MODES.filter(([m])=>m===w.m||scedCan(m,w)),()=>w.m,v=>scedMode(v),true);
+  if (SCED_TRAIN.includes(w.m) && w.T && w.G) sel(f,'Train',[[0,'Passenger'],[1,'Goods']],()=>w.g?1:0,v=>{ w.g=v; });
+  if (Array.isArray(w.p) && !SCED_VEH.includes(w.m)) list(f,w.p,[['Position x','m'],[w.m==='swim'?'Eye height':'Height','m'],['Position z','m']]);
+  if (Array.isArray(w.l)){ const l=w.l;
+    if (SCED_WORLD.includes(w.m)) num(f,'Heading','°',()=>scedBear(l[0]),v=>{ l[0]=sr4(scedYaw(((v%360)+360)%360)); },1);
+    else at(f,l,0,'Turn','°','deg');
+    if (l.length>1) at(f,l,1,'Pitch','°','deg');
+    if (w.m==='fly') at(f,l,2,'Eye height','m','m');
+    else if (w.m==='swim') at(f,l,2,'Under the water','','b');
+    else if (SCED_DIST[w.m] && l.length>2) at(f,l,2,'Distance','m','m'); }
+
+  if (Array.isArray(w.x) && ['walk','coach','ferry'].includes(w.m)){ f=sec('Seat'); chk(f,'Seated',()=>true,v=>{ if (!v) delete w.x; },true);
+    if (w.x.length>=4) list(f,w.x,[['Seat x','m'],['Seat height','m'],['Seat z','m'],['Facing','','deg']]);
+    else list(f,w.x,[['Seat number','','i'],['Facing','','deg']]); }
+  if (Array.isArray(w.r) && ['swim','gull','dolphin','whale'].includes(w.m)){ f=sec('Place to return to'); const r=w.r;
+    list(f,r,[['Position x','m'],['Height','m'],['Position z','m']]); num(f,'Heading','°',()=>scedBear(r[3]),v=>{ r[3]=sr4(scedYaw(((v%360)+360)%360)); },1); }
+  if (w.m==='coach' && Array.isArray(w.C)){ f=sec('Coach'); list(f,w.C,[['Carriage','','i'],['Across','m','n'],['Along','m','n']]); }
+  if (w.m==='side' && Array.isArray(w.S)){ f=sec('Place beside the line'); list(f,w.S,[['Position x','m'],['Height','m'],['Position z','m'],['Train seen at x','m']]); }
+  if (Array.isArray(w.T) && (w.m==='coach' || SCED_TRAIN.includes(w.m) && !w.g)){ f=sec('Passenger train'); list(f,w.T,[['Position x','m'],['Direction','','dir'],['Speed','m/s','n'],['Wait','s']]); }
+  if (Array.isArray(w.G) && SCED_TRAIN.includes(w.m) && w.g){ f=sec('Goods train'); list(f,w.G,[['Coast','','side'],['Line begins at x','m'],['Position x','m'],['Direction','','dir'],['Reversed','','b'],['Speed','m/s','n'],['Wait','s'],['Bound for the far end','','b'],['Next stop at x','m'],['Wait there','s']]); }
+  const FER=[['Island x','m'],['Island z','m'],['Along the route','m'],['Last stop','','i'],['Next stop','','i'],['Speed','m/s','n'],['Wait','s']];
+  if ((w.m==='ferry'||w.m==='stern') && Array.isArray(w.F)){ f=sec('Ferry'); list(f,w.F,FER);
+    if (Array.isArray(w.E)) list(f,w.E,[['Across the deck','m','n'],['Along the deck','m','n'],['Deck','','i'],['Eye height','m','n']]); }
+  if ((w.m==='helm'||w.m==='astern') && Array.isArray(w.D)){ f=sec('Dinghy'); list(f,w.D,[['Harbour','','i'],['Coast','','side'],['Position x','m'],['Position z','m'],['Heading','','deg'],['Speed','m/s','n'],['Boom','','deg'],['Sheet','','n'],['Wind towards','','deg']]); }
+
+  if (w.m==='walk'){ f=sec('Camp');
+  chk(f,'Pitched',()=>Array.isArray(w.K),v=>{ if (v) w.K=[sr2(w.p[0]),sr2(w.p[2]),0]; else delete w.K; },true);
+  if (Array.isArray(w.K)) list(f,w.K,[['Fire x','m','n'],['Fire z','m','n'],['Turn','','deg']]); }
+
+  f=sec('Camera');
+  chk(f,'Raised',()=>Array.isArray(w.c),v=>{ if (v){ const S=PHOTO.api.state; w.c=[sr1(S.focal),S.fNumber,S.autofocus?0:sr2(S.focus),sr2(S.ev),S.ratio||'Full',sr2(S.vignette||0)]; } else delete w.c; },true);
+  if (Array.isArray(w.c)){ const c=w.c; while (c.length<6) c.push(c.length===4?'Full':0);
+    num(f,'Focal length','mm',()=>c[0],v=>{ c[0]=v; },1,16,300);
+    sel(f,'Aperture',[1.4,1.6,1.8,2,2.2,2.5,2.8,3.2,3.5,4,4.5,5,5.6,6.3,7.1,8,9,10,11,13,14,16,18,20,22].map(n=>[n,'f/'+n]),()=>c[1],v=>{ c[1]=v; });
+    chk(f,'Autofocus',()=>!(c[2]>0),v=>{ c[2]=v?0:5; },true);
+    if (c[2]>0) num(f,'Focus','m',()=>c[2],v=>{ c[2]=v; },0.1,0.1,1000);
+    num(f,'Exposure','EV',()=>c[3],v=>{ c[3]=sr2(Math.round(v*3)/3); },0.1,-3,3);
+    sel(f,'Aspect ratio',SCED_RATIOS.map(r=>[r,r]),()=>c[4],v=>{ c[4]=v; });
+    num(f,'Vignette','',()=>c[5],v=>{ c[5]=v; },0.1,0,1); }
+
+  f=sec('View');
+  chk(f,'Tilt-shift',()=>w.t===1,v=>{ w.t=v?1:0; });
+
+  f=sec('Conditions');
+  if (!ORBITAL) sel(f,'Moon',[[0,'Full'],[1,'Crescent']],()=>C.moon?1:0,v=>{ C.moon=!!v; });
+  chk(f,'Clouds',()=>C.clouds,v=>{ C.clouds=v; });
+  num(f,'Wind from','°',()=>C.wFrom,v=>{ C.wFrom=((v%360)+360)%360; },1);
+  num(f,'Wind speed','m/s',()=>C.wSpeed,v=>{ C.wSpeed=v; },0.1,0,40);
+  chk(f,'Swell set by the day',()=>C.swAuto,v=>{ C.swAuto=v; },true);
+  if (!C.swAuto) num(f,'Swell height','m',()=>C.swell,v=>{ C.swell=v; },0.05,0,6);
+  num(f,'Population','',()=>C.people,v=>{ C.people=Math.round(v); },1,0,9);
+  B.scrollTop=top; }
+// each change is put into the world as it is made: the time, the pause, tilt-shift, the camp, the camera, the
+// conditions and, on foot or in flight, the look and a step of up to 300 m where the player is; a change to the seed, the mode, the place or any
+// vehicle by building the scene afresh, after which the form is filled again from the scene as built. A change made
+// while a scene is being built waits for it
+async function sceneEdApply(){
+  if (!SCED) return; if (seeding){ SCED.wait=true; return; }
+  const S=SCED, {o,w,c0,c}=S, same=k=>JSON.stringify(o[k])===JSON.stringify(w[k]);
+  // on foot or in flight, a new look, or a step to a place within 300 m, is taken where the player is
+  const here=w.m===o.m && (w.m==='walk'||w.m==='fly') && !w.x && Math.hypot(w.p[0]-o.p[0],w.p[2]-o.p[2])<300;
+  const look=here && (!same('l') || !same('p'));
+  const moved=['s','k','m','g','T','G','C','S','F','E','Fs','D','x','r'].some(k=>!same(k)) || (!same('l') && !look) || (!same('p') && !look);
+  if (moved){
+    // what runs on by itself (the clock, the trains, the ferries) is taken as it is now, unless it was changed in the form
+    const now=sceneState(); for (const k of ['h','T','G','Fs']) if (same(k)){ if (now[k]===undefined) delete w[k]; else w[k]=now[k]; }
+    if (!w.K && CAMP.c) campStrike(true);
+    await goThereBuild(JSON.parse(JSON.stringify(w))); if (w.z){ paused=true; lastClock=null; }
+    if (SCED!==S) return;
+    const el=document.activeElement, all=[...document.querySelectorAll('#sceneEdBody input,#sceneEdBody select')], at=all.indexOf(el);
+    const c1={...c}; scedRead(); Object.assign(SCED.c,c1); SCED.c0={...c1}; scedBuild();
+    if (at>=0){ const f=document.querySelectorAll('#sceneEdBody input,#sceneEdBody select')[at]; if (f) f.focus({preventScroll:true}); } }
+  else {
+    if (!same('h')){ hour=((w.h%24)+24)%24; SNDS.hour=Math.floor(hour); }
+    paused=!!w.z; lastClock=null; tiltShift=w.t===1;
+    if (look){
+      if (!same('p')){ player.x=+w.p[0]; player.z=+w.p[2]; player.vy=0;
+        if (w.m==='fly'){ player.y=Math.max(heightAt(player.x,player.z),tideY); eyeY=player.y; } else { player.y=+w.p[1]; player.holdT=1; eyeY=null; } }
+      yaw=+w.l[0]; fpPitch=+w.l[1]; if (w.m==='fly' && Number.isFinite(+w.l[2])) flyY=clamp(+w.l[2],flyGround(player.x,player.z)+1.6,flyGround(player.x,player.z)+FLY_MAX); }
+    if (!same('K')){ if (Array.isArray(w.K)) try{ campBuild(+w.K[0],+w.K[1],+w.K[2]); }catch(err){ if (CAMP.c) campStrike(true); } else campStrike(true); }
+    if (!same('c')){ if (Array.isArray(w.c)) sceneCamera(w.c); else if (PHOTO.on) PHOTO.api.exit(); }
+    S.o=JSON.parse(JSON.stringify(w)); }
+  // the conditions, after the scene, which may itself set the wind (the dinghy's)
+  if (c.moon!==c0.moon && !ORBITAL){ skyU.uCres.value=c.moon?1:0; updateDaylight(); try{ localStorage.setItem('coast.moon',c.moon?'crescent':'full'); }catch(_){} }
+  if (c.clouds!==c0.clouds) setClouds(c.clouds);
+  if (c.wFrom!==c0.wFrom || c.wSpeed!==c0.wSpeed) WIND.set({dir:(270-c.wFrom)*Math.PI/180,speed:c.wSpeed});
+  if (c.swAuto!==c0.swAuto || c.swell!==c0.swell) swOverride=c.swAuto?null:c.swell;
+  if (c.people!==c0.people) setPeopleLevel(c.people);
+  if (SCED) SCED.c0={...SCED.c};
+  if (SCED && SCED.wait){ SCED.wait=false; sceneEdApply(); } }
+document.getElementById('sceneEdBody').addEventListener('change',()=>{ sceneEdApply(); });
+document.getElementById('scedClose').addEventListener('click',closeSceneEd);
+document.getElementById('sceneEdBody').addEventListener('submit',e=>e.preventDefault());
 
 /* ================= HUD ================= */
 const pk=document.getElementById('placeKind'), pn=document.getElementById('placeName'), pd=document.getElementById('placeDesc'), elevEl=document.getElementById('elev');
@@ -22848,7 +23099,7 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
     ferry:go(()=>press('Digit4')), dinghy:go(()=>press('Digit5')), whale:go(()=>press('Digit6')), dolphin:go(()=>press('Digit7')),
     wreck:go(()=>press('Digit8')), next:go(()=>press('Digit0')),
     fly:go(()=>{ if (flying()) flyLand(); else flyStart(); }), jump:go(()=>press('KeyJ')), sit:go(()=>sitKey()), camp:go(()=>campKey()), torch:set(()=>press('KeyY')),
-    island:open(()=>openIsland()), share:open(()=>openShare()),
+    island:open(()=>openIsland()), share:open(()=>openShare()), sceneEd:open(()=>openSceneEd()),
     night:set(()=>press('KeyN')), moon:set(()=>press('KeyN',true)), pause:set(()=>press('KeyP')), clouds:set(()=>press('KeyU')), sound:set(()=>press('KeyM')),
     full:set(toggleFullScreen), compass:set(()=>COMPASS.toggle()), perf:set(()=>press('KeyO')), tilt:set(()=>press('KeyB')), ao:set(()=>press('KeyB',true)),
     gGround:set(()=>setGfx('ground',!GFX.ground)), gTufts:set(()=>setGfx('tufts',!GFX.tufts)), gWaves:set(()=>setGfx('waves',!GFX.waves)), gRocks:set(()=>setGfx('rocks',!GFX.rocks)), gTrees:set(()=>setGfx('trees',!GFX.trees)), gAurora:set(()=>setGfx('aurora',!GFX.aurora)), gRelief:set(()=>setGfx('relief',!GFX.relief)),
