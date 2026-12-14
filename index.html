@@ -85,10 +85,14 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--sea);color:var(-
 .share .foot{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
 .share .foot button{font:inherit;font-size:.85rem;color:var(--plaster);background:rgba(245,233,215,.1);border:1px solid var(--line);border-radius:4px;padding:6px 14px;cursor:pointer}
 .share .foot button:hover{background:rgba(245,233,215,.18)}
-.stats{position:fixed;z-index:3;top:16px;left:16px;max-width:calc(100vw - 32px);box-sizing:border-box;display:grid;grid-template-columns:auto auto;gap:2px 14px;
-  background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 14px;backdrop-filter:blur(8px);pointer-events:none;
-  font-size:.82rem;line-height:1.35;font-variant-numeric:tabular-nums}
-.stats>span:nth-child(odd){font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--verdigris);align-self:center}
+.stats{position:fixed;z-index:3;top:16px;left:16px;width:216px;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:4px;
+  padding:8px 10px 9px;backdrop-filter:blur(8px);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:.8rem;line-height:1.3;font-variant-numeric:tabular-nums}
+.stats.drag{cursor:grabbing}
+.stats .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.stats .k{white-space:nowrap;font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--verdigris)}
+.stats canvas{display:block;width:100%;height:30px;margin:3px 0 7px}
+.stats canvas:last-child{margin-bottom:0}
+@media (pointer:coarse){ .stats{width:192px;top:calc(env(safe-area-inset-top) + 10px);left:10px;font-size:.74rem;padding:6px 8px 7px} .stats canvas{height:24px} }
 .stats[hidden]{display:none}
 .help .group{break-inside:avoid;margin:0 0 14px;display:grid;grid-template-columns:max-content 1fr;gap:6px 12px;align-items:baseline}
 .help h3{grid-column:1/-1;margin:0 0 -2px;font-size:.72rem;font-weight:500;letter-spacing:.16em;text-transform:uppercase;color:var(--verdigris)}
@@ -9348,11 +9352,10 @@ function patchBuildings(mat,clip=false,local=false){
           float wetb=1.-smoothstep(0.15,0.95,vWP.y+0.3*n2); diffuseColor.rgb*=mix(vec3(1.),vec3(0.6,0.65,0.6),0.8*wetb);
           rkH=(0.03*n3+0.012*n4+0.004*n5*fine-0.02*crack+0.012*bed)*mid; rkK=1.0-smoothstep(10.,40.,dist);
           amp=1.-smoothstep(70.,240.,dist); }
-        // bark, from the position in space: ridges and furrows that run up the wood, mottled, with lichen here and there
+        // bark, from the position in space: ridges and furrows that run up the wood, mottled
         else if (vSurf>39.5 && vSurf<40.5){ vec3 bp=vec3(mod(vPP.x,64.0),vPP.y,mod(vPP.z,64.0)); float fw3=max(length(fwidth(vPP)),1e-4), mid=1.-smoothstep(0.008,0.07,fw3);
           float fa=rkN(bp*vec3(34.,3.2,34.),2176.0), fb2=rkN(bp*vec3(11.,2.4,11.),704.0), fc=RN(bp,3.0), fur=smoothstep(0.3,0.62,fa*0.6+fb2*0.4);
           k=mix(0.92,(0.74+0.34*fur)*(0.9+0.2*fc),mid);
-          float li=smoothstep(0.6,0.74,RN(bp+vec3(3.,1.,7.),1.5))*smoothstep(0.35,0.6,fb2)*mid; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.6,0.64,0.5),0.35*li);
           rkH=0.014*fur*mid; rkK=1.0-smoothstep(5.,22.,dist); amp=1.-smoothstep(25.,70.,dist); }
         // the railway's ballast: broken stones of 3 to 5 cm, grey for the most part, some rusty, dark or pale, with shadow
         // in the gaps between them and darker, dirtier patches; beyond a few metres only the patches are left
@@ -11379,7 +11382,7 @@ function setDrawLvl(step){
     if (i<0){ i=step>0?DRAW_LVLS.findIndex(L=>L[1]>VIEW):DRAW_LVLS.findLastIndex(L=>L[1]<VIEW); if (i<0) i=step>0?DRAW_LVLS.length-1:0; }
     else i=clamp(i+step,0,DRAW_LVLS.length-1);
     drawLvl=i; [LOD0,VIEW]=DRAW_LVLS[i]; }
-  perf.t=perf.n=perf.sum=perf.good=0; statsT=1e9;
+  perf.t=perf.n=perf.sum=perf.good=0; ST.t=1e9;
   { const km=v=>v>=1000?(v/1000).toFixed(1)+' km':Math.round(v)+' m', far=(VIEW+0.5)*C;
     toast('Draw distance',drawLvl<0?`Automatic, now ${km(far)}`:`${km(far)} (${drawLvl+1} of ${DRAW_LVLS.length})`); }
   const vs=document.getElementById('viewState'); if (vs) vs.textContent=`${drawLvl<0?'automatic':'fixed'}, full detail to about ${(LOD0+0.5)*C} m, simplified to about ${(VIEW+0.5)*C} m and outlines to about ${(lodRing()+0.5)*C} m`;
@@ -18702,7 +18705,7 @@ addEventListener('keydown',e=>{
   if (code==='PageUp'||(e.key==='PageUp'&&code!=='PageUp')){ e.preventDefault(); if (!e.repeat) setDrawLvl(1); }
   if (code==='PageDown'||(e.key==='PageDown'&&code!=='PageDown')){ e.preventDefault(); if (!e.repeat) setDrawLvl(-1); }
   if (code==='Home'||(e.key==='Home'&&code!=='Home')){ e.preventDefault(); if (!e.repeat) setDrawLvl(0); }
-  if (code==='KeyO' && !e.repeat){ statsEl.hidden=!statsEl.hidden; statsT=0; }
+  if (code==='KeyO' && !e.repeat){ statsEl.hidden=!statsEl.hidden; ST.t=ST.n=ST.sum=ST.worst=0; }
   // Shift and N: the moon a crescent, or full again
   if (code==='KeyN' && e.shiftKey && !e.repeat && ORBITAL){}
   else if (code==='KeyN' && e.shiftKey && !e.repeat){ skyU.uCres.value=skyU.uCres.value>0.5?0:1; updateDaylight(); toast('Moon',skyU.uCres.value>0.5?'Crescent':'Full');
@@ -22626,35 +22629,49 @@ const FISH_PERCH=[[0,2.86,-1.3],[0.6,2.86,-1.9],[-0.6,2.86,-0.7],[0,1.8,4.1],[0.
 // for automated checks
 window.__fleet={get list(){ return fleetList; },fishPlan,fishState,FISH,update:updateFleet,get hour(){ return hour; },set hour(v){ hour=v; }};
 
-/* ================= statistics overlay (O): frame rate, draw distance and what is being drawn ================= */
-const statsEl=document.getElementById('stats'); let statsT=0, statsN=0, statsSum=0, statsWorst=0, statsLast=performance.now();
+/* ================= statistics overlay (O): rolling graphs of the frame rate and of memory ================= */
+// Four times a second the frame rate over the last quarter-second and the memory in use are added to graphs of the last
+// 30 s. The memory is the script's heap as a share of its limit where the browser reports it (Chrome), and otherwise
+// the geometries and textures held on the graphics card. The panel may be dragged anywhere; its place is kept.
+const statsEl=document.getElementById('stats'), ST={n:0,sum:0,worst:0,t:0,last:performance.now(),N:120,fps:[],mem:[],built:false};
+function statsBuild(){
+  statsEl.innerHTML=`<div class="row"><span class="k">Frame rate</span><span data-v="fps"></span></div><canvas data-g="fps"></canvas>
+    <div class="row"><span class="k" data-v="memk">Memory</span><span data-v="mem"></span></div><canvas data-g="mem"></canvas>`;
+  ST.v={memk:statsEl.querySelector('[data-v=memk]'),fps:statsEl.querySelector('[data-v=fps]'),mem:statsEl.querySelector('[data-v=mem]')};
+  ST.g={fps:statsEl.querySelector('[data-g=fps]'),mem:statsEl.querySelector('[data-g=mem]')};
+  ST.col=getComputedStyle(statsEl).getPropertyValue('--verdigris').trim()||'#7fb5a6'; ST.built=true; statsPlace(); }
+function statsGraph(cv,data,top,marks){
+  const dpr=Math.min(2,window.devicePixelRatio||1), w=Math.round(cv.clientWidth*dpr), h=Math.round(cv.clientHeight*dpr); if (!w||!h) return;
+  if (cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+  const g=cv.getContext('2d'); g.clearRect(0,0,w,h); g.fillStyle='rgba(245,233,215,0.06)'; g.fillRect(0,0,w,h);
+  g.strokeStyle='rgba(245,233,215,0.18)'; g.lineWidth=1; for (const m of marks){ const y=Math.round(h-m/top*h)+0.5; g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
+  if (data.length<2) return; const dx=w/(ST.N-1), x0=w-(data.length-1)*dx, Y=v=>h-Math.min(1,Math.max(0,v/top))*h;
+  g.beginPath(); g.moveTo(x0,h); data.forEach((v,i)=>g.lineTo(x0+i*dx,Y(v))); g.lineTo(w,h); g.closePath();
+  g.globalAlpha=0.3; g.fillStyle=ST.col; g.fill(); g.globalAlpha=1;
+  g.beginPath(); data.forEach((v,i)=>i?g.lineTo(x0+i*dx,Y(v)):g.moveTo(x0,Y(v))); g.strokeStyle=ST.col; g.lineWidth=1.5*dpr; g.stroke(); }
 function updateStats(){
-  const now=performance.now(), gap=now-statsLast; statsLast=now;
-  if (statsEl.hidden) return;
-  statsN++; statsSum+=gap; statsWorst=Math.max(statsWorst,gap); statsT+=gap;
-  if (statsT<500 && statsEl.dataset.ready) return;
-  const m=v=>`${Math.round((v+0.5)*C)} m`, info=renderer.info, avg=statsN?statsSum/statsN:gap;
-  let lods=[0,0,0]; for (const ch of chunks.values()) if (ch.lod>=0&&ch.lod<=2) lods[ch.lod]++;
-  const rows=[
-    ['Frame rate',`${(1000/avg).toFixed(0)} fps`],
-    ['Frame time',`${avg.toFixed(1)} ms, slowest ${statsWorst.toFixed(0)} ms`],
-    ['Draw distance',drawLvl<0?'automatic':`fixed, level ${drawLvl+1} of ${DRAW_LVLS.length}`],
-    ['Full detail',m(LOD0)],
-    ['Simplified',m(VIEW)],
-    ['Outlines',m(lodRing())],
-    ['Blocks',`${lods[0]} full, ${lods[1]} simplified, ${lods[2]} outline${queue.length?`, ${queue.length} waiting`:''}`],
-    ['Draw calls',`${info.render.calls}`],
-    ['Triangles',`${(info.render.triangles/1e6).toFixed(2)} million`],
-    // the script's memory in use and its limit (where the browser reports it), and what is held on the graphics card
-    ['Memory',(performance.memory?`${Math.round(performance.memory.usedJSHeapSize/1048576)} of ${Math.round(performance.memory.jsHeapSizeLimit/1048576)} MB, `:'')+`${info.memory.geometries} geometries, ${info.memory.textures} textures`],
-    ['People',PEOPLE.on?(q=>`level ${PEOPLE.level}: ${q.people} about, ${q.passengers} travelling, in ${q.places} places`)(PEOPLE.stats()):'level 0'],
-    ['Position',`${player.x.toFixed(0)}, ${player.z.toFixed(0)}, height ${player.y.toFixed(1)} m`],
-    // across the ground from the world's origin (0, 0)
-    ['From the origin',(d=>d<1000?`${Math.round(d)} m`:`${(d/1000).toFixed(2)} km`)(Math.hypot(player.x,player.z))],
-    ['Seed',SEED_TEXT]];
-  statsEl.innerHTML=rows.map(([k,v])=>`<span>${k}</span><span>${v}</span>`).join('');
-  statsEl.dataset.ready='1'; statsT=statsN=statsSum=statsWorst=0;
-}
+  const now=performance.now(), gap=now-ST.last; ST.last=now;
+  if (statsEl.hidden) return; if (!ST.built) statsBuild();
+  ST.n++; ST.sum+=gap; ST.worst=Math.max(ST.worst,gap); ST.t+=gap; if (ST.t<250) return;
+  const info=renderer.info, fps=1000*ST.n/ST.sum, pm=performance.memory;
+  const mem=pm?100*pm.usedJSHeapSize/pm.jsHeapSizeLimit:info.memory.geometries+info.memory.textures;
+  for (const [a,v] of [[ST.fps,fps],[ST.mem,mem]]){ a.push(v); if (a.length>ST.N) a.shift(); }
+  ST.v.fps.textContent=`${fps.toFixed(0)} fps`;
+  ST.v.memk.textContent=pm?'Memory':'GPU objects'; ST.v.mem.textContent=pm?`${Math.round(pm.usedJSHeapSize/1048576)} of ${Math.round(pm.jsHeapSizeLimit/1048576)} MB`:`${info.memory.geometries+info.memory.textures}`;
+  statsGraph(ST.g.fps,ST.fps,Math.max(60,...ST.fps)*1.05,[30,60]);
+  statsGraph(ST.g.mem,ST.mem,pm?100:Math.max(...ST.mem)*1.25,pm?[50]:[]);
+  ST.n=ST.sum=ST.worst=ST.t=0; }
+// dragging the panel, held within the window, its place kept in the browser's storage
+function statsPlace(x,y){ if (x===undefined){ try{ const q=JSON.parse(localStorage.getItem('coast.statsPos')||'null'); if (!q) return; x=q[0]; y=q[1]; }catch(_){ return; } }
+  const r=statsEl.getBoundingClientRect(); x=Math.max(0,Math.min(innerWidth-r.width,x)); y=Math.max(0,Math.min(innerHeight-r.height,y));
+  statsEl.style.left=x+'px'; statsEl.style.top=y+'px'; return [x,y]; }
+statsEl.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); const r=statsEl.getBoundingClientRect(), ox=e.clientX-r.left, oy=e.clientY-r.top;
+  statsEl.setPointerCapture(e.pointerId); statsEl.classList.add('drag'); let at=null;
+  const mv=ev=>{ at=statsPlace(ev.clientX-ox,ev.clientY-oy); };
+  const up=()=>{ statsEl.classList.remove('drag'); statsEl.removeEventListener('pointermove',mv); statsEl.removeEventListener('pointerup',up); statsEl.removeEventListener('pointercancel',up);
+    if (at) try{ localStorage.setItem('coast.statsPos',JSON.stringify(at)); }catch(_){} };
+  statsEl.addEventListener('pointermove',mv); statsEl.addEventListener('pointerup',up); statsEl.addEventListener('pointercancel',up); });
+addEventListener('resize',()=>{ if (!statsEl.hidden && statsEl.style.left) statsPlace(parseFloat(statsEl.style.left),parseFloat(statsEl.style.top)); });
 
 /* ================= performance overlay (?perf in the address) ================= */
 // a graph of the time between frames, and a list of the slow ones with the parts of the frame that took longest,
@@ -22904,7 +22921,7 @@ if (TOUCH){
   const fSl=slider('gfx','Field of view',fovIn?+fovIn.min:50,fovIn?+fovIn.max:125,1,()=>fovIn?+fovIn.value:FOV,v=>{ if (fovIn){ fovIn.value=v; fovIn.dispatchEvent(new Event('input')); } },v=>Math.round(v)+'°');
   const viewG=el('div','grid'); panes.gfx.appendChild(viewG);
   item(viewG,'Full screen',toggleFullScreen,{toggle:()=>!!document.fullscreenElement}); item(viewG,'Compass',()=>COMPASS.toggle(),{toggle:()=>COMPASS.on});
-  item(viewG,'Performance overlay',()=>{ statsEl.hidden=!statsEl.hidden; statsT=0; },{toggle:()=>!statsEl.hidden});
+  item(viewG,'Performance overlay',()=>{ statsEl.hidden=!statsEl.hidden; ST.t=ST.n=ST.sum=ST.worst=0; },{toggle:()=>!statsEl.hidden});
   const nudge=code=>{ keys[code]=true; setTimeout(()=>{ keys[code]=false; },350); };
   item(viewG,'Camera nearer',()=>nudge('Equal'),{stay:true}); item(viewG,'Camera further',()=>nudge('Minus'),{stay:true});
   const fx=sec('gfx','Reflections');
