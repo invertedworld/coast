@@ -8023,13 +8023,14 @@ function genChunk(cx,cz,lod=0){
   buildSpitChunk(gb,ch,cx,cz,lod);
 
   /* --- surf: a band of breaking waves along the shoreline (see SURF_GLSL) --- */
-  // Its rows lie from 19 m out to 0.9 m up the beach, a third of a metre apart over the last 10 m, where the waves break;
-  // a block not at full detail has seven rows, since no waves are drawn so far off
+  // Its rows lie from 19 m out to 0.9 m up the beach, a fifth of a metre apart over the last 9 m, where the waves break
+  // (0.3 m on a touch screen), and its columns half a metre (0.75 m); a block not at full detail has seven rows, and
+  // columns 1.5 m apart, since no waves are drawn so far off
   // Each vertex carries the way up the beach (ssd) and where the water's edge lies along it, from the mean line, at
   // the lowest tide, half way down, half way up and the highest (ssl), by which the shader moves the band across the
   // sand with the tide, between those four. Each is the median of the edge at its own place and its neighbours either
   // side, 1.5 m apart, so that a gully or a rock does not throw out one point of the band
-  { const OFFS=lod>0?[-19,-12,-6,-3,-1.2,-0.3,0.9]:[-19,-17,-15.2,-13.6,-12.2,-11,...Array.from({length:32},(_,i)=>-10+i*0.34),0.9], NC=27, nr=OFFS.length, spos=[], ssv=[], ssd=[], ssl=[], sidx=[];
+  { const OFFS=lod>0?[-19,-12,-6,-3,-1.2,-0.3,0.9]:[-19,-17.5,-16,-14.8,-13.7,-12.7,-11.8,-11,-10.3,-9.7,-9.2,...Array.from({length:MOBILE?32:49},(_,i)=>-8.8+i*(MOBILE?0.3:0.2)),0.9], NC=27, SUB=lod>0?1:MOBILE?2:3, nr=OFFS.length, spos=[], ssv=[], ssd=[], ssl=[], sidx=[];
     const LV=[-1,-0.5,0.5,1].map(f=>f*TIDE_A);
     // how far along (ux,uz) from (x,z) the ground first reaches the level L, up to 20 m
     const edge=(x,z,ux,uz,L)=>{ if (!(TIDE_A>0)) return 0; const sg=Math.sign(L); let a=0, b=-1;
@@ -8044,14 +8045,20 @@ function genChunk(cx,cz,lod=0){
       // the cost
       { let lo=Infinity, hi=-Infinity; for (let c=0;c<=NC;c++){ const q=coastZ(sd,x0+c*C/NC); if (q<lo) lo=q; if (q>hi) hi=q; }
         if (hi<z0-1 || lo>z0+C+1) continue; }
-      const base=spos.length/3, cols=[];
+      const base=spos.length/3, cols=[], kc=[];
       for (let c=0;c<=NC;c++){ const x=x0+c*C/NC, zc0=coastZ(sd,x), k=edges(j=>{ const xx=x+j*1.5; return [xx,coastZ(sd,xx),0,sd]; }); cols.push(zc0);
-        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push(o); ssd.push(0,sd); ssl.push(...k); } }
+        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push(o); ssd.push(0,sd); ssl.push(...k); }
+        // (the water's edge is traced at every 1.5 m, and the columns between lie on a line from one to the next)
+        kc.push(k); }
+      const fine=(c,q)=>{ if (!q) return base+c*nr; const t=q/SUB, x=x0+(c+t)*C/NC, zc0=coastZ(sd,x), k=kc[c].map((v,i)=>v+(kc[c+1][i]-v)*t), b=spos.length/3;
+        for (const o of OFFS){ spos.push(x,0,zc0+sd*o); ssv.push(o); ssd.push(0,sd); ssl.push(...k); } return b; };
       for (let c=0;c<NC;c++){
         const xm=x0+(c+0.5)*C/NC, zm=(cols[c]+cols[c+1])/2; if (zm<z0||zm>=z0+C) continue;
         const HB=harbourAt(sd,xm); if (HB && Math.abs(xm-HB.x)<HB.W/2+5) continue;
         { const cv=coveInfo(sd,Math.floor(xm/CV_SP)); if (cv && Math.abs(xm-cv.X)<cv.Uc+4) continue; }
-        for (let r=0;r<nr-1;r++){ const a=base+c*nr+r, b=a+1, d=a+nr, e=d+1; if (sd>0) sidx.push(a,b,d,b,e,d); else sidx.push(a,d,b,b,d,e); }   // facing up on either coast
+        for (let q=0,A=fine(c,0);q<SUB;q++){ const D=q+1<SUB?fine(c,q+1):base+(c+1)*nr;
+          for (let r=0;r<nr-1;r++){ const a=A+r, b=a+1, d=D+r, e=d+1; if (sd>0) sidx.push(a,b,d,b,e,d); else sidx.push(a,d,b,b,d,e); }   // facing up on either coast
+          A=D; }
       }
     }
     // round the islands: the shore is traced along rays from the centre at a fixed spacing, cached on the island,
@@ -8072,11 +8079,14 @@ function genChunk(cx,cz,lod=0){
         const aa=k/N*Math.PI*2, ab=(k+1)/N*Math.PI*2, xm=I.x+Math.cos((aa+ab)/2)*(ra+rb)/2, zm=I.z+Math.sin((aa+ab)/2)*(ra+rb)/2;
         if (xm<x0||xm>=x0+C||zm<z0||zm>=z0+C) continue;
         { const cv=coveAtXZ(xm,zm); if (cv && Math.abs(cvU(cv,xm,zm))<cv.Uc+4) continue; }   // nor along an island's cove
-        const base=spos.length/3;
-        for (const [kk,r] of [[k,ra],[k+1,rb]]){ const an=kk/N*Math.PI*2, ux=-Math.cos(an), uz=-Math.sin(an);
-          const e=edges(j=>{ const aj=(kk+j)/N*Math.PI*2, rj=shoreR(kk+j); return [I.x+Math.cos(aj)*Math.max(rj,0),I.z+Math.sin(aj)*Math.max(rj,0),-Math.cos(aj),-Math.sin(aj)]; });
+        const base=spos.length/3, E=[];
+        for (const kk of [k,k+1]) E.push(edges(j=>{ const aj=(kk+j)/N*Math.PI*2, rj=shoreR(kk+j); return [I.x+Math.cos(aj)*Math.max(rj,0),I.z+Math.sin(aj)*Math.max(rj,0),-Math.cos(aj),-Math.sin(aj)]; }));
+        // between two rays the shore runs in a curve through them and their neighbours
+        const rp=shoreR(k-1), rn=shoreR(k+2), p0=rp>0?rp:ra, p3=rn>0?rn:rb;
+        for (let q=0;q<=SUB;q++){ const t=q/SUB, an=(k+t)/N*Math.PI*2, ux=-Math.cos(an), uz=-Math.sin(an), e=E[0].map((v,i)=>v+(E[1][i]-v)*t);
+          const r=ra+0.5*t*(rb-p0+t*(2*p0-5*ra+4*rb-p3+t*(3*(ra-rb)+p3-p0)));
           for (const o of OFFS){ spos.push(I.x+Math.cos(an)*(r-o),0,I.z+Math.sin(an)*(r-o)); ssv.push(o); ssd.push(ux,uz); ssl.push(...e); } }
-        for (let q=0;q<nr-1;q++){ const a=base+q, b=a+1, d=a+nr, e=d+1; sidx.push(a,b,d,b,e,d); }
+        for (let c=0;c<SUB;c++) for (let q=0;q<nr-1;q++){ const a=base+c*nr+q, b=a+1, d=a+nr, e=d+1; sidx.push(a,b,d,b,e,d); }
       } }
     if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setAttribute('sh',new THREE.Float32BufferAttribute(ssd,2)); sg.setAttribute('sl',new THREE.Float32BufferAttribute(ssl,4)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
   }
@@ -8256,7 +8266,8 @@ const world=new THREE.Group(); scene.add(world);
 // The blocks' and the tiles' meshes never move once placed, and with the draw distance raised there are thousands of
 // them, so they hang in a group of their own (blockGrp) whose matrices are worked out only for a mesh newly added
 // (blkAdd), or for all of them when the world's own matrix has changed (the floating origin moving); left to three.js,
-// each was composed and multiplied afresh in every pass of every frame. None of them has children
+// each was composed and multiplied afresh in every pass of every frame. None of them has children,
+// but for a band of surf, whose depth mesh shares its matrix
 const blockGrp=new THREE.Group(), blkNew=[]; blockGrp.matrixAutoUpdate=false; world.add(blockGrp);
 blockGrp.updateMatrixWorld=function(){
   const w=this.parent.matrixWorld.elements, e=this.matrixWorld.elements; let same=true; for (let i=0;i<16;i++) if (e[i]!==w[i]){ same=false; break; }
@@ -9762,9 +9773,9 @@ function patchGround(mat){
             float reach=H0*sfAmp(id-2.0)*0.5, last=H0*sfAmp(id-3.0)*0.5, run=reach*sfRun(tau);
             float y=hw+0.035*(sfV(_wp.xz*0.8)-0.5)+0.012*(sfV(_wp.xz*3.7)-0.5), rising=1.0-smoothstep(0.1,0.24,tau), drain=smoothstep(0.17,0.8,tau);
             float under=1.0-smoothstep(run-0.012,run,y), edge=smoothstep(run-0.06,run-0.008,y)*under;
-            float foam=max(edge*(0.4+0.6*rising),under*sfLace(_wp.xz*1.3+3.7+vec2(0.0,0.4*drain),(0.3+0.6*rising)*(1.0-drain))*0.85);
+            float foam=max(edge*(0.4+0.6*rising),under*sfLace(_wp.xz*1.3+3.7+vec2(0.0,0.4*drain),(0.3+0.6*rising)*(1.0-drain),dist*0.003)*0.85);
             foam=max(foam,(1.0-smoothstep(0.0,0.022,abs(y-reach+0.01)))*smoothstep(0.17,0.3,tau)*(1.0-smoothstep(0.35,0.95,tau))*0.55*(0.5+0.5*sfV(_wp.xz*6.0)));
-            float wetS=1.0-smoothstep(max(reach,last*(1.0-0.6*tau))-0.02,max(reach,last*(1.0-0.6*tau))+0.05,y);
+            float wetY=max(reach*smoothstep(0.0,0.15,tau),last*(1.0-0.6*tau)), wetS=1.0-smoothstep(wetY-0.02,wetY+0.05,y);   // (darkened as the water reaches it)
             diffuseColor.rgb*=mix(vec3(1.0),vec3(0.68,0.7,0.74),wetS*sandy);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.84,0.95,0.98),under*0.7*sandy);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.97,0.97,0.95),foam*sandy); } } } }
@@ -10041,22 +10052,30 @@ matBoat=matBL;
 const SURF_GLSL=`
 const float SF_T=7.0, SF_L=16.0, SF_B=-5.2;
 float sfN(vec2 q){ return 0.35*sin(q.x*0.071+q.y*0.043)+0.25*sin(q.x*0.113-q.y*0.089+1.7)+0.15*sin(q.x*0.29+q.y*0.21+4.1); }
+vec2 sfNg(vec2 q){ return 0.35*cos(q.x*0.071+q.y*0.043)*vec2(0.071,0.043)+0.25*cos(q.x*0.113-q.y*0.089+1.7)*vec2(0.113,-0.089)+0.15*cos(q.x*0.29+q.y*0.21+4.1)*vec2(0.29,0.21); }   // (its slope)
 float sfPhase(vec2 q, float t){ return t/SF_T+sfN(q); }
 float sfAmp(float id){ return 0.55+0.6*fract(sin(id*12.9898+4.1)*43758.5453); }
 // where the crest of a wave of age a (in periods, 0 to 2) stands, in metres up the beach from the water's edge
 float sfPos(float a){ return -SF_L*max(0.0,1.0-a*0.5); }   // (at a steady speed, SF_L/2 metres a period)
 // a wave whose crest stands at sc, seen at s: its height, for a wave of height 1 at breaking; st is how steep its
-// front has grown (0 to 1), brk how far it has broken (0 to 1), and u its profile alone (1 at the crest)
-float sfWave(float s, float sc, out float st, out float brk, out float u){
-  float e=mix(0.3,1.0,smoothstep(-SF_L,SF_B,sc))*mix(1.0,0.34,smoothstep(SF_B,-0.6,sc)); st=smoothstep(SF_B-5.0,SF_B,sc); brk=smoothstep(SF_B-0.3,SF_B+1.5,sc);
-  float x=s-sc, w=x>0.0?mix(1.7,0.42,st)+0.25*brk:mix(1.9,2.7,brk); u=exp(-1.2*x*x/(w*w)); return e*u; }
+// front has grown (0 to 1), brk how far it has broken (0 to 1), u its profile alone (1 at the crest) and w the width of
+// the side of it that s is on, from which its slope follows: -2.4 (s-sc)/(w w) of its height. It is born with no height
+float sfWave(float s, float sc, out float st, out float brk, out float u, out float w){
+  float e=mix(0.3,1.0,smoothstep(-SF_L,SF_B,sc))*smoothstep(-SF_L,-SF_L+3.5,sc)*mix(1.0,0.34,smoothstep(SF_B,-0.6,sc)); st=smoothstep(SF_B-5.0,SF_B,sc); brk=smoothstep(SF_B-0.3,SF_B+1.5,sc);
+  float x=s-sc; w=x>0.0?mix(1.7,0.42,st)+0.25*brk:mix(1.9,2.7,brk); u=exp(-1.2*x*x/(w*w)); return e*u; }
+// how far the water is carried forward under a crest about to break: no further than leaves its front just short of
+// upright, as a surface that folded over itself would show through itself in sheets
+float sfThrow(float st, float brk, float u, float amp, float H0){ return st*(1.0-0.9*brk)*u*u*u*min(H0*1.5*amp,0.5*(mix(1.7,0.42,st)+0.25*brk)); }
 // how far up the sand the wash of a wave stands, as a part of its furthest reach, t periods after the wave arrived
 float sfRun(float t){ return smoothstep(0.0,0.15,t)*pow(1.0-smoothstep(0.17,0.85,t),1.4); }
 // foam: a lace of bubbles whose holes open as it thins (amt from 1, solid, to 0, gone)
 float sfH(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float sfV(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(sfH(i),sfH(i+vec2(1.,0.)),f.x),mix(sfH(i+vec2(0.,1.)),sfH(i+vec2(1.,1.)),f.x),f.y); }
-float sfLace(vec2 q, float amt){ float n=sfV(q*1.7)*0.6+sfV(q*4.9+3.1)*0.4, c=abs(sfV(q*2.6+1.3)-0.5)*2.0;
-  float body=smoothstep(0.92-0.95*amt,1.02-0.8*amt,n+0.25*(1.0-c)); return clamp(body+0.35*amt*(1.0-smoothstep(0.0,0.14,c)),0.0,1.0)*smoothstep(0.0,0.12,amt); }
+// (fw is the width of a pixel on the water: what is finer than that is left at its mean, and the edges of the holes are
+// as soft as a pixel is wide, so that the lace does not glitter far off)
+float sfLace(vec2 q, float amt, float fw){ float f1=1.0-smoothstep(0.25,0.8,fw*4.9), f2=1.0-smoothstep(0.25,0.8,fw*2.6), so=min(fw*1.2,0.3);
+  float n=sfV(q*1.7)*0.6+mix(0.5,sfV(q*4.9+3.1),f1)*0.4, c=mix(0.5,abs(sfV(q*2.6+1.3)-0.5)*2.0,f2);
+  float body=smoothstep(0.92-0.95*amt-so,1.02-0.8*amt+so,n+0.25*(1.0-c)); return clamp(body+0.35*amt*(1.0-smoothstep(0.0,0.14+so,c))*f2,0.0,1.0)*smoothstep(0.0,0.12,amt); }
 `;
 // The waves are drawn only while the player is at the shore (sfOnU, 1 while there is water within 60 m of the eye, eased over a
 // second and a half) and only within 110 m of the eye; elsewhere the band carries a plain line of foam at the edge
@@ -10073,9 +10092,10 @@ const surfMat=new THREE.ShaderMaterial({
   fragmentShader:`#include <common>
     #include <fog_pars_fragment>
     uniform float uTime; uniform float uBright; uniform float uSwellA; uniform vec3 uSunDir, uSunCol, uSkyHor, uShallow, uThin, uMid;
-    varying float vSv; varying vec2 vXZ; varying vec3 vSP; varying float vHt, vNear;
+    varying float vSv; varying vec2 vXZ, vSh; varying vec3 vSP, vSN; varying float vHt, vNear;
     `+SURF_GLSL+`
     void main(){
+      float fw=max(length(dFdx(vXZ)),length(dFdy(vXZ)));
       // away from the player, a line of foam at the water's edge that comes and goes
       float line=(1.0-smoothstep(0.0,0.55,abs(vSv+0.3)))*(0.35+0.3*sin(vXZ.x*0.21+uTime*0.9)+0.2*sin(vXZ.x*0.83-uTime*0.6));
       if (vNear<=0.0){ if (line<0.02) discard; gl_FragColor=vec4(vec3(0.98,0.98,0.96)*uBright*mix(0.5,1.0,uBright),line);
@@ -10085,21 +10105,22 @@ const surfMat=new THREE.ShaderMaterial({
         return; }
       float s=vSv, PH=sfPhase(vXZ,uTime), tau=fract(PH), id0=floor(PH), H0=clamp(0.22+1.0*uSwellA,0.3,0.8);
       // the waves in the band: the two on their way in, and the one that has just arrived, dying at the edge
-      float ht=0.0, lip=0.0, bore=0.0, thin=0.0, front=0.0, left=0.0;
-      for (int k=0;k<3;k++){ float a=tau+float(k), amp=sfAmp(id0-float(k)), sc=k<2?sfPos(a):0.0, st, brk, u;
-        float h=sfWave(s,sc,st,brk,u)*amp; if (k==2){ h*=1.0-smoothstep(0.0,0.3,tau); brk=1.0; st=1.0; }
-        float x=s-sc; ht+=h;
+      float lip=0.0, bore=0.0, thin=0.0, front=0.0, left=0.0, J=1.0; vec2 slope=vec2(0.0), ng=SF_L*0.5*sfNg(vXZ);
+      for (int k=0;k<3;k++){ float a=tau+float(k), amp=sfAmp(id0-float(k)), sc=k<2?sfPos(a):0.0, st, brk, u, w;
+        float h=sfWave(s,sc,st,brk,u,w)*amp; if (k==2){ h*=1.0-smoothstep(0.0,0.3,tau); brk=1.0; st=1.0; }
+        // the slope of its surface, along the beach too, as its crest does not lie quite along the shore
+        float x=s-sc, g=-2.4*x/(w*w); slope+=H0*h*g*(k<2?vSh-ng:vSh); J+=3.0*g*sfThrow(st,brk,u,amp,H0);
         // the crest whitens as it is thrown forward; once broken the front of the bore is white water, and foam trails behind it
-        lip=max(lip,smoothstep(0.82,1.0,st)*(1.0-brk)*smoothstep(0.7,0.96,u)*step(-0.25,x)*amp);
-        float fr=smoothstep(-0.9,-0.1,x)*(1.0-smoothstep(0.55,0.95,x)), tr=exp(min(x,0.0)/(1.5*amp+0.4))*step(x,0.0);
+        lip=max(lip,smoothstep(0.82,1.0,st)*(1.0-brk)*smoothstep(0.6,0.96,u)*smoothstep(-0.6,-0.1,x)*amp);
+        float fr=smoothstep(-0.9,-0.1,x)*(1.0-smoothstep(0.55,0.95,x)), tr=exp(min(x,0.0)/(1.5*amp+0.4))*(1.0-smoothstep(0.0,0.5,x));
         bore=max(bore,brk*amp*max(fr,0.5*tr)*(k==2?1.0-smoothstep(0.0,0.45,tau):1.0));
         // (foam is left only where the wave had already broken as it passed)
-        left=max(left,step(x,0.0)*exp(x/3.2)*smoothstep(SF_B-0.3,SF_B+1.5,s)*amp*(k==2?1.0-0.6*tau:1.0)*0.36);
-        thin=max(thin,st*(1.0-brk)*u*u); front=max(front,u*step(0.0,x)*st*(1.0-brk)); }
-      // foam: solid at the lip and on the front of the bore, a lace behind it that opens and drifts
-      float foam=max(lip,sfLace(vXZ+vec2(s*0.3,uTime*0.05),clamp(max(bore,left),0.0,1.0)));   // (one lace for both, for its cost)
+        left=max(left,(1.0-smoothstep(-0.2,0.4,x))*exp(min(x,0.0)/3.2)*smoothstep(SF_B-0.3,SF_B+1.5,s)*amp*(k==2?1.0-tau:1.0)*0.36);
+        thin=max(thin,st*(1.0-brk)*u*u); front=max(front,u*smoothstep(-0.2,0.15,x)*st*(1.0-brk)); }
+      // foam: it gathers along the lip as a lace that closes, is solid on the front of the bore, and opens and drifts behind it
+      float foam=max(lip*lip,sfLace(vXZ+vec2(s*0.3,uTime*0.05),clamp(max(max(bore,left),lip*0.8),0.0,1.0),fw));   // (one lace for all, for its cost)
       // the water of the wave itself: its light from the slope of its surface, green where the crest is thin
-      vec3 N=normalize(cross(dFdx(vSP),dFdy(vSP))); if (N.y<0.0) N=-N; vec3 V=normalize(cameraPosition-vSP);
+      vec3 N=normalize(vec3(vSN.xz/max(vSN.y,0.3)-slope*vNear/max(J,0.2),1.0).xzy); vec3 V=normalize(cameraPosition-vSP);
       float ndl=clamp(dot(N,uSunDir),0.0,1.0), fres=pow(1.0-clamp(dot(N,V),0.0,1.0),4.0);
       vec3 water=mix(uShallow*0.85,mix(uThin,vec3(0.62,0.9,0.82),0.5),clamp(thin*1.2,0.0,1.0))*(0.55+0.6*ndl);
       water=mix(water,uSkyHor,0.12+0.5*fres); water+=uSunCol*pow(clamp(dot(reflect(-uSunDir,N),V),0.0,1.0),60.0)*0.5;
@@ -10711,17 +10732,25 @@ function updateSwell(dt){
 // the surf rides the sea's surface, and its wash rises and falls with the waves arriving at the shore
 Object.assign(surfMat.uniforms,SEA.uniforms); surfMat.uniforms.uOrig=origU; surfMat.uniforms.uSfOn=sfOnU;
 // each point of the band moves across the sand with the tide (sl), rides the sea's surface, and is lifted by the waves
-// that are passing it and carried forward under a crest that is about to break, so that the crest overhangs its front
-surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; attribute vec2 sh; attribute vec4 sl; uniform float uTime; uniform vec3 uOrig; uniform float uSwellA, uSfOn; varying float vSv; varying vec2 vXZ; varying vec3 vSP; varying float vHt, vNear;'+SEA.glsl+SURF_GLSL)
+// that are passing it and carried forward under a crest that is about to break, so that its front stands almost upright
+surfMat.vertexShader=surfMat.vertexShader.replace('attribute float sv; uniform float uTime; uniform vec3 uOrig; varying float vSv; varying vec2 vXZ;','attribute float sv; attribute vec2 sh; attribute vec4 sl; uniform float uTime; uniform vec3 uOrig; uniform float uSwellA, uSfOn; varying float vSv; varying vec2 vXZ, vSh; varying vec3 vSP, vSN; varying float vHt, vNear;'+SEA.glsl+SURF_GLSL)
   .replace(/void main\(\)\{ vec3 p=position;[\s\S]*?gl_Position=projectionMatrix\*mvPosition;/,
     `void main(){ vec3 p=(modelMatrix*vec4(position,1.0)).xyz; float tl=clamp(uLevel/${Math.max(TIDE_A,1e-3).toFixed(4)}*2.0,-2.0,2.0); p.xz+=sh*(tl<-1.0?mix(sl.x,sl.y,tl+2.0):tl<0.0?mix(sl.y,0.0,tl+1.0):tl<1.0?mix(0.0,sl.z,tl):mix(sl.z,sl.w,tl-1.0)); vec3 dp, nr; float fo, swl; seaSurf(p.xz+uOff.xz,dp,nr,fo,swl);
       vec2 wq=p.xz+uOrig.xz; float PH=sfPhase(wq,uTime), tau=fract(PH), id0=floor(PH), H0=clamp(0.22+1.0*uSwellA,0.3,0.8), ht=0.0, cu=0.0;
       vNear=uSfOn*(1.0-smoothstep(70.0,110.0,distance(p,cameraPosition)));
-      if (vNear>0.0) for (int k=0;k<3;k++){ float a=tau+float(k), amp=sfAmp(id0-float(k)), sc=k<2?sfPos(a):0.0, st, brk, u; float h=sfWave(sv,sc,st,brk,u)*amp; if (k==2){ h*=1.0-smoothstep(0.0,0.3,tau); brk=1.0; }
-        ht+=h; cu+=st*(1.0-0.9*brk)*u*u*u*amp; }
-      ht*=vNear; cu*=vNear; p.y=max(p.y,dp.y)+uLevel+0.03+H0*ht; p.xz+=dp.xz+sh*cu*H0*1.5; vSv=sv; vXZ=wq; vSP=p; vHt=H0*ht;
+      if (vNear>0.0) for (int k=0;k<3;k++){ float a=tau+float(k), amp=sfAmp(id0-float(k)), sc=k<2?sfPos(a):0.0, st, brk, u, w; float h=sfWave(sv,sc,st,brk,u,w)*amp; if (k==2){ h*=1.0-smoothstep(0.0,0.3,tau); brk=1.0; }
+        ht+=h; cu+=sfThrow(st,brk,u,amp,H0); }
+      ht*=vNear; cu*=vNear; p.y=max(p.y,dp.y)+uLevel+0.03+H0*ht; p.xz+=dp.xz+sh*cu; vSh=sh; vSN=nr; vSv=sv; vXZ=wq; vSP=p; vHt=H0*ht;
       vec4 mvPosition=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mvPosition;`);
 if (!surfMat.vertexShader.includes('vHt=H0*ht')) console.warn('The surf shader was not tied to the sea');
+// the waves are seen through, and their strips would be blended in the order they lie in the mesh, the back of one over
+// the front of the next: the depth of the waves is therefore drawn first, by itself, and then only their nearest surface
+// is painted. The depth lies a little behind the surface, and where a wave is low it sinks smoothly under the sea's own, so
+// that it has no edge for the ambient occlusion to darken
+const surfDepthMat=new THREE.ShaderMaterial({uniforms:surfMat.uniforms,
+  vertexShader:surfMat.vertexShader.replace('vHt=H0*ht;','vHt=H0*ht; p.y-=0.02+0.1*(1.0-smoothstep(0.03,0.2,vHt));'),
+  fragmentShader:`varying float vSv, vHt, vNear; void main(){ if (vNear<=0.0 || vHt<0.02) discard; gl_FragColor=vec4(0.0); }`,
+  transparent:true, colorWrite:false, depthWrite:true, fog:true, side:THREE.DoubleSide });
 
 /* ---------- glowing halos around lights at night ---------- */
 const glowU=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uNight:{value:0},uScale:{value:600}}]);
@@ -11313,7 +11342,8 @@ function addChunkToScene(ch){
   ch.mesh.layers.enable(REFL_L); ch.ground.layers.enable(REFL_L);   // seen in the sea's reflection
   blkAdd(ch.mesh,ch.ground);
   if (ch.leafGeo){ ch.leaf=at(new THREE.Mesh(ch.leafGeo,LEAF.mat)); ch.leaf.receiveShadow=true; ch.leaf.layers.enable(REFL_L); ch.leafGeo.attributes.position.onUpload(dropArray); blkAdd(ch.leaf); }
-  if (ch.surfGeo){ ch.surf=at(new THREE.Mesh(ch.surfGeo,surfMat)); ch.surf.renderOrder=2; blkAdd(ch.surf); }
+  if (ch.surfGeo){ ch.surf=at(new THREE.Mesh(ch.surfGeo,surfMat)); ch.surf.renderOrder=2;
+    if (ch.lod===0){ const d=new THREE.Mesh(ch.surfGeo,surfDepthMat); d.renderOrder=1.9; d.position.set(0,0,0); d.matrixWorld=ch.surf.matrixWorld; d.matrixAutoUpdate=d.matrixWorldAutoUpdate=false; ch.surf.add(d); } blkAdd(ch.surf); }
   if (ch.fw && ch.fw.i.length){ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(relPos(ch.fw.p,x0,z0),3)); g.setAttribute('wa',new THREE.Float32BufferAttribute(ch.fw.a,4)); g.setIndex(ch.fw.i); g.computeBoundingSphere();
     ch.fountGeo=g; ch.fount=at(new THREE.Mesh(g,fountMat)); ch.fount.renderOrder=3; blkAdd(ch.fount); ch.fw=null; }
   if (ch.glowGeo){ ch.glowPts=at(new THREE.Points(ch.glowGeo,glowMat)); ch.glowPts.renderOrder=3; blkAdd(ch.glowPts); }
@@ -22061,7 +22091,7 @@ function frame0(now){
   // the waves on the shore are drawn while there is water within 60 m of the eye, looked for twice a second
   if ((sfScanT-=dt)<=0){ sfScanT=0.5; const ex=camera.position.x+ORIGIN.x, ez=camera.position.z+ORIGIN.z; sfNear=GFX.waves && camera.position.y+ORIGIN.y<40 && heightAt(ex,ez)<tideY+0.3;
     for (let r=15;GFX.waves && r<=60 && !sfNear;r+=15) for (let k=0;k<12 && !sfNear;k++){ const a=k*Math.PI/6+r; if (heightAt(ex+Math.cos(a)*r,ez+Math.sin(a)*r)<tideY-0.1) sfNear=camera.position.y+ORIGIN.y<40; } }
-  sfOnU.value=clamp(sfOnU.value+(sfNear?dt:-dt)/1.5,0,1);
+  sfOnU.value=clamp(sfOnU.value+(sfNear?dt:-dt)/1.5,0,1); surfDepthMat.visible=sfOnU.value>0;
   updateFleet(dt);
   updateGulls(dt);
   updateShadowFrame(); shadowDue(); headShadow();
