@@ -21407,6 +21407,14 @@ function divePrewarm(){ const L=seabedLifeNow(), M=[...Object.values(L.meshes),.
 function glowScale(){ glowU.uScale.value=renderer.getPixelRatio()*innerHeight/(2*Math.tan(camera.fov*Math.PI/360)); }
 function resize(){ const w=innerWidth, h=innerHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); glowScale(); }
 addEventListener('resize',resize); resize();
+// The page is never scrolled, but iOS 27 leaves it so by the height of the status bar when the game, opened from an icon
+// on the Home Screen, is turned on its side and back: the buttons are drawn where they were and answer a touch only that
+// much higher up, the menu button off the top of the screen. So it is put back, a moment after the turn, when iOS has done
+// (not while a field is being typed into, as the page is then scrolled to show it above the keyboard)
+{ let t=0; const back=()=>{ const a=document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type!=='range') return;
+    if (scrollX || scrollY) scrollTo(0,0); };
+  const later=()=>{ clearTimeout(t); t=setTimeout(()=>{ back(); t=setTimeout(back,700); },250); };
+  for (const k of ['resize','orientationchange','scroll','focusout','pageshow']) addEventListener(k,later); }
 const camPos=new THREE.Vector3(), camTarget=new THREE.Vector3();
 let crouch=false, crouchK=0;   // Z: crouching at street level, in a coach and aboard the ferry, the eye at 0.95 m instead of 1.62 m and the pace slowed
 /* ---------- the telescope ----------
