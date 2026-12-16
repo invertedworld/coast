@@ -2755,6 +2755,14 @@ const brZ=(B,x)=>B.zt(x), brY=(B,x)=>glY(B,x);
 const brIn=(B,x,m=0)=>x>=B.x0-m && x<=B.x1+m;
 const brTerm=(B,x)=>Math.abs(x-B.A.x)<B.TA || Math.abs(x-B.B.x)<B.TB;
 function brPerp(B,x,z){ if (!brIn(B,x)) return 1e9; const s=(brZ(B,x+1)-brZ(B,x-1))/2; return Math.abs(z-brZ(B,x))/Math.sqrt(1+s*s); }
+// the crane on the quay of each of a line's two harbours, 4.2 m from the siding on the side of the water, its place
+// along the quay drawn from the harbour. The ground within CRANE_R of its mast, the circle its jib turns through, is kept
+// clear of buildings and trees (blockSiteOk, and the places taken in each block it reaches)
+const CRANE_R=9.5;
+function craneRng(B,H){ return rng(Math.floor(hash(H.n,B.sd,961)*4294967296)); }
+function craneAt(B,H,Tq,r){ const x=H.x+(r-0.5)*Tq*0.6, s=(brZ(B,x+1)-brZ(B,x-1))/2, l=Math.hypot(1,s), off=-B.sd*4.2; return [x-(s/l)*off, brZ(B,x)+(1/l)*off]; }
+function branchCranes(B){ return B.cranes||(B.cranes=[[B.A,B.TA],[B.B,B.TB]].map(([H,Tq])=>{ const [x,z]=craneAt(B,H,Tq,craneRng(B,H)()); return {x,z}; })); }
+function cranesNear(x,z,r){ const out=[]; for (const B of branchesAt(x)) for (const K of branchCranes(B)) if (Math.hypot(K.x-x,K.z-z)<r) out.push(K); return out; }
 function branchPerp(x,z){ let d=1e9; for (const B of branchesAt(x)) d=Math.min(d,brPerp(B,x,z)); return d; }
 /* ---------- road bridges where east-west streets cross the line ---------- */
 const rxCache=new Map();
@@ -3013,6 +3021,7 @@ function blockSiteOk(cx,cz,o,alleys,circles,piazza,hAt,maxRange,hMin){
   const pts=obbSamples(o);
   for (const p of pts) if (!insideCell(cx,cz,p[0],p[1],-0.35) || coveShaped(p[0],p[1])) return false;
   if (citHit(o)) return false;
+  for (const K of cranesNear(o.x,o.z,CRANE_R+Math.hypot(o.hw,o.hd))) if (obbCircleDist(o,K.x,K.z)<CRANE_R) return false;
   for (const A of alleys){ let sg=0;
     for (const p of pts){ const s=A.dir==='h'?p[1]-A.f(p[0]):p[0]-A.f(p[1]); if (Math.abs(s)<A.hw-0.2) return false; const g=Math.sign(s); if (sg&&g!==sg) return false; sg=g; } }
   if (piazza){ const P=piazza; for (const p of pts) if (Math.hypot(p[0]-P.x,p[1]-P.z)<P.r) return false; if (obbCircleDist(o,P.x,P.z)<P.r) return false; }
@@ -7169,6 +7178,8 @@ function* genSteps(cx,cz,lod=0){
     if (Math.floor(L.x/C)===cx && Math.floor(L.z/C)===cz) buildLighthouse(gb,ch,R,L); }
 
   yield;
+  for (const K of cranesNear(xc,zc,C*0.71+CRANE_R)) ch.place.push({x:K.x,z:K.z,hw:CRANE_R*0.9,hd:CRANE_R*0.9,rot:0});
+
   ch.alleys=alleyInfo(cx,cz).slice();
   /* --- archways over the main streets (shared with the neighbouring block) and over alleys --- */
   const segArches=[['v',cx,cz,true],['v',cx+1,cz,false],['h',cz,cx,true],['h',cz+1,cx,false]];
@@ -7896,8 +7907,8 @@ function* genSteps(cx,cz,lod=0){
               for (let t=0;t<=1.001;t+=0.25){ const px=lerp(ax,bx,t), pz=lerp(az,bz,t), py=lerp(yd,g0+h,t); segBox(gb,[px,py,pz],[px,py+1.0,pz],0.05,0.05,iron); }
               const [mx,mz]=P(f*(0.9+run/2),o*e); ch.obbs.push({x:mx,z:mz,hw:0.05,hd:run/2,rot,top:Infinity,bot:g0+0.6}); } } } }
       for (const [H,Tq] of [[B.A,B.TA],[B.B,B.TB]]){
-        const R2=rng(Math.floor(hash(H.n,B.sd,961)*4294967296)), yt=BR_Y;
-        { const xc=H.x+(R2()-0.5)*Tq*0.6, [cx,cz]=at(xc,-B.sd*4.2), cy=yt-0.2;
+        const R2=craneRng(B,H), yt=BR_Y;
+        { const [cx,cz]=craneAt(B,H,Tq,R2()), cy=yt-0.2;
           if (inChunk(cx,cz)){ const iron=hex('#4a5560'), jr=Math.atan2(H.x-cx,B.zt(H.x)-B.sd*20-cz);
             gb.add(T.cyl, mat(cx,cy,cz,1.6,0.5,1.6), hex('#7d8086'), null); gb.add(T.cyl, mat(cx,cy+0.5,cz,0.5,6.5,0.5), iron, null);
             gb.add(T.box, mat(cx,cy+6.6,cz,1.4,1.2,1.6), iron, null);
