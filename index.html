@@ -1265,7 +1265,7 @@ function islandInfo(sd,m){
       peaks.push({u:t*A,v:q*B,r:(kind==='ridge'?0.3:0.3+hh(40+i)*0.25)*R,h:(i===0?1:0.55+hh(50+i)*0.45)}); }
     I={sd,m,x,z,R,A,B,ext,c:Math.cos(th),s:Math.sin(th),H,kind,peaks,
        beach:kind==='cliffs'?4+hh(6)*6:hh(6)*14, cliffA:Math.atan2(-sd,0)+(hh(14)-0.5)*1.6, cliffH:kind==='cliffs'?14+hh(15)*22:kind==='mesa'?6:0,
-       seed:1510+m*7+o, name:'Isola di '+SAINTS[Math.floor(hh(7)*SAINTS.length)]};
+       seed:1510+m*7+o};
   }
   if (isCache.size>4000) isCache.clear(); isCache.set(k,I); return I;
 }
@@ -1413,8 +1413,6 @@ const CV_SP=1600, CV_LZ=9, cvCache=new Map();
 let NO_COVE=0, COVE_FAST=0, cvBusy=0, cvMemoN=NaN, cvMemoL=[];
 function noCove(f){ NO_COVE++; try{ return f(); } finally{ NO_COVE--; } }
 function baseH0(x,z){ NO_COVE++; try{ return baseH(x,z); } finally{ NO_COVE--; } }
-const CALA=['dei Gabbiani','Azzurra','del Corallo','Bianca','delle Sirene','del Pesce','dei Colombi','Rossa','del Faraglione','della Luna','delle Monache','del Turco','dei Pini','del Moro','Fonda','Scura'];
-const GROTTA=['Azzurra','Verde','del Bue Marino','delle Sirene','dei Colombi','di Nettuno','del Tuono','Smeralda'];
 function coveInfo(sd,n){
   const k=n*4+sd; { const v=cvCache.get(k); if (v!==undefined) return v; }
   // while a site is being chosen its slot counts as having no cove, since the features it is checked against
@@ -1447,8 +1445,7 @@ function coveShape(hh,B){
   const k=0.75+0.55*hh(1);   // the cove's overall size
   const P={...B,k,geo:null,Bh:-4+hh(2)*5,Lg0:(12+hh(3)*5)*Math.sqrt(k),Ag0:5+hh(4)*2.5,bend:(hh(5)-0.5)*20*k,gbend:(hh(6)-0.5)*6,
     Thead:12,bt:1.3,lean:0.4+hh(8)*1.4,bed:1.3+hh(9)*1.1,dip:(hh(7)<0.5?-1:1)*(1.1+hh(38)*1.5),
-    Bw:hh(10)<0.22?0:3+hh(11)*8*k, shingle:hh(12)<0.85, tint:hh(13), nCaves:1+(hh(14)<0.5?1:0)+(hh(15)<0.18?1:0), pathSide:hh(16)<0.5?1:-1,
-    name:'Cala '+CALA[Math.floor(hh(17)*CALA.length)],cave:'Grotta '+GROTTA[Math.floor(hh(18)*GROTTA.length)]};
+    Bw:hh(10)<0.22?0:3+hh(11)*8*k, shingle:hh(12)<0.85, tint:hh(13), nCaves:1+(hh(14)<0.5?1:0)+(hh(15)<0.18?1:0), pathSide:hh(16)<0.5?1:-1};
   P.Lg=P.Lg0;
   // each headland its own: how far the inlet reaches in behind it, how wide the mouth is on its side, how blunt its
   // tip and how far its outer flank runs along the coast. The two reach in by much the same distance, so that both
@@ -1791,6 +1788,10 @@ function cvBuild(cv){
   for (let i=0;i<n;i++){ const u=U[i], s=S[i], c=cvAxis(cv,s), sg=u<c?-1:1, Sd=cv.side[sg<0?0:1];
     K[i]=G.chains[CH[i]].closed?5:s>cv.Bh-0.5&&Math.abs(u-cvGAxis(cv,s))<cv.Ag0+2.5?4:s>-Sd.R+1&&Math.abs(u-c)<cv.Amax+1?3:cvExtF(cv,u)<0.05?0:1; }
   Object.assign(G,{n,U,S,K,CH,NU,NS});
+  // how much of a cliff there is at each point: none on the open coast beyond the rocky coast, where the land is the natural
+  // shore. The brow is brought in to the line there and neither leans nor is rolled: set back as elsewhere it stood on the
+  // natural slope some metres inland, and a cliff was drawn over a beach, hollow behind, and broke off at the cove's end
+  const cl=new Float32Array(n); for (let i=0;i<n;i++) cl[i]=K[i]===5||K[i]===3||K[i]===4?1:smooth((cvExtF(cv,U[i])-0.05)/0.3);
   const next=(i,dd)=>{ const C=G.chains[CH[i]], m=C.i1-C.i0+1; let j=i+dd; if (j<C.i0||j>C.i1){ if (!C.closed) return -1; j=C.i0+((j-C.i0)%m+m)%m; } return j; };
   G.next=next;
   // the distance grid
@@ -1840,7 +1841,7 @@ function cvBuild(cv){
   const feet=()=>{ for (let i=0;i<n;i++){ const fu=U[i]+NU[i]*0.5, fs=S[i]+NS[i]*0.5; foot[i]=cvFloor(cv,fu,fs,-0.5,nat(fu,fs),G); } };
   G.caves=[];   // cvFloor asks after the caves' mouths before they are known
   feet();
-  for (let i=0;i<n;i++){ tv[i]=2.4*(fbm(i*0.05+CH[i]*7,1,cv.seed+60,3)-0.5)+0.6*(vnoise(i*0.4,2,cv.seed+61)-0.5); tp[i]=top(U[i]-NU[i]*cv.lean,S[i]-NS[i]*cv.lean)+0.06+tv[i]; }
+  for (let i=0;i<n;i++){ tv[i]=(2.4*(fbm(i*0.05+CH[i]*7,1,cv.seed+60,3)-0.5)+0.6*(vnoise(i*0.4,2,cv.seed+61)-0.5))*cl[i]; tp[i]=top(U[i]-NU[i]*cv.lean,S[i]-NS[i]*cv.lean)+0.06+tv[i]; }
   for (let i=0;i<n;i++) if (tp[i]-foot[i]<1.6 || K[i]===4){ tp[i]-=tv[i]; tv[i]=0; }   // and none round the ravine, where the path comes out on the clifftop
   G.foot=foot; G.top=tp; G.tv=tv; G.topOff=cv.lean+1.3;
   G.sl=new Float32Array(n); G.toI=new Float32Array(n).fill(G.topOff); G.Rd=new Float32Array(n); G.Dr=new Float32Array(n).fill(1);
@@ -1908,7 +1909,7 @@ function cvBuild(cv){
     for (let pass=0;pass<12;pass++) for (let i=0;i<n;i++){ const a=next(i,-1), b=next(i,1); keep[i]=Math.min(keep[i],0.12+(a<0?1:keep[a]),0.12+(b<0?1:keep[b])); }
     const fr=new Float32Array(n), sl=G.sl;
     for (let i=0;i<n;i++){ fr[i]=0.45+0.53*smooth((fbm(i*0.05+CH[i]*5.3,3,cv.seed+70,3)-0.36)/0.24);
-      sl[i]=5*smooth((fbm(i*0.03+CH[i]*3.1,9,cv.seed+72,3)-0.45)/0.22)*keep[i]; }
+      sl[i]=5*smooth((fbm(i*0.03+CH[i]*3.1,9,cv.seed+72,3)-0.45)/0.22)*keep[i]*cl[i]; }
     for (let i=0;i<n;i++){ const H=tp[i]-Math.max(foot[i],0); if (H<2){ G.Rd[i]=0; G.toI[i]=cv.lean+sl[i]+1.3; continue; }
       const Hf=6+6*vnoise(i*0.04,CH[i]+3,cv.seed+74); if (H>Hf) sl[i]*=0.2;   // a tall shore leans back little, and is rolled instead
       // the rounding stops short of any cave that runs under the clifftop behind this point, so that its roof keeps its rock
@@ -1934,13 +1935,14 @@ function cvBuild(cv){
   G.md=new Float32Array(n).fill(16);
   for (let i=0;i<n;i++){ for (let dd=0.5;dd<16;dd+=0.25) if (cvSdf(G,U[i]-NU[i]*dd,S[i]-NS[i]*dd) && _cd<dd-0.3){ G.md[i]=dd; break; }
     G.toI[i]=Math.min(G.toI[i],Math.max(0.3,0.66*G.md[i]));
-    G.toI[i]=0.3+(G.toI[i]-0.3)*G.kc[i];
+    G.toI[i]=0.3+(G.toI[i]-0.3)*G.kc[i]*cl[i];
     // a spit of land less than about 9 m across is rolled down nearly to the water from both sides, so that it is a
     // low rib of rock rather than two thin faces meeting over it
     const nearCave=G.caves.some(A=>{ const [a,b]=cvCaveLocal(A,U[i],S[i]); return a>-6 && a<A.Lc+4 && Math.abs(b)<Math.max(A.wX,A.wM)*1.6+Math.abs(A.lean)+8; });
     // (not beside a cave, whose rock stands full height)
     if (G.md[i]<4.5 && K[i]!==4 && K[i]!==5 && !nearCave){ const D=G.md[i]+3, to=G.toI[i], H=top(U[i]-NU[i]*to,S[i]-NS[i]*to)+tv[i]-Math.max(foot[i],0), w=1-smooth((G.md[i]-2.5)/2), q=Math.pow(1-to/D,2);
-      if (H>1.2){ G.Dr[i]=Math.max(G.Dr[i]*(1-w),D); G.Rd[i]=lerp(G.Rd[i],(H-1)/q,w); } } }
+      if (H>1.2){ G.Dr[i]=Math.max(G.Dr[i]*(1-w),D); G.Rd[i]=lerp(G.Rd[i],(H-1)/q,w); } }
+    G.Rd[i]*=cl[i]; }
   G.lz=new Float32Array(n); for (let i=0;i<n;i++) G.lz[i]=clamp(G.toI[i]+2.2,5,CV_LZ);
   // a stack's brow is set in by no more than about half its radius, so that its two sides never cross over its top
   for (const Ch of G.chains) if (Ch.closed){ let cu=0, cs=0; const m=Ch.i1-Ch.i0+1; for (let i=Ch.i0;i<=Ch.i1;i++){ cu+=U[i]/m; cs+=S[i]/m; }
@@ -2131,15 +2133,6 @@ function coveMoveOk(ox,oz,y,gO,nx,nz,gN){
   if (gN-Math.max(y,gO)>STEP) return false;
   if (gO-gN>1.4) return false;
   return true; }
-// what the help panel says of a point in a cove
-function coveHere(x,z,y){ const cv=coveAtXZ(x,z); if (!cv || !cv.geo) return null; const G=cv.geo, u=cvU(cv,x,z), s=cvS(cv,x,z);
-  if (cvCaveFloor(G.cave,u,s,y)!==null) return {id:'cave'+cv.key,label:'Sea cave',name:cv.cave,desc:'Cave worn into the foot of the cliff by the sea, with a floor of pebbles and fallen rock and a pool of sea water at the back.'};
-  const land=cvLand(cv,u,s);
-  if (!land && s>cv.Bh-0.5 && Math.abs(u-cvGAxis(cv,s))<cv.Ag0+2 || cvOnPath(G,u,s)) return {id:'path'+cv.key,label:'Cliff path',name:'Sentiero della '+cv.name,desc:'Trodden footpath of earth and grit that zigzags down the ravine at the head of the cove.'};
-  if (!land && s>-cv.R && Math.abs(u-cvAxis(cv,s))<cv.Amax+1) return {id:'cove'+cv.key,label:'Cove',name:cv.name,
-    desc:G.cave&&G.cave.head?(cv.Bw>0?'Narrow inlet in a rocky coast, with a '+(cv.shingle?'shingle':'sand')+' beach at its head below a cave in the back wall.':'Narrow inlet in a rocky coast, with a shelf of bare rock at its head below a cave in the back wall.')
-      :cv.Bw>0?'Narrow inlet in a rocky coast, with a '+(cv.shingle?'shingle':'sand')+' beach at its head and a shelf of rock along one side, below a cave.':'Narrow inlet in a rocky coast, with shelves of bare rock at its head and along one side, below a cave.'};
-  return null; }
 function coveInCave(x,z,y){ const cv=coveAtXZ(x,z); if (!cv || !cv.geo) return false; return cvCaveFloor(cv.geo.cave,cvU(cv,x,z),cvS(cv,x,z),y)!==null; }
 // the coast road moves inland round a cove's inlet, close round it: just behind the head of the ravine, and back to
 // its line within 22 m of the inlet's walls
@@ -2469,7 +2462,7 @@ function coveLanding(cv){ const q=cv.Bw>0?cv.Bw+0.5:4, s=cv.Bh-q, u=cvAxis(cv,s)
   return {x,z,heading:Math.atan2(x2-x,z2-z),dx:(x2-x)/l,dz:(z2-z)/l}; }
 // a cove's places, for tests: its beach, landing, cave mouth, a point inside the cave and the top and foot of its path
 function coveReport(cv){ const G=cvBuild(cv), A=G.cave, W=(u,s)=>{ const [x,z]=cvL2W(cv,u,s); return {x,z}; };
-  return {cv,sd:cv.sd,X:cv.X,Z0:cv.Z0,isle:!!cv.isle,key:cv.key,name:cv.name,cave:cv.cave,out:{x:-cv.nx,z:-cv.nz},beach:W(cvAxis(cv,cv.Bh-Math.max(cv.Bw,2.5)*0.5),cv.Bh-Math.max(cv.Bw,2.5)*0.5),
+  return {cv,sd:cv.sd,X:cv.X,Z0:cv.Z0,isle:!!cv.isle,key:cv.key,out:{x:-cv.nx,z:-cv.nz},beach:W(cvAxis(cv,cv.Bh-Math.max(cv.Bw,2.5)*0.5),cv.Bh-Math.max(cv.Bw,2.5)*0.5),
     pathTop:cv.isle?W(G.pathTop.u,G.pathTop.s):W(G.pathTop.u,G.roadS-CR_HW-0.5),pathFoot:W(G.pathFoot.u,G.pathFoot.s),landing:coveLanding(cv),
     mouth:A&&{...W(A.u+A.au*-1.5,A.s+A.as*-1.5),y:A.fM},inside:A&&{...W(A.u+A.au*A.aMax*0.7,A.s+A.as*A.aMax*0.7)},caves:G.caves.length}; }
 function lightsNear(x,z,r){
@@ -2523,7 +2516,6 @@ function harbourInfo(sd,n){
   const hx0=n*HARB+HARB/2, hz0=coastZ(sd,hx0)+sd*25;
   if (hash(n,0,801+o)<0.75 && isVillage(Math.floor(hx0/C),Math.floor(hz0/C))){
     H={sd, n, x:n*HARB+HARB/2+(hash(n,0,802+o)-0.5)*70, W:40+hash(n,0,803+o)*16, L:26+hash(n,0,804+o)*12, side:hash(n,0,805+o)<0.5?1:-1};
-    H.name='Porto di '+SAINTS[Math.floor(hash(n,0,806+o)*SAINTS.length)];
     // the outer line both moles reach: a full harbour depth beyond the furthest-out shore across the harbour,
     // so the entrance always opens on to the sea however the coast curves
     let c0=coastZ(sd,H.x); for (let x=H.x-H.W/2-3; x<=H.x+H.W/2+3; x+=1.5){ const c=coastZ(sd,x); if (sd*c<sd*c0) c0=c; }
@@ -2672,7 +2664,7 @@ function stationInfo(n){
   if (nearJoin(n*ST_SP,6000)){ stCache.set(n,null); return null; }
   for (let pass=0; pass<2 && !S; pass++) for (let k=0;k<12;k++){ const x=n*ST_SP+160+off+k*48, z=railZ(x);
     if (pass===0 && !isVillage(Math.floor(x/C),Math.floor(z/C))) continue;
-    if (stationOk(x)){ S={n,x,z,ry:railY(x),side:hash(n,0,932)<0.5?1:-1,name:'Stazione di '+SAINTS[Math.floor(hash(n,0,933)*SAINTS.length)]}; break; } }
+    if (stationOk(x)){ S={n,x,z,ry:railY(x),side:hash(n,0,932)<0.5?1:-1}; break; } }
   if (stCache.size>5000) stCache.clear(); stCache.set(n,S); return S;
 }
 function stationNear(x,m=55){ const n=Math.floor(x/ST_SP); for (const k of [n,n-1,n+1]){ const S=stationInfo(k); if (S && Math.abs(x-S.x)<m) return S; } return null; }
@@ -2723,7 +2715,7 @@ function glFit(A,B,S){
     else { let a=0; for (let d=-20;d<=20;d+=10) a+=baseH(x+d,zt(x+d)); v[k]=Math.max(BR_Y,a/5); } }
   for (let k=1;k<=K;k++) v[k]=Math.min(v[k],v[k-1]+0.25);
   for (let k=K-1;k>=0;k--) v[k]=Math.min(v[k],v[k+1]+0.25);
-  const L={sd,A,B,TA,TB,x0,x1,zt,K0,v,n:A.n,name:A.name+' – '+B.name};
+  const L={sd,A,B,TA,TB,x0,x1,zt,K0,v,n:A.n};
   // footbridges: one just beyond each siding, towards the other harbour, and others evenly between, about 320 m apart;
   // f is the way their stairs run down from the deck
   const fa=A.x+TA+3, fz=B.x-TB-3, nf=Math.max(0,Math.round((fz-fa)/320)-1); L.fb=[{x:fa,f:1},{x:fz,f:-1}];
@@ -3507,18 +3499,6 @@ function buildCitadel(gb,ch,cx,cz){
       (ch.snd||(ch.snd=[])).push({id:'clock_bell',x:g.x,y:g.top-1,z:g.z}); } }
   gb.oy=oy0;
 }
-
-/* ================= names ================= */
-const SAINTS=['San Biagio','Santa Lucia','San Rocco','Santa Chiara','San Marco','San Lorenzo','Santo Stefano','San Nicola','Santa Croce','San Giorgio','Sant’Anna','San Donato','Santa Maria','San Michele','San Vito','Santa Eufemia'];
-const TRADES=['dei Fabbri','dei Tintori','del Forno','dei Pescatori','della Lana','dei Vasai','del Mulino','delle Mura','dei Bottai','dei Cordai','dei Calzolai','dei Conciatori','del Sale','della Torre','dei Muratori','delle Vigne'];
-const FEATURE_INFO={
-  clock:['Piazza dell’Orologio','Flagstone square with a civic clock tower.'],
-  well:['Piazza del Pozzo','Square with a public well over the cistern.'],
-  fountain:['Piazza della Fontana','Flagstone square with a tiered stone fountain.'],
-  pillar:['Piazza della Fonte','Square with a stone pillar fountain pouring into a long trough.'],
-  cross:['Piazza della Croce','Market square with a stepped market cross.'],
-  tree:['Piazza dell’Olmo','Square shaded by a single great elm.'],
-};
 
 /* ================= collision helpers ================= */
 // the cosine and sine of a box's turn are worked out once and kept on it (again if the box is turned)
@@ -6779,8 +6759,6 @@ function buildRuin(gb,ch,R,S){
   if (fine) for (let k=0;k<26;k++){ const a=J()*6.283, rr=(S.tholos?w/2:d/2)+EX+0.3+J()*7, px=x+Math.cos(a)*rr, pz=z+Math.sin(a)*rr, g=heightAt(px,pz), s=0.18+J()*0.3;
     gb.add(T.box, mat(px,g-s*0.3,pz,s*(1+J()),s*(0.5+0.4*J()),s*(0.8+0.6*J()),J()*6.283,(J()-0.5)*0.5,(J()-0.5)*0.5), tone(J()<0.5?marble:worn,0.08), g, SMP); }
   ch.ruin={x,z,r:(S.tholos?w/2:d/2)+7};
-  ch.name=S.tholos?'Tholos':'Tempio antico'; ch.label='Ruins';
-  ch.desc=S.tholos?'The ring of columns of a round temple, most of them broken, on its stepped platform.':'The platform of an ancient temple, with a few columns standing, the rest broken, and the low walls of its cella.';
 }
 
 /* ================= chunk generation ================= */
@@ -6849,8 +6827,9 @@ function spitPlan(sd,n,t){
   for (let z=zo; sd*(zr-sd*1.5-z)>0; z+=sd*1.5) for (const u of [-SPIT_CW,0,SPIT_CW]) if (heightAt(gx+u,z)>Y0-0.3) return null;
   if (Math.abs(coastRoadH(sd,gx)-Y0)>0.4) return null;
   const xs=[gx-SPIT_CW-1,...L0.flatMap(L=>[L.x-L.r-2,L.x+L.r+2])], zs=[zr+sd*2,...L0.flatMap(L=>[L.z-L.r-2,L.z+L.r+2])];
+  R();   // (a draw no longer used, kept so that the spits stay as they are)
   const S={sd,n,X,zc,nT,T,Ylev,Y0,gate:{x:gx,z:gz,zo,zr},box:[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)],
-    name:'Borgo di '+SAINTS[Math.floor(R()*SAINTS.length)],lay:null,seed:Math.floor(R()*1e9)};
+    lay:null,seed:Math.floor(R()*1e9)};
   // the rest of the plan; a spit where a tier cannot be reached by a stair is given up
   if (!spitLayout(S)) return null;
   return S; }
@@ -7084,9 +7063,6 @@ function spitChunk(gb,ch,S,lod,inC,near){
         shearBox(gb,x,P.z0,P.ya+0.9,x,P.zt,P.yb+0.9,rise+1.3,0.4,C_.trim,SP);
         shearBox(gb,x,P.z0,P.ya+1.0,x,P.zt,P.yb+1.0,0.1,0.55,C_.trim,0); } } } }
   { const c=S.church; if (inC(c.x,c.z)) spitChurch(gb,ch,R,c,S); }
-  // the name in the help panel, on the spit
-  const mx=ch.cx*C+C/2, mz=ch.cz*C+C/2;
-  if (TT[0].some(L=>Math.hypot(mx-L.x,mz-L.z)<L.r)){ ch.name=S.name; ch.label='Town on a spit'; ch.desc='Town built out in the sea on a spit, on round terraces of masonry stepping up to its church.'; }
 }
 function spitChurch(gb,ch,R,c,S){
   const {x,z,y,rot,W,L,h}=c, H=mat(x,y,z,1,1,1,rot), wall=shade(C_.walls[2],R,0.03), roofC=shade(C_.roofs[0],R,0.04);
@@ -7140,7 +7116,8 @@ function* genSteps(cx,cz,lod=0){
   FL_CAP=lod===0?ch.flowers:null;
   yield ch;   // (the first step hands the block over)
   const gb=new GB(lod); if (lod===0 && GFX.trees) gb.lf={p:[],n:[],c:[],u:[],w:[]};
-  const saint=pick(R,SAINTS), MR=peakNear(xc,zc,1.15)?7.5:4.6;
+  R();   // (a draw no longer used, as are two more below: kept so that every block stays as it is)
+  const MR=peakNear(xc,zc,1.15)?7.5:4.6;
   if (lod>=2) gb.glow=ch.glow;
   // a bridge carrying a street over the railway is straight while the street may curve, so its footprint (deck,
   // parapets and a metre to spare) is reserved in every block it reaches before anything is placed there
@@ -7266,7 +7243,6 @@ function* genSteps(cx,cz,lod=0){
             spireCol:(R(),C_.teal),tower:true,belfry:true,noDoor:true}); }
       }
       if (!placed) ch.kind='piazza';
-      ch.name='Chiesa di '+saint; ch.label=P.peak?'Hilltop church':'Parish church'; ch.desc=P.peak?'Parish church and campanile on the summit of a steep hill town, with views to both seas.':'Church square with a campanile beside the facade.';
     }
     // the town's art gallery, beside its square: its doors shut, and it cannot be entered, until a picture is kept. Its
     // sites are tried in turn without the block's random sequence, so that the rest of the square is laid out as before.
@@ -7283,10 +7259,6 @@ function* genSteps(cx,cz,lod=0){
       : ch.kind==='church' ? (R()<0.5?'well':(R()<0.5?'tree':'cross')) : pick(R,['clock','clock','fountain','fountain','pillar','well','cross','tree']);
     const feat=feat0==='cross'?'pillar':feat0;
     if (globalThis.__featLog && gb.lod===0) globalThis.__featLog.push([P.x,P.z,feat0]);
-    ch.feature=feat;
-    // (a small square has no name of its own: one that becomes the piazza where no church could be placed, so far out
-    // that the ground's rounding has broken the village's plan, keeps the church's)
-    if (ch.kind==='piazza' && FEATURE_INFO[feat]){ ch.name=FEATURE_INFO[feat][0]; ch.label='Piazza'; ch.desc=FEATURE_INFO[feat][1]; }
     const px=P.x, pz=P.z;
     if (feat==='clock'){
       const sh=8.5+R()*2.5, S=1.7, ochre=shade(C_.ochre,R,0.04);
@@ -7452,8 +7424,6 @@ function* genSteps(cx,cz,lod=0){
       // the landing at the foot is kept clear of houses
       const fd=P.r+0.95+SP.length*go+0.9;
       ch.placeCircles.push({x:P.x+Math.cos(stairA)*fd,z:P.z+Math.sin(stairA)*fd,r:1.6}); }
-      if (ch.kind==='piazza') ch.desc+=' Its open side looks out over the roofs to the sea.';
-      else if (ch.kind==='church') ch.desc=stairA!==null?'Church square on a terrace, with a balustrade and steps on the downhill side.':'Church square on a terrace, with a balustrade on the downhill side.';
     }
     let a=R()*6.28; const a1=a+Math.PI*2;
     while (a<a1){
@@ -7496,25 +7466,11 @@ function* genSteps(cx,cz,lod=0){
         if (R()<0.88){ const tx=gx+x+(R()-0.5)*0.5, tz=gz+z+(R()-0.5)*0.5, sc=0.55+R()*0.2, q=R(), k=q<0.4?'olive':q<0.76?'round':q<0.88?'fig':'almond';
           addTree(gb,ch,tx,tz,R,sc*(k==='fig'?1.1:k==='almond'?1.2:1),undefined,k); }
       if (R()<0.6){ const fx=gx+(R()-0.5)*gw*0.6, fz=gz+(R()-0.5)*gd*0.6; addFigure(gb,fx,heightAt(fx,fz),fz,R,R()*6.28); }
-      ch.name='Orto di '+saint; ch.label='Walled orchard'; ch.desc='Olive, fig, almond and fruit trees inside a dry-stone wall on the edge of the village.';
     } else ch.kind='quarter';
   }
 
-  if (ch.kind==='quarter'){
-    ch.name='Contrada '+pick(R,TRADES); ch.label='Quarter';
-    ch.desc = sparse ? 'Low houses with gardens between them on the floor of a round valley.' : P ? (ch.feature==='small'?'Rows of tall houses around a small square with a fountain.':'Rows of tall houses around a small square.')
-      : ch.alleys.length ? 'Tall narrow houses on deep plots, crossed by stepped alleys.' : 'Tall narrow houses built hard against the street.';
-  }
-  if (ch.kind==='shore'){ ch.name='Marina di '+saint; ch.label='Shore'; ch.desc='Beach and fishing boats below the lowest houses.'; }
-  if (ch.kind==='olives'){ ch.name='Uliveto di '+saint; ch.label='Olive grove'; ch.desc='Terraced olive grove held up by dry-stone walls, between the villages.'; }
-  if (ch.kind==='rocky'){ ch.name='Pietraia di '+saint; ch.label='Open country'; ch.desc='Limestone outcrops and maquis scrub with carob, holm oak, almond and olive trees between the villages.'; }
-  if (ch.kind==='farm'){ ch.name='Podere '+pick(R,['Le Fonti','Il Poggio','La Croce','Il Casale','Le Vigne','San Martino','La Torre','Il Pozzo']); ch.label='Farm'; ch.desc='Stone farmhouse with a barn, a vegetable plot, a fig tree and almond, carob and olive trees.'; }
-  if (ch.kind==='isle'){ const I=islandNear(xc,zc), F=!I&&ch.lights.find(L=>L.kind==='rock'); ch.name=I?I.name:F?'Scoglio del Faro':'Mare aperto'; ch.label=I?'Island':F?'Rock':'Sea'; ch.desc=I?'Rocky island off the coast with maquis, Aleppo pines, agaves and cypress. The ferry passes on the landward side.':F?'Bare rock at sea with a lighthouse.':'Open sea off the coast.'; }
-  if (ch.kind==='coast'){ ch.name='Spiaggia di '+saint; ch.label='Shore'; ch.desc='Open beach and rocks between the villages.'; }
-  if (ch.kind==='wild'){ ch.name='Monte '+saint.replace(/^Sant[oa’]* ?/,'').replace(/^San /,''); ch.label='Hillside'; ch.desc='Steep slopes above the village with Aleppo pines, holm oaks, cypress, maquis and bare rock.'; }
-  if (ch.kind==='mount'){ ch.name='Monte '+saint.replace(/^Sant[oa’]* ?/,'').replace(/^San /,''); ch.label='Mountain'; ch.desc='Mountainside of the interior: maquis and scattered pines on the lower slopes, scree and bare limestone higher up.'; }
-  if ((ch.kind==='wild'||ch.kind==='mount') && forestAt(xc,zc)>0.4){ ch.name='Pineta di '+saint; ch.label='Pine forest'; ch.desc='Aleppo pines growing close together on a steep hillside, with holm oaks among them and fallen needles underfoot.'; }
-  if (ch.kind==='mount' && forestAt(xc,zc)>0.4 && firShare(ORBITAL?baseH(xc,zc)-wallBase(zc):baseH(xc,zc))>0.5){ ch.name='Abetina di '+saint; ch.label='Fir forest'; ch.desc='Firs growing close together on a steep mountainside, with Aleppo pines among them and fallen needles underfoot.'; }
+  if (ch.kind==='quarter') R();
+  if (ch.kind==='farm') R();
 
   yield;
   /* --- terrace (bastion) with stairs --- */
@@ -7578,7 +7534,6 @@ function* genSteps(cx,cz,lod=0){
           railSeg(ax,az,top,bx,bz,top,true);
           if (!on[(i+1)%N]) segBox(gb,[bx,top,bz],[bx,top+0.95,bz],0.045,0.045,iron); } }
       if (R()<0.7) addFigure(gb,b.x+Math.cos(phi)*(b.r-0.8),top,b.z+Math.sin(phi)*(b.r-0.8),R,R()*6.28);
-      if (!P) ch.desc='Houses raised on a curved terrace wall, reached by an outside stair.';
       break;
     }
   }
@@ -8258,8 +8213,9 @@ function* genSteps(cx,cz,lod=0){
   gg.setIndex(idx); gg.computeBoundingSphere();
 
   yield;
-  if (ch.benchQ) for (const f of ch.benchQ){ yield; f(); }
-  if (ch.wfQ) for (const f of ch.wfQ){ yield; f(); }
+  // (each list is let go once it has run: its functions hold the builder, and with it all the block's unpacked geometry)
+  if (ch.benchQ){ for (const f of ch.benchQ){ yield; f(); } ch.benchQ=null; }
+  if (ch.wfQ){ for (const f of ch.wfQ){ yield; f(); } ch.wfQ=null; }
   if (ch.checker){ const K=ch.checker; gb.oy=P.level;
     const H=mat(K.x,0.03,K.z,1,1,1,K.rot);
     for (let i=0;i<K.n;i++) for (let j=0;j<K.n;j++){ const lx=(i-K.n/2+0.5)*K.s, lz=(j-K.n/2+0.5)*K.s;
@@ -10924,6 +10880,7 @@ function updateBeams(dt){
       beams.byId.set(L.id,{L,m}); }
     beams.list=[...beams.byId.values()];
     const n=beams.list.length;
+    lanternGeo.dispose();   // (the buffers of the attributes replaced below are released from the graphics card)
     lanternGeo.setAttribute('position',new THREE.Float32BufferAttribute(beams.list.flatMap(b=>[b.L.x-ORIGIN.x,b.L.y,b.L.z-ORIGIN.z]),3)); lanternPts.position.copy(ORIGIN);
     lanternGeo.setAttribute('size',new THREE.Float32BufferAttribute(new Array(n).fill(6),1));
     lanternGeo.setAttribute('gcol',new THREE.Float32BufferAttribute(new Array(n).fill([0.8,0.74,0.6]).flat(),3)); }
@@ -11023,6 +10980,13 @@ function makeCat(coat){
   c.group.scale.setScalar(CAT_SCALE); c.group.rotation.order='YXZ';
   world.add(c.group); return {cat:c, coat, s:null};
 }
+// a cat's model given up for one of another coat: what it alone uses is released from the graphics card (its collar and
+// bells, whiskers, materials, painted textures and bones); the sculpted body and the rest that the cats share stays
+function catParts(c,f){ c.group.traverse(o=>{ if (o.geometry) f(o.geometry); if (o.skeleton) f(o.skeleton);
+  if (o.material) for (const m of [].concat(o.material)){ f(m); for (const k of ['map','gradientMap','normalMap','alphaMap']) if (m[k]) f(m[k]); } }); }
+function dropCat(k){ world.remove(k.cat.group); const keep=new Set(), own=new Set();
+  for (const q of cats.list) catParts(q.cat,x=>keep.add(x)); catParts(k.cat,x=>{ if (!keep.has(x)) own.add(x); });
+  for (const x of own) x.dispose(); }
 // a destination: often the top of a wall, step or terrace close by, so the cat climbs; otherwise somewhere on the
 // ground a few metres off, drawn back towards home once it has strayed
 function catPickTarget(s){
@@ -11075,7 +11039,7 @@ function updateCats(dt){
     for (const s of drawn){ if (s.inst) continue;
       let k=cats.list.find(k=>!k.s&&k.coat===s.coat);
       if (!k && cats.list.length<CAT_POOL){ k=makeCat(s.coat); cats.list.push(k); }
-      if (!k){ const f=cats.list.findIndex(k=>!k.s); if (f<0) continue; world.remove(cats.list[f].cat.group); k=cats.list[f]=makeCat(s.coat); }
+      if (!k){ const f=cats.list.findIndex(k=>!k.s); if (f<0) continue; const old=cats.list[f]; k=cats.list[f]=makeCat(s.coat); dropCat(old); }
       k.s=s; s.inst=k; k.cat.group.rotation.y=s.yaw; }
     cats.near=near; }
   // the cats round the player go about their business whether or not they are drawn
@@ -14858,7 +14822,7 @@ function followStep(dt){
   player.x=P.x; player.z=P.z; player.y=Math.max(tideY,heightAt(P.x,P.z)); player.vy=0; eyeY=player.y;
   sky.position.copy(camera.position); }
 // 9: back to where the player first stood on this island, at street level
-function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null; mode='street';
+function homeKey(){ if (seeding) return; leaveModes(); uwReturn=null; spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; mode='street';
   camera.fov=FOV; camera.near=0.1; camera.far=3600; camera.updateProjectionMatrix(); glowScale(); homeTravel(); }
 // the journey back to the start: where the blocks round it are not yet built, 'Travelling' is shown on the same panel
 // as a new island while those within about 200 m are built, the world waiting, and the player is then set down where
@@ -16229,7 +16193,7 @@ function ferryPortInfo(sd,k){
     const d=Math.abs(H.x-mid); if (d<best){ best=d; const S=sd, ra=H.x+H.side*H.W/2, zAxis=H.zo+S*2, x=ra-H.side*H.W*0.55/2;
       // alongside the mole's seaward face, and wherever the shore bulges, far enough out to keep the whole hull afloat
       let z=zAxis-S*FERRY_OFF; for (let dx=-FL/2-4; dx<=FL/2+4; dx+=2){ const zc=coastZ(S,x+dx)-S*(FB/2+8); if (S*zc<S*z) z=zc; }
-      P={sd,k,H,x,z,qx:x,qz:zAxis,name:H.name}; } }
+      P={sd,k,H,x,z,qx:x,qz:zAxis}; } }
   if (fpCache.size>2000) fpCache.clear(); fpCache.set(key,P); return P;
 }
 // the shortest path from one pose to another made of a turn of radius r, a straight and a second turn
@@ -18445,11 +18409,6 @@ function standableAt(x,z){
   }
   return fl===null?g:fl;
 }
-function currentCell(){
-  const pcx=Math.floor(player.x/C), pcz=Math.floor(player.z/C);
-  for (let dz=-1;dz<=1;dz++) for (let dx=-1;dx<=1;dx++) if (insideCell(pcx+dx,pcz+dz,player.x,player.z,0)) return chunks.get(key(pcx+dx,pcz+dz));
-  return null;
-}
 
 /* ================= input & camera ================= */
 const keys={};
@@ -18476,7 +18435,7 @@ aboutEl.querySelector('[data-a="about-close"]').addEventListener('click',()=>{ a
     if (islandShown() || shareShown() || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target&&e.target.tagName||'')) return;
     e.preventDefault(); e.stopImmediatePropagation();
     setFov(FOV+(e.code==='Equal'||e.code==='NumpadAdd'?-5:5)); toast('Field of view',FOV+'°'); },true); }
-helpEl.querySelector('[data-a="help-close"]').addEventListener('click',()=>{ helpEl.hidden=true; aboutEl.hidden=true; lastCell=null; });
+helpEl.querySelector('[data-a="help-close"]').addEventListener('click',()=>{ helpEl.hidden=true; aboutEl.hidden=true; });
 /* ---------- sound ----------
    Sound files are listed in sounds.json as {"id": "path"} or {"id": ["path", ...]}; several files for one id are
    played in random turn. A sound with no file stays silent. The engine starts on the first click or key press,
@@ -18914,11 +18873,11 @@ addEventListener('keydown',e=>{
   else if (code==='KeyB'){ setTilt(!tiltShift); toast('Tilt-shift',tiltShift?'on':'off'); }
   if (code==='KeyU' && !e.repeat && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey){ setRefl(reflLvl+1); toast('Reflections',REFL_NAMES[reflLvl]); }
   else if (code==='KeyU' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey){ setClouds(!cloudsOn); toast('Clouds',cloudsOn?'on':'off'); }
-  if (code==='KeyP' && !e.repeat){ paused=!paused; lastClock=null; }
+  if (code==='KeyP' && !e.repeat){ paused=!paused; }
   // the help panel frees the mouse, so that its tabs can be clicked
-  if (code==='KeyH' && !e.repeat){ helpEl.hidden=!helpEl.hidden; aboutEl.hidden=true; lastCell=null; if (!helpEl.hidden && document.pointerLockElement) document.exitPointerLock(); }
+  if (code==='KeyH' && !e.repeat){ helpEl.hidden=!helpEl.hidden; aboutEl.hidden=true; if (!helpEl.hidden && document.pointerLockElement) document.exitPointerLock(); }
   if (code==='Escape' && !aboutEl.hidden) aboutEl.hidden=true;
-  else if (code==='Escape' && !helpEl.hidden){ helpEl.hidden=true; lastCell=null; }
+  else if (code==='Escape' && !helpEl.hidden){ helpEl.hidden=true; }
   if (code==='KeyI' && !e.repeat){ if (e.shiftKey) openSceneEd(); else openIsland(); }
   if (code==='KeyZ' && !e.repeat && !flying()) crouch=!crouch;
   if (code==='KeyX' && !e.repeat) sitKey();
@@ -19007,7 +18966,7 @@ let dragging=false, lx=0, ly=0;
 // also capture the mouse or start a drag of the view
 let helpShutT=-1e9;
 addEventListener('pointerdown',e=>{ if (helpEl.hidden || helpEl.contains(e.target) || aboutEl.contains(e.target)) return;
-  helpEl.hidden=true; aboutEl.hidden=true; lastCell=null; helpShutT=performance.now(); e.stopPropagation(); e.preventDefault(); },true);
+  helpEl.hidden=true; aboutEl.hidden=true; helpShutT=performance.now(); e.stopPropagation(); e.preventDefault(); },true);
 for (const t of ['mousedown','click','touchstart']) addEventListener(t,e=>{ if (performance.now()-helpShutT<600){ e.stopPropagation(); if (t!=='touchstart') e.preventDefault(); } },true);
 function lockPointer(){ if (!helpEl.hidden || !shareEl.hidden || sceneEdShown()) return; try{ const p=canvas.requestPointerLock(); if (p&&p.catch) p.catch(()=>{}); }catch(_){} }
 // with the camera raised the mouse is never captured, so that its controls on the screen can be clicked: a drag turns the view
@@ -20375,7 +20334,7 @@ async function newIsland(text){ if (seeding) return; seeding=true; PEOPLE.reset(
     if (mode!=='street'&&mode!=='above'){ mode='street'; camera.fov=FOV; camera.updateProjectionMatrix(); glowScale(); }
     SEED_TEXT=seedText(text); SEED=seedNumber(SEED_TEXT); seedToAddress();
     if (ORBITAL && STRIP){ STRIP=0; wallForget(); }   // (Orbital mode) a new orbital is begun in its middle strip
-    resetWorld(); spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null; lastCell=null;
+    resetWorld(); spawnPlayer(); player.vy=0; player.holdT=1.5; eyeY=null;
     let total=0;
     for (;;){ updateChunks(player.x,player.z,40,true); total=Math.max(total,queue.length+1);
       if (!queue.length) break;
@@ -20582,7 +20541,7 @@ async function goThere(o,pic){
 }
 async function goThereBuild(o){
   // the world runs on from the picture, paused or not when it was taken (z), and whether or not it was paused before
-  o={...o}; delete o.z; paused=false; lastClock=null;
+  o={...o}; delete o.z; paused=false;
   seeding=true; soundFadeOut(600);
   try{
     const W='Travelling', show=k=>seedShow(k,W,false);
@@ -20599,7 +20558,7 @@ async function goThereBuild(o){
     // check of the seed, they went with the one the scene had just put the player in, and the player into the water)
     if (sd!==SEED_TEXT){ SEED_TEXT=sd; SEED=seedNumber(sd); PEOPLE.reset(); resetWorld(); dgySeed=SEED; dgyReset(); spawnPlayer(); }
     try{ history.replaceState(history.state,'',await sceneLinkOf(o)); }catch(_){}
-    scenePlace(o); eyeY=null; lastCell=null;
+    scenePlace(o); eyeY=null;
     let total=0;
     for (;;){ updateChunks(player.x,player.z,40,true); total=Math.max(total,queue.length+1);
       if (!queue.length) break;
@@ -20663,7 +20622,7 @@ function sceneRestore(o){
   if (o.t===0||o.t===1) tiltShift=o.t===1;   // tilt-shift as it was, without changing the setting kept for later visits
   const N=sceneNum, l=Array.isArray(o.l)?o.l:[], m=o.m;
   const walk=()=>{ mode='street'; yaw=N(l,0,yaw); fpPitch=clamp(N(l,1),-1.2,1.2); };
-  if (o.z){ paused=true; lastClock=null; }
+  if (o.z){ paused=true; }
   // the camp, exactly where it was, without the rules for pitching it; one that cannot be built is left out
   if (Array.isArray(o.K) && [0,1,2].every(i=>Number.isFinite(+o.K[i]))) try{ campBuild(+o.K[0],+o.K[1],+o.K[2]); }catch(err){ if (CAMP.c) campStrike(true); }
   if (Array.isArray(o.T)){ train.init=true; train.x=N(o.T,0,train.x); train.dir=N(o.T,1,1)<0?-1:1; train.v=N(o.T,2,train.sp); train.wait=N(o.T,3); updateTrain(0); }
@@ -20964,14 +20923,14 @@ async function sceneEdApply(){
     // what runs on by itself (the clock, the trains, the ferries) is taken as it is now, unless it was changed in the form
     const now=sceneState(); for (const k of ['h','T','G','Fs']) if (same(k)){ if (now[k]===undefined) delete w[k]; else w[k]=now[k]; }
     if (!w.K && CAMP.c) campStrike(true);
-    await goThereBuild(JSON.parse(JSON.stringify(w))); if (w.z){ paused=true; lastClock=null; }
+    await goThereBuild(JSON.parse(JSON.stringify(w))); if (w.z){ paused=true; }
     if (SCED!==S) return;
     const el=document.activeElement, all=[...document.querySelectorAll('#sceneEdBody input,#sceneEdBody select')], at=all.indexOf(el);
     const c1={...c}; scedRead(); Object.assign(SCED.c,c1); SCED.c0={...c1}; scedBuild();
     if (at>=0){ const f=document.querySelectorAll('#sceneEdBody input,#sceneEdBody select')[at]; if (f) f.focus({preventScroll:true}); } }
   else {
     if (!same('h')){ hour=((w.h%24)+24)%24; SNDS.hour=Math.floor(hour); }
-    paused=!!w.z; lastClock=null; tiltShift=w.t===1;
+    paused=!!w.z; tiltShift=w.t===1;
     if (look){
       if (!same('p')){ player.x=+w.p[0]; player.z=+w.p[2]; player.vy=0;
         if (w.m==='fly'){ player.y=Math.max(heightAt(player.x,player.z),tideY); eyeY=player.y; } else { player.y=+w.p[1]; player.holdT=1; eyeY=null; } }
@@ -20990,27 +20949,6 @@ async function sceneEdApply(){
 document.getElementById('sceneEdBody').addEventListener('change',()=>{ sceneEdApply(); });
 document.getElementById('scedClose').addEventListener('click',closeSceneEd);
 document.getElementById('sceneEdBody').addEventListener('submit',e=>e.preventDefault());
-
-/* ================= HUD ================= */
-const pk=document.getElementById('placeKind'), pn=document.getElementById('placeName'), pd=document.getElementById('placeDesc'), elevEl=document.getElementById('elev');
-let lastCell=null, lastElev=null, lastClock='';
-function updateHUD(){
-  if (!pk) return;   // the help panel no longer shows where the player is
-  const e=Math.round(player.y);
-  const hh=Math.floor(hour), mn=Math.floor((hour-hh)*60/5)*5, clock=`${String(hh).padStart(2,'0')}:${String(mn).padStart(2,'0')}`;
-  if (e!==lastElev||clock!==lastClock){ lastElev=e; lastClock=clock; elevEl.textContent=`${clock} · `+(paused?'paused · ':'')+(e<=0?'sea level':`${e} m above the sea`); }
-  let info=null;
-  const HB=harbourAt(shoreSide(player.x,player.z),player.x), sh=HB?hbS(HB,player.x,player.z):0;
-  const CH=coveHere(player.x,player.z,player.y);
-  if (CH) info=CH;
-  else if (HB && sh<12 && sh>-HB.L-4 && Math.abs(player.x-HB.x)<HB.W/2+5) info={id:'h'+HB.n,label:'Harbour',name:HB.name,desc:'Basin enclosed by two stone moles, with a quay for mooring and a lighthouse at the entrance.'};
-  else if (stationNear(player.x,45) && railPerp(player.x,player.z)<18){ const S=stationNear(player.x,45); info={id:'st'+S.n,label:'Railway station',name:S.name,desc:'Station with a raised platform, a canopy and a booking hall. Trains stop here for a few seconds in each direction.'}; }
-  else if (railPerp(player.x,player.z)<3) info={id:'rail',label:'Railway',name:'Ferrovia dell’Isola',desc:'Single-track railway that weaves between the two coasts. It runs in cuttings and tunnels through the hills and crosses valleys on stone viaducts.'};
-  else if (SIDES.some(sd=>Math.abs(player.z-coastRoadZ(sd,player.x))<CR_HW+0.6)) info={id:'coast',label:'Coastal road',name:'Strada Litoranea',desc:'Road along the coast above the beaches, with a parapet on the seaward side.'};
-  else { const ch=currentCell()||chunks.get(key(Math.floor(player.x/C),Math.floor(player.z/C))); if (ch) info={id:ch,label:ch.label,name:ch.name,desc:ch.desc}; }
-  if (!info||info.id===lastCell) return; lastCell=info.id;
-  pk.textContent=info.label; pn.textContent=info.name; pd.textContent=info.desc;
-}
 
 /* ================= tilt-shift (every view) ================= */
 // The scene is rendered off-screen, then blurred horizontally and vertically with a radius that grows away from a
@@ -22249,7 +22187,6 @@ function frame0(now){
   updateFleet(dt);
   updateGulls(dt);
   updateShadowFrame(); shadowDue(); headShadow();
-  updateHUD();
   updateStats();
   PHOTO.frame(dt,render);
   requestAnimationFrame(frame);
@@ -23171,7 +23108,6 @@ if (new URLSearchParams(location.search).has('perf')){
   updateBeams=W('updateBeams',updateBeams);
   updateCats=W('updateCats',updateCats);
   updateShadowFrame=W('updateShadowFrame',updateShadowFrame);
-  updateHUD=W('updateHUD',updateHUD);
   render=W('render',render);
   genChunk=W('genChunk',genChunk); jobRun=W('genChunk',jobRun);
   collide=W('collide',collide);
@@ -23230,7 +23166,7 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
 // (Orbital mode) for automated checks
 if (ORBITAL) window.__orbital={ORB,skyU,get STRIP(){ return STRIP; },setStrip(k){ STRIP=k; wallForget(); },stripStep,trueX,trueZ,wallE,wallBase,ringGround,stripPoint,get voy(){ return voy; },get ORIGIN(){ return ORIGIN; },
   look(p){ fpPitch=p; }};
-window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.programs.length}), railState, clockFaces, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; lastClock=null; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
+window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.programs.length}), railState, clockFaces, FAUNA, SWARD, GFX, setGfx, setLayer, get layer(){ return layer; }, FERRY_INT_GEO, LEAF, AURORA, get seed(){ return SEED_TEXT; }, clouds:{CLOUD,cloudDrift,get on(){ return cloudsOn; }}, __gen:{hash,rng,vnoise,fbm,seedText,seedNumber,isVillage,kind0,baseH,coastZ,highGround,seaDist,islandInfo,peakInfo,railZ,railY,coastRoadZ,heightAt}, sceneState:()=>sceneState(), get fly(){ return {aerFly,flyY,flying:flying(),mode,dist,fpPitch,yaw,crouch}; }, flyStart, flyLand, flyGround, gullTopAt:(x,z)=>gullTopAt(x,z), set fpPitchV(v){ fpPitch=v; }, set flyYV(v){ flyY=v; }, TELE, teleRaise, teleLower, teleMag, get teleRing(){ return teleRing; }, viewZoom, get origin(){ return ORIGIN; }, share:{state:sceneState,link:sceneLink,qrEncode,build:goThereBuild,trains:()=>({T:[train.x,train.dir,train.v],G:goods.R?[goods.x,goods.dir]:null,F:ferries.filter(q=>q.R).map(q=>[q.R.I.x,q.s,q.at,q.v])}),get shared(){ return SCENE; }}, get paused(){ return paused; }, set paused(v){ if (!!v!==paused){ paused=!!v; } }, goods, glZone, branchesAt, get mantle(){ return mantle; }, get colRoof(){ return colRoof; }, roofAt, roofSlope, topAt, get sit(){ return sit; }, get indoors(){ return indoors; }, roomFns:{flight,localToWorld,obbLocal,roomCeil}, sitKey, sitFind, sitStand, sitSpotOk, get camp(){ return CAMP; }, campKey, campPitch, campStrike, campWhyNot, campFit, campBuild, campLight, beachStretch, BCH_SP, COACH_SEATS, FERRY_SEATS, coachEnter, genChunk, streetTread, streetPlan, stCut, stationNear, vSegOn, vSegAt, stHalf, coastRoadZ, brZ, brY, heightAt, player, chunks, rooms, buildRoomGeo, doorMesh, keys, setYaw:v=>{yaw=v;}, get yaw(){return yaw;}, fe, co, lightsNear, beams, ruinIn, cats, catHome, PEOPLE, get ridden(){ return ridden; },
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
@@ -23286,7 +23222,7 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
   for (const t of tabs) t.addEventListener('click',()=>{ showTab(t.dataset.tab); t.blur(); });
   { let id='scene'; try{ id=localStorage.getItem('coast.helpTab')||'scene'; }catch(_){} showTab(id); }
   const press=(code,shift=false)=>{ dispatchEvent(new KeyboardEvent('keydown',{code,key:'',shiftKey:shift,bubbles:true})); dispatchEvent(new KeyboardEvent('keyup',{code,key:'',bubbles:true})); };
-  const close=()=>{ H.hidden=true; aboutEl.hidden=true; lastCell=null; };
+  const close=()=>{ H.hidden=true; aboutEl.hidden=true; };
   // go: closes the panel and takes the mouse for the view again; open: closes the panel for something that frees the
   // mouse itself; set: a setting, the panel staying open
   const go=f=>()=>{ close(); f(); if (started && !TOUCH) lockPointer(); }, open=f=>()=>{ close(); f(); }, set=f=>f;
