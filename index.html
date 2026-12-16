@@ -3856,7 +3856,7 @@ let galSpawn=null;
 function galleryFitsAt(g){ const ch=spawnBlock(g.cx,g.cz), prev=galSpawn, k=g.cx*1048576+g.cz+0.5;
   galSpawn={...g,church:ch.churchFoot}; galSites.delete(k);
   try{ return gallerySites(g.cx,g.cz).length>0; } finally { galSites.delete(k); galSpawn=prev; } }
-function setGalSpawn(g){ const ch=chunks.get(key(g.cx,g.cz)); if (ch){ ch.redo=true; if (ch.churchFoot) g.church=ch.churchFoot; }
+function setGalSpawn(g){ jobDrop(); const ch=chunks.get(key(g.cx,g.cz)); if (ch){ ch.redo=true; if (ch.churchFoot) g.church=ch.churchFoot; }
   galSpawn=g; galSites.forEach((v,k)=>{ if (k%1) galSites.delete(k); }); }
 function isGalleryBlock(cx,cz){ const V=villageOf(cx,cz); if (!V || V.pending) return false;
   if (galSpawn && villageOf(galSpawn.cx,galSpawn.cz)===V && gallerySites(galSpawn.cx,galSpawn.cz).length) return cx===galSpawn.cx && cz===galSpawn.cz;
@@ -7110,7 +7110,12 @@ function spitChurch(gb,ch,R,c,S){
   addHouse(gb,ch,R,{x:c.tx,z:c.tz,rot,w:4.2,d:4.2,h:c.th,base:y,wall:shade(C_.stone,R,0.04),stoneWalls:true,roof:'spire',crenel:false,flag:false,spireCol:C_.teal,tower:true,belfry:true,noDoor:true});
 }
 
-function genChunk(cx,cz,lod=0){
+// A block is built in steps (genSteps): at full detail it takes 30 to 100 ms, several frames' worth, so in play its
+// building is spread over as many frames as it needs (see the job in updateChunks), and is given up between two steps
+// and taken up again. A step ends only where nothing but the block's own variables and HG, GEN_LOD and FL_CAP, which the
+// job keeps for it, is carried on into the next. genChunk builds a block outright
+function genChunk(cx,cz,lod=0){ const g=genSteps(cx,cz,lod); let r; do r=g.next(); while (!r.done); return r.value; }
+function* genSteps(cx,cz,lod=0){
   const R=rng(Math.floor(hash(cx,cz,101)*4294967296));
   const x0=cx*C, z0=cz*C, xc=x0+C/2, zc=z0+C/2;
   GEN_LOD=lod;
@@ -7124,6 +7129,7 @@ function genChunk(cx,cz,lod=0){
   const sparse=basinFloor(cx,cz);
   const ch={lod,field:null,cx,cz,obbs:[],circles:[],place:[],placeCircles:[],kind:chunkKind(cx,cz),piazza:null,alleys:[],garden:null,checker:null,boats:[],glow:[],flowers:[]};
   FL_CAP=lod===0?ch.flowers:null;
+  yield ch;   // (the first step hands the block over)
   const gb=new GB(lod); if (lod===0 && GFX.trees) gb.lf={p:[],n:[],c:[],u:[],w:[]};
   const saint=pick(R,SAINTS), MR=peakNear(xc,zc,1.15)?7.5:4.6;
   if (lod>=2) gb.glow=ch.glow;
@@ -7162,6 +7168,7 @@ function genChunk(cx,cz,lod=0){
   for (const L of ch.lights){ ch.place.push({x:L.x,z:L.z,hw:L.foot,hd:L.foot,rot:0}); ch.placeCircles.push({x:L.x,z:L.z,r:L.foot});
     if (Math.floor(L.x/C)===cx && Math.floor(L.z/C)===cz) buildLighthouse(gb,ch,R,L); }
 
+  yield;
   ch.alleys=alleyInfo(cx,cz).slice();
   /* --- archways over the main streets (shared with the neighbouring block) and over alleys --- */
   const segArches=[['v',cx,cz,true],['v',cx+1,cz,false],['h',cz,cx,true],['h',cz+1,cx,false]];
@@ -7178,6 +7185,7 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   /* --- squares and churches (levelled into the hill) --- */
   if (P){
     gb.oy=P.level;
@@ -7188,7 +7196,7 @@ function genChunk(cx,cz,lod=0){
       let site=null;
       // the tries turn the church towards the east: within about 40 degrees of it at first, then 75, then 100; where
       // none fits, CHURCH_SITES are tried from the east round
-      for (let t=0;t<12;t++){
+      for (let t=0;t<12;t++){ yield;
         const a=EAST_A+(R()-0.5)*(t<6?1.4:t<9?2.6:3.5), L=16-t*0.5+R()*2, W=7+R()*1.6, ob=churchOb(P,a,L,W);
         if (P.peak || canPlace(ob,0.04,{ignorePiazza:true,maxRange:8})){ site={L,W,ob}; break; }
       }
@@ -7456,6 +7464,7 @@ function genChunk(cx,cz,lod=0){
     gb.oy=0;
   }
 
+  yield;
   /* --- walled orchard --- */
   if (ch.kind==='orchard'){
     const gw=12+R()*7, gd=12+R()*7, gx=xc+(R()-0.5)*4, gz=zc+(R()-0.5)*4;
@@ -7496,9 +7505,10 @@ function genChunk(cx,cz,lod=0){
   if ((ch.kind==='wild'||ch.kind==='mount') && forestAt(xc,zc)>0.4){ ch.name='Pineta di '+saint; ch.label='Pine forest'; ch.desc='Aleppo pines growing close together on a steep hillside, with holm oaks among them and fallen needles underfoot.'; }
   if (ch.kind==='mount' && forestAt(xc,zc)>0.4 && firShare(ORBITAL?baseH(xc,zc)-wallBase(zc):baseH(xc,zc))>0.5){ ch.name='Abetina di '+saint; ch.label='Fir forest'; ch.desc='Firs growing close together on a steep mountainside, with Aleppo pines among them and fallen needles underfoot.'; }
 
+  yield;
   /* --- terrace (bastion) with stairs --- */
   if (ch.kind==='quarter' && !sparse && R()<0.45+k*0.25){
-    for (let t=0;t<8;t++){
+    for (let t=0;t<8;t++){ yield;
       const b={x:xc+(R()-0.5)*12, z:zc+(R()-0.5)*12, r:5+R()*2.6, h:1.6+R()*1.6};
       let ok=true, hmin=1e9, hmax=-1e9, hiA=0;
       for (let s=0;s<20;s++){ const a=s/20*6.283, x=b.x+Math.cos(a)*(b.r+1.6), z=b.z+Math.sin(a)*(b.r+1.6);
@@ -7562,6 +7572,7 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   /* --- frontage rows along streets and alleys --- */
   const roads=[];
   if (!COUNTRY.has(ch.kind)){
@@ -7578,7 +7589,7 @@ function genChunk(cx,cz,lod=0){
   }
   for (const rd of roads){
     let u=rd.u0+R()*2;
-    while (u<rd.u1){
+    while (u<rd.u1){ yield;
       const [px,pz]=rd.pt(u), [qx,qz]=rd.pt(u+0.5); let tx=qx-px, tz=qz-pz; const tl=Math.hypot(tx,tz); tx/=tl; tz/=tl;
       let nx=tz, nz=-tx; const s=rd.side??(Math.sign(nx*(xc-px)+nz*(zc-pz))||1); nx*=s; nz*=s;
       const w=rd.alley?3.3+R()*2.0:3.6+R()*2.8, d=rd.alley?4.2+R()*2.5:5+R()*3.6;
@@ -7597,6 +7608,7 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   /* --- stepped streets: wherever a street or alley climbs, it is built as stone steps (streetPlan) --- */
   if (!COUNTRY.has(ch.kind)){
     // (the stone of the walls, without the shading towards the foot that a tall wall has, which darkened every step)
@@ -7607,6 +7619,7 @@ function genChunk(cx,cz,lod=0){
   }
 
   /* --- infill --- */
+  yield;
   /* --- ancient ruins, given their ground before the trees and rocks of open country --- */
   { const S=COUNTRY.has(ch.kind)&&ch.kind!=='coast'&&ch.kind!=='farm'?ruinIn(cx,cz):null;
     if (S){ const w=S.tholos?11:12, d=S.tholos?11:18; let best=null;
@@ -7616,6 +7629,7 @@ function genChunk(cx,cz,lod=0){
         let mn=1e9, mx=-1e9; for (const [px,pz] of obbSamples(o)){ const h=heightAt(px,pz); mn=Math.min(mn,h); mx=Math.max(mx,h); }
         if (mx-mn<8 && (!best||mx-mn<best.r) && canPlace(o,0.1,{maxRange:8,ignorePiazza:true})) best={o,r:mx-mn}; }
       if (best){ ch.place.push({...best.o,hw:w/2+3,hd:d/2+3}); buildRuin(gb,ch,R,{...S,x:best.o.x,z:best.o.z,rot:best.o.rot}); } } }
+  yield;
   /* --- open country --- */
   if (COUNTRY.has(ch.kind) && ch.kind!=='wild'){
     // a tree stands 8 m or more from a railway line, so that its crown, standing on a cutting's side, does not reach over the track
@@ -7649,7 +7663,7 @@ function genChunk(cx,cz,lod=0){
       const gx=heightAt(xc+3,zc)-heightAt(xc-3,zc), gz=heightAt(xc,zc+3)-heightAt(xc,zc-3), gl=Math.hypot(gx,gz)||1;
       const ux=-gz/gl, uz=gx/gl, vx=gx/gl, vz=gz/gl, sp=5.6, wallC=shade(C_.stone,R,0.05).multiplyScalar(0.92);
       for (let v=-24; v<=24; v+=sp){
-        for (let u=-26; u<=26; u+=sp){ if (ch.kind==='farm'&&R()<0.55) continue;
+        for (let u=-26; u<=26; u+=sp){ yield; if (ch.kind==='farm'&&R()<0.55) continue;
           const x=xc+ux*u+vx*v+(R()-0.5)*1.2, z=zc+uz*u+vz*v+(R()-0.5)*1.2;
           if (!okPt(x,z)||ch.place.some(o=>obbCircleDist(o,x,z)<2.2)) continue;
           const sc=0.72+R()*0.3, q=R(), k=ch.kind==='farm'?(q<0.5?'olive':q<0.68?'almond':q<0.84?'carob':q<0.9?'fig':'cypress'):(q<0.88?'olive':q<0.92?'cypress':q<0.96?'carob':'almond');
@@ -7674,7 +7688,7 @@ function genChunk(cx,cz,lod=0){
           for (let i=0;i<n;i++){ const a=i*2.3+hash(cx,cz,7407)*6.28, d=i?6+i*2:0, x=best.x+Math.cos(a)*d, z=best.z+Math.sin(a)*d;
             if (i && (!okPt(x,z,2.5) || ch.place.some(o=>obbCircleDist(o,x,z)<2))) continue;
             addFlora(gb,ch,x,z,0.8+hash(cx,cz,7408+i)*0.45,undefined,'stonepine'); ch.place.push({x,z,hw:2,hd:2,rot:0}); } } }
-      for (let t=0;t<(ch.kind==='coast'?40:ch.kind==='isle'?90:110);t++){
+      for (let t=0;t<(ch.kind==='coast'?40:ch.kind==='isle'?90:110);t++){ yield;
         const x=x0+R()*C, z=z0+R()*C; if (!okPt(x,z,1)) continue; const g=heightAt(x,z); let r=R();
         if (ch.ruin && Math.hypot(x-ch.ruin.x,z-ch.ruin.z)<ch.ruin.r) continue;
         if (ch.kind==='isle' && !islandNear(x,z)){ if (r>0.25 || ch.lights.some(L=>Math.hypot(x-L.x,z-L.z)<5.5)) continue; r=0; }
@@ -7709,7 +7723,7 @@ function genChunk(cx,cz,lod=0){
   // every way about the fall of the ground; one in seven is a holm oak
   let forested=false;
   if (FOREST_KINDS.has(ch.kind)){ const RW=rng(Math.floor(hash(cx,cz,7502)*4294967296)), nf=7;
-    for (let j=0;j<nf;j++) for (let i=0;i<nf;i++){
+    for (let j=0;j<nf;j++) for (let i=0;i<nf;i++){ yield;
       const x=x0+(i+0.5)*C/nf+(RW()-0.5)*4.8, z=z0+(j+0.5)*C/nf+(RW()-0.5)*4.8, p=RW(), q=RW(), sc=0.85+RW()*0.45, la=(RW()-0.5)*1.8, lk=0.35+RW()*0.4;
       const f=forestAt(x,z); if (f<0.05) continue; forested=true; if (p>f*0.9) continue;
       const g=heightAt(x,z), rp=railPerp(x,z);
@@ -7720,7 +7734,7 @@ function genChunk(cx,cz,lod=0){
       else if (k==='fir') lean=[0,0,0,1,0.95+lk*0.3,0.22+lk*0.3];
       addFlora(gb,ch,x,z,F[1],undefined,k,lean); ch.place.push({x,z,hw:1.2,hd:1.2,rot:0,reach:F[2]}); } }
   const tries=ch.kind==='mount'?90:COUNTRY.has(ch.kind)&&ch.kind!=='wild'?0:ch.kind==='wild'?55:70;
-  for (let t=0;t<tries;t++){
+  for (let t=0;t<tries;t++){ yield;
     const x=x0+R()*C, z=z0+R()*C, rot=R()*6.28, r=R();
     // on the mountains the pines and holm oaks thin out into low maquis with height, and give way to scree and bare
     // rock: nothing grows above about 420 m
@@ -7754,13 +7768,15 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   rocksFlush();
 
+  yield;
   /* --- wild flowers and lavender in open country, on their own random sequence --- */
   if (COUNTRY.has(ch.kind) && ch.kind!=='farm' && gb.lod===0){
     const RF=rng(Math.floor(hash(cx,cz,9301)*4294967296)), want=ch.kind==='olives'?2:ch.kind==='mount'?4:6;
     let made=0;
-    for (let t=0;t<30 && made<want;t++){ const lav=RF()<0.35, r=lav?0.45:0.9+RF()*0.9, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
+    for (let t=0;t<30 && made<want;t++){ yield; const lav=RF()<0.35, r=lav?0.45:0.9+RF()*0.9, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
       if (h<1.2 || (ch.kind==='mount' && h>320) || coveShaped(x,z) || roadDist(x,z)<r+0.8 || railPerp(x,z)<r+8) continue;
       if (Math.abs(heightAt(x+r,z)-heightAt(x-r,z))>r*0.9 || Math.abs(heightAt(x,z+r)-heightAt(x,z-r))>r*0.9) continue;
       if (ch.place.some(o=>obbCircleDist(o,x,z)<r+0.2) || ch.obbs.some(o=>obbCircleDist(o,x,z)<r+0.3) || ch.circles.some(c=>Math.hypot(c.x-x,c.z-z)<c.r+r)) continue;
@@ -7770,13 +7786,14 @@ function genChunk(cx,cz,lod=0){
       else flWild(gb,M,RF,r,(lx,lz)=>heightAt(x+lx,z+lz)-h);
       (ch.plants||(ch.plants=[])).push({kind:lav?'lavender':'wild',x,y:h,z}); made++; }
   }
+  yield;
   /* --- flowers on the grass banks of a town, on their own random sequence: up to twenty-four patches of poppies, daisies
      and borage on ground that slopes 0.3 to 2.5 (as far as the grass goes), clear of the streets, the alleys, the square, the railway, the
      buildings and the walls --- */
   if (gb.lod===0 && isVillage(cx,cz)){
     const RF=rng(Math.floor(hash(cx,cz,9303)*4294967296)), P=ch.piazza;
     let made=0;
-    for (let t=0;t<260 && made<24;t++){ const r=0.8+RF()*0.8, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
+    for (let t=0;t<260 && made<24;t++){ yield; const r=0.8+RF()*0.8, x=x0+r+RF()*(C-2*r), z=z0+r+RF()*(C-2*r), h=heightAt(x,z);
       if (h<1.2 || coveShaped(x,z)) continue;
       const sl=Math.hypot(heightAt(x+0.5,z)-heightAt(x-0.5,z),heightAt(x,z+0.5)-heightAt(x,z-0.5));
       if (sl<0.3 || sl>2.5) continue;
@@ -7788,8 +7805,9 @@ function genChunk(cx,cz,lod=0){
       flWild(gb,M,RF,r,(lx,lz)=>heightAt(x+lx,z+lz)-h,FL_TOWN());
       (ch.plants||(ch.plants=[])).push({kind:'wild',x,y:h,z}); made++; }
   }
+  yield;
   /* --- seaward parapet along the coastal road (crParapet) --- */
-  for (const sd of SIDES) for (let x=x0+0.75; x<x0+C; x+=1.5){
+  for (const sd of SIDES) for (let x=x0+0.75; x<x0+C; x+=1.5){ yield;
     const zr=coastRoadZ(sd,x); if (zr<z0||zr>=z0+C) continue;
     // (read from the exact heights, as the ground of every block reads it, so that the two always agree)
     const Q=crParapet(sd,x,heightAtExact); if (!Q) continue; const {rh,zs,g}=Q;
@@ -7805,6 +7823,7 @@ function genChunk(cx,cz,lod=0){
     ch.obbs.push({x,z:(za+zb)/2,hw:L/2,hd:0.3,rot,top:Infinity});
   }
 
+  yield;
   /* --- strings of lights over alleys and streets --- */
   for (const A of ch.alleys){ if (R()<0.3) continue;
     const pt=u=>A.dir==='h'?[u,A.f(u)]:[A.f(u),u];
@@ -7833,6 +7852,7 @@ function genChunk(cx,cz,lod=0){
     const L=streetLamp(gb,ch,x,y,z,0,sd,foot); glow(ch,L[0],L[1],L[2],3.0);
   }
 
+  yield;
   /* --- goods lines: ballast, sleepers and rails, as on the main line --- */
   { const ballast=hex('#9b8f7f'), sleeper=hex('#4a3a2c'), steel=hex('#7d8086');
     for (const B of branchesAt(x0+C/2)) for (let x=Math.max(x0,B.x0); x<Math.min(x0+C,B.x1)-0.01; x+=2){
@@ -7890,13 +7910,14 @@ function genChunk(cx,cz,lod=0){
             ch.obbs.push({x:px,z:pz,hw:0.6,hd:1.7,rot,top:Infinity}); }
           else { for (let i=0;i<5;i++){ const a=i/5*6.28, r=i?0.7:0; gb.add(T.cyl, mat(px+Math.cos(a)*r,py,pz+Math.sin(a)*r,0.6,0.9,0.6), hex('#7a5a3a'), null, SW); }
             ch.circles.push({x:px,z:pz,r:1.1,top:Infinity}); } } } } }
+  yield;
   /* --- railway: ballast, sleepers and rails; viaducts over valleys; portals where it enters the hill --- */
   // (on open track the ballast is a bed 3 m wide across its top whose shoulders slope down at about 1 in 1.4 and run
   // on below the ground, so that its edge meets the ground beside the line; see BALLAST_BED)
   { const step=2, ballast=hex('#9b8f7f'), sleeper=hex('#4a3a2c'), steel=hex('#7d8086'), stoneR=shade(C_.stone,R,0.04), lining=hex('#3a332c'), brick=shade(hex('#8a5a42'),R,0.05);
     const PA=2.6, PS=4.6, PT=8.8, PW=6.7; // opening half-width, springing height, parapet top and wing width of a portal
     let prev=railState(x0-step/2);
-    for (let x=x0; x<x0+C-0.01; x+=step){
+    for (let x=x0; x<x0+C-0.01; x+=step){ yield;
       const xm=x+step/2, zr=railZ(xm), st=railState(xm), mine=zr>=z0&&zr<z0+C;
       if (mine && st!==prev && (st==='tunnel'||prev==='tunnel')){
         // an open archway: piers either side, masonry above the arch, a ring of voussoirs, and a lined bore behind
@@ -7984,14 +8005,18 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   /* --- road bridges over the line --- */
   for (let i=cx-1;i<=cx+2;i++){ const X=railCross(i); if (!X || Math.floor(X.x/C)!==cx || Math.floor(X.z/C)!==cz) continue; buildBridge(gb,ch,R,X); }
+  yield;
   /* --- stations --- */
   for (let n=Math.floor(x0/ST_SP)-1;n<=Math.floor((x0+C)/ST_SP)+1;n++){ const S=stationInfo(n); if (!S || Math.floor(S.x/C)!==cx || Math.floor(S.z/C)!==cz) continue; buildStation(gb,ch,R,S); }
 
+  yield;
   /* --- island jetties whose head lies in this block --- */
   for (const sd of SIDES) for (let m=Math.floor(x0/ISL)-1;m<=Math.floor(x0/ISL)+1;m++){ const IR=islandRoute(sd,m);
     if (IR && Math.floor(IR.jetty.hx/C)===cx && Math.floor(IR.jetty.hz/C)===cz)buildJetty(gb,ch,R,IR.jetty); }
+  yield;
   /* --- harbours whose centre lies in this block --- */
   for (const sd of SIDES) for (let n=Math.floor(x0/HARB)-1; n<=Math.floor((x0+C)/HARB)+1; n++){
     const H=harbourInfo(sd,n); if (!H) continue;
@@ -7999,6 +8024,7 @@ function genChunk(cx,cz,lod=0){
     buildHarbour(gb,ch,R,H);
   }
 
+  yield;
   /* --- boats moored offshore and pulled up on the beach --- */
   if (ch.kind==='shore'||ch.kind==='quarter'||ch.kind==='coast'){
     let afloat=0, beached=0;
@@ -8013,15 +8039,19 @@ function genChunk(cx,cz,lod=0){
     }
   }
 
+  yield;
   /* --- sunbeds and parasols on some beaches --- */
   buildBeachFurniture(gb,ch,cx,cz,lod);
 
+  yield;
   /* --- rocky coves: cliffs, the cave, the path up the ravine and boulders --- */
   buildCoveChunk(gb,ch,cx,cz,lod);
 
+  yield;
   /* --- villages on a spit: their tiers, stairs, gate, causeway and houses --- */
   buildSpitChunk(gb,ch,cx,cz,lod);
 
+  yield;
   /* --- surf: a band of breaking waves along the shoreline (see SURF_GLSL) --- */
   // Its rows lie from 19 m out to 0.9 m up the beach, a fifth of a metre apart over the last 9 m, where the waves break
   // (0.3 m on a touch screen), and its columns half a metre (0.75 m); a block not at full detail has seven rows, and
@@ -8091,9 +8121,10 @@ function genChunk(cx,cz,lod=0){
     if (sidx.length){ const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(relPos(spos,x0,z0),3)); sg.setAttribute('sv',new THREE.Float32BufferAttribute(ssv,1)); sg.setAttribute('sh',new THREE.Float32BufferAttribute(ssd,2)); sg.setAttribute('sl',new THREE.Float32BufferAttribute(ssl,4)); sg.setIndex(sidx); sg.computeBoundingSphere(); ch.surfGeo=sg; }
   }
 
+  yield;
   /* --- ground --- */
   const N=lod===0?40:lod===1?20:10, step=C/N, G=N+3, hg=new Float32Array(G*G);
-  for (let j=0;j<G;j++) for (let i=0;i<G;i++) hg[j*G+i]=heightAt(x0+(i-1)*step,z0+(j-1)*step);
+  for (let j=0;j<G;j++){ yield; for (let i=0;i<G;i++) hg[j*G+i]=heightAt(x0+(i-1)*step,z0+(j-1)*step); }
   const gpos=[], gnor=[], gcol=[], gpav=[], gplz=[], ggnd=[], idx=[], cA=new THREE.Color();
   // the laying of the block's paving (paveStyle): its streets' as its village's, its square's flags its own
   const pvSty=paveStyle(ch.cx,ch.cz); let quay=false;
@@ -8103,7 +8134,7 @@ function genChunk(cx,cz,lod=0){
   const plz=P && !P.small ? [P.x,P.z,P.r,1+Math.floor(hash(ch.cx,ch.cz,505)*4)+10*Math.floor(hash(ch.cx,ch.cz,506)*3)] : [0,0,0,0];
   const cvNear=[[x0,z0],[x0+C,z0],[x0,z0+C],[x0+C,z0+C],[xc,zc]].some(([a,b])=>coveAtXZ(a,b));
   const fF=FOREST_KINDS.has(ch.kind)?forestField(x0,z0):null;
-  for (let j=0;j<=N;j++) for (let i=0;i<=N;i++){
+  for (let j=0;j<=N;j++) for (let i=0;i<=N;i++){ if (!i) yield;
     const x=x0+i*step, z=z0+j*step, gi=(j+1)*G+(i+1), h=hg[gi];
     let dx=(hg[gi+1]-hg[gi-1])/(2*step), dz=(hg[gi+G]-hg[gi-G])/(2*step), nl=Math.hypot(dx,1,dz), slope=Math.hypot(dx,dz);
     // in front of a square's retaining wall the ground falls the wall's full height within its 0.6 m, which the grid
@@ -8205,6 +8236,7 @@ function genChunk(cx,cz,lod=0){
     for (const E of edges) for (let k=0;k<N;k++){ const a=E[k], b=E[k+1], a2=lower(a), b2=lower(b);
       if (gpos[a2*3+1]>=gpos[a*3+1]-0.01 && gpos[b2*3+1]>=gpos[b*3+1]-0.01) continue;
       idx.push(a,a2,b,b,a2,b2, a,b,a2,b,b2,a2); } }
+  yield;
   const gg=new THREE.BufferGeometry();
   gg.setAttribute('position',new THREE.BufferAttribute(relPos(gpos,x0,z0),3));
   gg.setAttribute('normal',new THREE.Float32BufferAttribute(gnor,3));
@@ -8214,8 +8246,9 @@ function genChunk(cx,cz,lod=0){
   gg.setAttribute('gnd',new THREE.Float32BufferAttribute(ggnd,4));
   gg.setIndex(idx); gg.computeBoundingSphere();
 
-  if (ch.benchQ) for (const f of ch.benchQ) f();
-  if (ch.wfQ) for (const f of ch.wfQ) f();
+  yield;
+  if (ch.benchQ) for (const f of ch.benchQ){ yield; f(); }
+  if (ch.wfQ) for (const f of ch.wfQ){ yield; f(); }
   if (ch.checker){ const K=ch.checker; gb.oy=P.level;
     const H=mat(K.x,0.03,K.z,1,1,1,K.rot);
     for (let i=0;i<K.n;i++) for (let j=0;j<K.n;j++){ const lx=(i-K.n/2+0.5)*K.s, lz=(j-K.n/2+0.5)*K.s;
@@ -8223,8 +8256,10 @@ function genChunk(cx,cz,lod=0){
       gb.add(T.quad, mm(H,mat(lx,0,lz,K.s,1,K.s)), (i+j)%2?C_.checkA:C_.checkB, null, SS); }
     gb.oy=0; }
 
+  yield true;   // (the longest step at full detail, packing the vertices, is left to the next frame where little time remains)
   HG=null; GEN_LOD=0;
   ch.groundGeo=gg; ch.gN=N; ch.geo=gb.geometry(x0,z0,true);
+  yield;
   if (gb.lf && gb.lf.p.length) ch.leafGeo=leafGeometry(gb.lf,x0,z0);
   if (ch.glow.length){ const G=ch.glow, n=G.length/7, pos=new Float32Array(n*3), sz=new Float32Array(n), col=new Float32Array(n*3);
     for (let i=0;i<n;i++){ pos.set([G[i*7]-x0,G[i*7+1],G[i*7+2]-z0],i*3); sz[i]=G[i*7+3]; col.set([G[i*7+4],G[i*7+5],G[i*7+6]],i*3); }
@@ -11616,9 +11651,25 @@ function inView(cx,cz){
   _vb.min.set(cx*C-8,h-40,cz*C-8); _vb.max.set(cx*C+C+8,h+60,cz*C+C+8); return _vf.intersectsBox(_vb); }
 // loading (a whole island at once, as at the start or while a new one is seeded) builds every block outright,
 // without fading, in slices of budgetMs
+// The block being built in play, a step at a time (genSteps): its place and detail, its steps, the block itself and what
+// the steps share with the functions they call. Its entry stays in the queue until it is done. It is given up when it is no
+// longer wanted at that detail, and when anything the blocks are built from has changed (chunkState is then empty)
+let job=null;
+// (the hands of a clock are drawn for every face in clockFaces, so those of a block not yet standing are kept out of it)
+function jobFaces(ch,on){ if (ch && ch.clockFaces) for (const f of ch.clockFaces) on?clockFaces.add(f):clockFaces.delete(f); }
+function jobDrop(){ if (job){ jobFaces(job.ch,false); job=null; } }
+// carries the block on until it is done, when it is returned, or the time is past tEnd
+function jobRun(tEnd){ const J=job; let r;
+  HG=J.HG; GEN_LOD=J.w; FL_CAP=J.cap;
+  try { do { r=J.g.next(); if (r.value && r.value!==true) J.ch=r.value; } while (!r.done && performance.now()<(r.value===true && J.w===0?tEnd-4:tEnd)); }
+  catch(e){ jobDrop(); queue=queue.filter(e=>e[0]!==J.cx || e[1]!==J.cz); throw e; }
+  finally { J.HG=HG; J.cap=FL_CAP; HG=null; GEN_LOD=0; FL_CAP=null; }
+  jobFaces(J.ch,r.done); if (!r.done) return null;
+  job=null; return J.ch; }
 let ringX=0, ringZ=0;   // the block on which the rings of detail are centred
 function updateChunks(px,pz,budgetMs,loading=budgetMs>=1e8){
   if (window.__holdChunks && !loading) return;   // for automated checks: the blocks held as they are
+  if (loading || chunkState==='') jobDrop();
   const lead=!loading, bx=Math.floor(px/C), bz=Math.floor(pz/C), pcx=bx+(lead?mot.ox:0), pcz=bz+(lead?mot.oz:0);
   const RR=lodRing(), TR=teleRing, st=pcx+','+pcz+','+VIEW+','+LOD0+(TR?','+TR.cx+','+TR.cz+','+TR.r0:'')+(teleView?','+teleViewVer:'')+(camRing?','+camRing.cx+','+camRing.cz+','+camRing.h+','+camRing.s:'')+(skipRing?',j'+skipRing.cx+','+skipRing.cz+','+skipRing.r2:''), now=performance.now();
   // the rings only change when the player crosses into another block, the offset ahead changes or the draw distance changes
@@ -11669,12 +11720,18 @@ function updateChunks(px,pz,budgetMs,loading=budgetMs>=1e8){
   // eye: there nobody stands on them, and a flight crosses a block in a frame or two, so that building each of them
   // in full as it came under the eye took 70 to 120 ms of every frame and left no time for any other block
   const t0=performance.now(), must=loading || (mode!=='above' && descent.t<0);
-  while (!queueOnly && queue.length && (performance.now()-t0<budgetMs || (must && queue[0][4]<=2))){
-    const [cx,cz,,w,d2]=queue.shift(), k=key(cx,cz), old=chunks.get(k);
-    if (old && old.lod===w && !old.redo) continue;   // built meanwhile by another way (a block called for at once, at full detail)
+  while (!queueOnly && queue.length){
+    const now=must && queue[0][4]<=2; if (!now && performance.now()-t0>=budgetMs) break;
+    let n=0; if (job && !now){ n=queue.findIndex(e=>e[0]===job.cx && e[1]===job.cz && e[3]===job.w); if (n<0){ jobDrop(); n=0; } }
+    const [cx,cz,,w,d2]=queue[n], k=key(cx,cz), old=chunks.get(k), mine=job && job.cx===cx && job.cz===cz && job.w===w;
+    if (old && old.lod===w && !old.redo){ queue.splice(n,1); if (mine) jobDrop(); continue; }   // built meanwhile by another way (a block called for at once, at full detail)
     // blocks fade in as they arrive; one that changes detail dissolves into its replacement
     // nothing fades while the island first loads, nor a block appearing right around the player
-    const ch=genChunk(cx,cz,w), fadeIn=!loading && time>2.5 && (old || d2>2);
+    // (a block needed at once is built outright, the one in hand being left as it stands until it is done)
+    let ch; if (loading || (now && !mine)) ch=genChunk(cx,cz,w);
+    else { if (!mine) job={cx,cz,w,g:genSteps(cx,cz,w),ch:null,HG:null,cap:null}; ch=jobRun(now?Infinity:t0+budgetMs); if (!ch) break; }
+    queue.splice(n,1);
+    const fadeIn=!loading && time>2.5 && (old || d2>2);
     if (old) untile(old);
     if (old){ if (fadeIn){ if (old.prev){ disposeChunk(old.prev); old.prev=null; } ch.prev=old; } else disposeChunk(old); }
     chunks.set(k,ch); chunkVer++; addChunkToScene(ch); ch.fade=fadeIn?0:1; setChunkFade(ch); farDirty=true; maskDirty=true;
@@ -23105,7 +23162,7 @@ if (new URLSearchParams(location.search).has('perf')){
   updateShadowFrame=W('updateShadowFrame',updateShadowFrame);
   updateHUD=W('updateHUD',updateHUD);
   render=W('render',render);
-  genChunk=W('genChunk',genChunk);
+  genChunk=W('genChunk',genChunk); jobRun=W('genChunk',jobRun);
   collide=W('collide',collide);
   pollPad=W('pollPad',pollPad);
   tunnelLight=W('tunnelLight',tunnelLight);
