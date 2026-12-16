@@ -9813,6 +9813,51 @@ function patchGround(mat){
 }
 const nightU={value:0};
 const matB=new THREE.MeshLambertMaterial({vertexColors:true}); patchBuildings(matB,true);
+/* ---------- the buildings far off ----------
+   A tile of blocks beyond FAR_B metres is drawn with a lighter version of the buildings' material (matBFar). There the
+   patterns have faded to their mean, no cast shadow reaches and no lamp but a train's, yet the full material worked all
+   of them out for each of the millions of small triangles, in the picture and again in the sea's reflection. Here the
+   sun's and the sky's light, the shadows of the clouds, the glow and the reflection of the windows and the mean tones
+   of the leaves, the ballast, the rock and the ruins are worked out at the corners of the triangles, by the same
+   formulas, and the pixels are left with the haze and the angle of the sun. farMats chooses between the two for each tile */
+const FAR_B=200, farBU={uFL:{value:new THREE.Vector3(0,1,0)},uFSun:{value:new THREE.Color()},uFSky:{value:new THREE.Color()},uFGnd:{value:new THREE.Color()},uFPx:{value:0.001}};
+// the light on a surface at wp facing n: the sun past the clouds and the sky, with the share of the sky that a cloud's
+// shadow takes (SKY_BLOCK)
+const FAR_LIGHT=`
+vec3 farSky(vec3 wp, vec3 n, out float cs){ float nl=dot(n,uFL); cs=1.0;
+  if (uCloud.w>0.0) cs=1.0-0.85*cloudAt(wp.xz+uFL.xz*max(${CLOUD_H.toFixed(1)}-wp.y,0.0)/max(uFL.y,0.06),0.0)*step(wp.y,${CLOUD_H.toFixed(1)});
+  float sh=1.0-(1.0-cs)*smoothstep(0.0,0.2,nl)*clamp(dot(uFSun,vec3(0.3,0.59,0.11))/2.6,0.0,1.0);
+  return RECIPROCAL_PI*mix(uFGnd,uFSky,0.5*n.y+0.5)*(1.0-${SKY_BLOCK.toFixed(2)}*(1.0-sh)); }
+vec3 farLight(vec3 wp, vec3 n){ float cs; vec3 sky=farSky(wp,n,cs); return sky+RECIPROCAL_PI*max(dot(n,uFL),0.0)*uFSun*cs; }
+`;
+const matBFar=new THREE.MeshBasicMaterial({vertexColors:true});
+matBFar.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,farBU,GLASS_U,{uLayD:layU,uNight:nightU,uOrig:origU,uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU});
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec4 vFSun; attribute float surf; uniform float uLayD, uNight, uFPx; uniform vec3 uFL, uFSun, uFSky, uFGnd, uOrig;\nfloat fbH(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }'+CLOUD_GLSL+FAR_LIGHT+ROCK_GLSL+GLASS_GLSL)
+    .replace('#include <project_vertex>',`#include <project_vertex>
+      { vec3 wp=(modelMatrix*vec4(transformed,1.0)).xyz, n=normalize(mat3(modelMatrix)*normal), col=vColor.rgb, em=vec3(0.0); float sf=surf, lit=1.0;
+        // a surface in a tunnel's bore, as in patchBuildings
+        if (sf>99.5){ float q=sf-100.0, c=floor(q/32.0+0.001); sf=c<0.5?7.0:c<1.5?3.0:c<2.5?4.0:0.0; lit=exp(-(q-c*32.0)/6.0); }
+        sf*=uLayD; bool pane=(sf>4.5 && sf<5.5) || (sf>9.5 && sf<11.5);
+        vec3 rp=vec3(mod(wp.x,64.0),wp.y,mod(wp.z,64.0));
+        if (sf>7.5 && sf<8.5) col=mix(vec3(0.21,0.33,0.12),col,0.8);
+        else if (sf>11.5 && sf<12.5) col*=mix(vec3(1.0),vec3(0.6,0.65,0.6),0.8*(1.0-smoothstep(0.15,0.95,wp.y+0.15)));
+        else if (sf>40.5 && sf<41.5) col*=mix(0.855,0.783,1.0-smoothstep(0.08,0.6,1.4*uFPx*length(wp-cameraPosition)));
+        else if (sf>41.5 && sf<42.5) col*=0.51;
+        else if (sf>42.5 && sf<45.5){ col*=mix(vec3(1.0),vec3(1.05,0.93,0.76),smoothstep(0.3,0.8,RN(rp,0.3))*0.9);
+          col=mix(col,vec3(0.42,0.41,0.38),0.6*smoothstep(0.56,0.74,RN(rp+vec3(3.,7.,1.),0.7))*(1.0-0.6*smoothstep(0.2,0.8,n.y))); }
+        if ((sf>4.5 && sf<5.5) || (sf>10.5 && sf<11.5)){ vec3 pp=wp+uOrig; em=vec3(0.95,0.52,0.18)*(0.62+0.2*fbH(floor(pp.xz*0.9)+floor(pp.y*0.4)))*uNight; }
+        else if (sf>5.5 && sf<6.5) em=col*(0.12+2.4*uNight);
+        // (the sun's part goes to the pixels with its angle, which is cut off at nought there: cut off at the corners it
+        // would spread light over the shaded side of a large face, such as a fir's)
+        float cs; vec3 sky=farSky(wp,n,cs); vFSun=vec4(col*lit*RECIPROCAL_PI*uFSun*cs,dot(n,uFL)); col=col*lit*sky+em;
+        if (pane){ vec3 gV=normalize(cameraPosition-wp), gN=n; if (dot(gN,gV)<0.0) gN=-gN;
+          float gk=(0.22+0.75*glassFresnel(clamp(dot(gN,gV),0.0,1.0)))*(sf>9.5&&sf<10.5?1.0:1.0-0.6*uNight);
+          col=mix(col,glassSky(reflect(-gV,gN)),gk); vFSun.rgb*=1.0-gk; }
+        vColor.rgb=col; }`);
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vFSun;')
+    .replace('#include <color_fragment>',`diffuseColor.rgb=vColor+vFSun.rgb*max(vFSun.w,0.0);`); };
+matBFar.customProgramCacheKey=()=>'buildings-far';
 // the same for things that move (the ferries, boats under sail, at anchor and fishing), whose patterns stay on them
 const matBL=new THREE.MeshLambertMaterial({vertexColors:true}); patchBuildings(matBL,true,true);
 // the trains: the same material, under the haze of the distant land (landHaze) rather than the fog alone, so that a
@@ -9942,6 +9987,25 @@ const matDL=new THREE.MeshLambertMaterial({vertexColors:true}); patchBuildings(m
   matDL.customProgramCacheKey=()=>'doors-local'; }
 const seaUniforms={uTime:{value:0}};
 const matG=new THREE.MeshLambertMaterial({vertexColors:true}); patchGround(matG);
+// the ground of the tiles far off, on the same terms as the buildings' (matBFar): its light is worked out at its corners,
+// and of its surfaces are left what patchGround shows beyond 110 m, by the same formulas: the variation across the
+// land, the colours of a square's paving and the sand the tide has wetted
+const matGFar=new THREE.MeshBasicMaterial({vertexColors:true});
+matGFar.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,farBU,{uOrig:origU,uTide:tideU.uTide,uWet:tideU.uWet,uGDet:gfxGroundU,uRelief:gfxReliefU,uGN:{value:GN_TEX},uCloud:cloudVU,uCloudM:cloudMU,uCloudTex:cloudTU});
+  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 pave; attribute vec4 plaza; varying vec2 vPave; varying vec4 vPlz; varying vec3 vWP, vFLit; uniform vec3 uFL, uFSun, uFSky, uFGnd;'+CLOUD_GLSL+FAR_LIGHT)
+    .replace('#include <project_vertex>','#include <project_vertex>\nvPave=pave; vPlz=plaza; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vFLit=farLight(vWP,normalize(normal));');
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; varying vec3 vFLit; uniform vec3 uOrig; uniform float uTide, uWet, uGDet, uRelief; uniform sampler2D uGN;'+GLSL_LIB.replace('varying vec3 vWN;','')+PLAZA_GLSL+GROUND_MACRO_GLSL+GROUND_GLSL)
+    .replace('#include <color_fragment>',`#include <color_fragment>
+      { vec3 _wp=vWP+uOrig; float cobW=smoothstep(0.14,0.5,vPave.x), flagW=smoothstep(0.,0.6,vPave.y);
+        if (cobW>0.0){ vec2 gq=mod(vWP.xz+mod(uOrig.xz,256.0),256.0); cobW=smoothstep(0.0,0.25,cobW-0.75*(1.0-GI(gq,1.5))*(1.0-smoothstep(0.5,1.0,cobW))); }
+        if (vPave.y>0.02 && vPlz.z>0.){ vec2 q=_wp.xz-vPlz.xy; if (length(q)<vPlz.z-0.15){ float pt=0.; plazaPat(q,vPlz.z,mod(vPlz.w,10.),pt);
+          diffuseColor.rgb=mix(diffuseColor.rgb,PLAZA_STONE[int(floor(vPlz.w/10.))],pt*flagW); } }
+        float bare=1.0-max(cobW,flagW), land=smoothstep(-0.4,0.1,vWP.y);
+        diffuseColor.rgb*=0.97*mix(vec3(1.0),groundMacro(_wp.xz),land*mix(0.5,1.0,bare));
+        float wy=vWP.y+0.05*(vn(_wp.xz*0.7)-0.5), wet=(1.0-smoothstep(uWet-0.04,uWet+0.1,wy))*smoothstep(uTide-0.9,uTide-0.25,vWP.y)*bare;
+        diffuseColor.rgb*=mix(vec3(1.0),vec3(0.66,0.68,0.72),wet)*vFLit; }`); };
+matGFar.customProgramCacheKey=()=>'ground-far';
 // the ground casts shadows into the headlight's map only: in a map drawn with the sun's orthographic projection its
 // triangles are put outside the view, so that the hills do not darken the ground they stand on in the sun's light
 const GROUND_DEPTH=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
@@ -11425,12 +11489,33 @@ function updateTiles(budgetMs=2){
     const add=(geo,make)=>{ if (!geo || !geo.attributes.position.count){ if (geo) geo.dispose(); return; } const m=make(geo); m.position.set(X0,0,Z0); blkAdd(m); T.objs.push(m);
       for (const a of Object.values(geo.attributes)) a.onUpload(dropArray); if (geo.index) geo.index.onUpload(dropArray);
       m.frustumCulled=false; m.onAfterRender=uploaded; };
-    add(mergeGeos(B,oB),g=>{ const m=new THREE.Mesh(g,matB); m.receiveShadow=true; m.layers.enable(REFL_L); if (deep) m.layers.enable(1); return m; });
-    add(mergeGeos(G,oB),g=>{ const m=groundCasts(new THREE.Mesh(g,matG)); m.receiveShadow=true; m.layers.enable(REFL_L); if (deep) m.layers.enable(1); return m; });
+    add(mergeGeos(B,oB),g=>{ const m=new THREE.Mesh(g,matB); m.userData.far=true; m.receiveShadow=true; m.layers.enable(REFL_L); if (deep) m.layers.enable(1); return m; });
+    add(mergeGeos(G,oB),g=>{ const m=groundCasts(new THREE.Mesh(g,matG)); m.userData.far=true; m.userData.ground=true; m.receiveShadow=true; m.layers.enable(REFL_L); if (deep) m.layers.enable(1); return m; });
     add(mergeGeos(S,oS),g=>{ const m=new THREE.Mesh(g,surfMat); m.renderOrder=2; return m; });
     add(mergeGeos(L,oL),g=>{ const m=new THREE.Points(g,glowMat); m.renderOrder=3; return m; });
   }
 }
+// Each frame the buildings and the ground of a tile take the lighter materials (matBFar, matGFar) while the whole tile lies further than FAR_B from
+// the player, whose surroundings the shadow map covers, and from the camera, and no train's headlight, coach lamp or
+// camp fire that is lit reaches it. Through the telescope or a long lens every tile keeps the full material
+const farLights=[];
+// whether a spot's cone reaches a circle of radius r on the ground round (x,z)
+function farCone(l,x,z,r){ const dx=l.target.position.x-l.position.x, dz=l.target.position.z-l.position.z, n=Math.hypot(dx,dz)||1, ex=x-l.position.x, ez=z-l.position.z;
+  const a=(ex*dx+ez*dz)/n, b=Math.abs(ex*dz-ez*dx)/n; return a>-r && b<Math.max(a+r,0)*Math.tan(l.angle)+r; }
+function farMats(){
+  const cx=camera.position.x, cz=camera.position.z, cy=Math.max(0,camera.position.y-60), px=player.x, pz=player.z, S=TILE*C;
+  farBU.uFL.value.copy(LIGHT_DIR).normalize(); farBU.uFSun.value.copy(sun.color).multiplyScalar(sun.intensity);
+  farBU.uFSky.value.copy(hemi.color).multiplyScalar(hemi.intensity); farBU.uFGnd.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity);
+  farBU.uFPx.value=2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,renderer.domElement.height);
+  farLights.length=0; for (const l of [headSpot,goodsSpot]) if (l.intensity>=40) farLights.push(l);
+  for (const l of [campLight,coachLamps[0].l,coachLamps[1].l,coachLamps[2].l]) if (l.intensity>0) farLights.push(l);
+  // (in or under the water, and with the water hidden, the ground draws the sea bed, which only the full material has)
+  const off=!!teleRing || TELE.on, bed=seaHidden || wetView();
+  for (const T of tiles.values()) for (const m of T.objs){ if (!m.userData.far) continue;
+    const x=m.position.x, z=m.position.z, d2=(a,b)=>{ const dx=Math.max(x-a,0,a-x-S), dz=Math.max(z-b,0,b-z-S); return dx*dx+dz*dz; };
+    let far=!off && d2(px,pz)>FAR_B*FAR_B && d2(cx,cz)+cy*cy>FAR_B*FAR_B;
+    if (far) for (const l of farLights) if (d2(l.position.x,l.position.z)<l.distance*l.distance && (!l.isSpotLight || farCone(l,x+S/2,z+S/2,S*0.71))){ far=false; break; }
+    const want=m.userData.ground?(far&&!bed?matGFar:matG):far?matBFar:matB; if (m.material!==want) m.material=want; } }
 // rings of detail: full detail close by, simplified in the middle distance, outlines further out to the fog
 // on a phone full detail reaches one ring instead of two, the full-detail blocks holding most of the memory
 const LOD0_AUTO=MOBILE?1:2; let LOD0=LOD0_AUTO;
@@ -21188,6 +21273,7 @@ function render(){
   try { render0(); } finally { F.near=n; F.far=fr; scene.overrideMaterial=null; scene.background=bg; } }
 function render0(){
   if (ORBITAL) farWallHide();
+  farMats();
   GLASS_U.uGIn.value=indoors?1:0;
   seaReflPass();
   { const out=seaOut(); SEA.mesh.material=out?seaStand:seaReal; if (out) seaDepth.on=false; }
