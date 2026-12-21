@@ -9707,11 +9707,11 @@ const bedViewU={value:0};   // 1 while the water is hidden: the seabed is drawn 
 function patchGround(mat){
   mat.onBeforeCompile=(sh)=>{
     addRoomClip(sh,true);
-    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 pave; attribute vec4 plaza; attribute vec4 gnd; varying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; varying vec3 vWP; varying vec3 vWN;')
-      .replace('#include <project_vertex>','#include <project_vertex>\nvPave=pave; vPlz=plaza; vGnd=gnd; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=objectNormal;');
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec2 pave; attribute vec4 plaza; attribute vec4 gnd; varying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; varying vec3 vWP; varying vec3 vWN; varying vec3 vTan;')
+      .replace('#include <project_vertex>','#include <project_vertex>\nvPave=pave; vPlz=plaza; vGnd=gnd; vWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=objectNormal;\nvTan.xy=-objectNormal.xz/max(objectNormal.y,0.2); vTan.z=vWP.y-dot(vTan.xy,vWP.xz);');
     sh.uniforms.uOrig=origU;
     sh.uniforms.uBedView=bedViewU; sh.uniforms.uTide=tideU.uTide; sh.uniforms.uWet=tideU.uWet; sh.uniforms.uSfOn=sfOnU; sh.uniforms.uGDet=gfxGroundU; sh.uniforms.uRelief=gfxReliefU; sh.uniforms.uGN={value:GN_TEX}; sh.uniforms.uSfT=seaUniforms.uTime; sh.uniforms.uSfA=SEA.uniforms.uSwellA;
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; uniform vec3 uOrig; uniform float uBedView; uniform float uTide, uWet, uSfT, uSfA, uSfOn, uGDet, uRelief; uniform sampler2D uGN;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL+GROUND_GLSL+SURF_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig; float gH=0.0, gHk=0.0; vec2 gG=vec2(0.0);')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPave; varying vec4 vPlz; varying vec4 vGnd; varying vec3 vTan; uniform vec3 uOrig; uniform float uBedView; uniform float uTide, uWet, uSfT, uSfA, uSfOn, uGDet, uRelief; uniform sampler2D uGN;'+GLSL_LIB+PLAZA_GLSL+GROUND_MACRO_GLSL+GROUND_GLSL+SURF_GLSL).replace('void main() {','void main() {\n  vec3 _wp=vWP+uOrig, _cp=cameraPosition+uOrig; float gH=0.0, gHk=0.0; vec2 gG=vec2(0.0);')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { float dist=length(_wp-_cp); float amp=1.-smoothstep(30.,85.,dist);
         float k=0.94+0.1*fb(_wp.xz*1.6)+0.04*vn(_wp.xz*9.);
@@ -9763,13 +9763,17 @@ function patchGround(mat){
           gH=mix(gH,hs,bare); gHk=max(gHk,fd); }
         // the ground the tide has covered in the last hour and a half, darker while it dries, its upper edge broken a
         // little; off the paving, and down to just under the water, where the sea's colour takes over
-        { float wy=vWP.y+0.05*(vn(_wp.xz*0.7)-0.5), wet=(1.0-smoothstep(uWet-0.04,uWet+0.1,wy))*smoothstep(uTide-0.9,uTide-0.25,vWP.y)*bare;
+        // (the height is that of the smooth ground the triangles stand for: half way between the triangle's own and the
+        // planes that touch the ground at its corners (vTan), which follows a curve exactly; read from the flat triangles,
+        // a metre across, the edges of the wet sand and of the wash ran in zigzags)
+        float shoreY=vWP.y+clamp(0.5*(vTan.z+dot(vTan.xy,vWP.xz)-vWP.y),-0.15,0.15);
+        { float wy=shoreY+0.05*(vn(_wp.xz*0.7)-0.5), wet=(1.0-smoothstep(uWet-0.04,uWet+0.1,wy))*smoothstep(uTide-0.9,uTide-0.25,vWP.y)*bare;
           diffuseColor.rgb*=mix(vec3(1.0),vec3(0.66,0.68,0.72),wet); }
         // The wash of the waves that break on the shore (SURF_GLSL), on sand: the wave that arrived a part tau of a
         // period ago runs up to a height of its own above the still water and drains back; under it the sand is seen
         // through a thin sheet of water, with foam along its edge and a lace of it behind that thins as the water
         // drains; the sand stays dark as far as the waves reach, and a line of foam is left for a while at the top
-        { float hw=vWP.y-uTide, sandy=smoothstep(0.05,0.4,vGnd.y)*bare;
+        { float hw=shoreY-uTide, sandy=smoothstep(0.05,0.4,vGnd.y)*bare;
           sandy*=uSfOn*(1.0-smoothstep(70.0,110.0,dist));
           if (sandy>0.0 && hw>-0.35 && hw<0.8){ float PH=sfPhase(_wp.xz,uSfT), tau=fract(PH), id=floor(PH), H0=clamp(0.22+1.0*uSfA,0.3,0.8);
             float reach=H0*sfAmp(id-2.0)*0.5, last=H0*sfAmp(id-3.0)*0.5, run=reach*sfRun(tau);
@@ -9795,8 +9799,11 @@ function patchGround(mat){
       { float fd=(1.0-smoothstep(12.0,34.0,length(_wp-_cp)))*gHk*(1.0-uwK)*uGDet*uRelief;
         if (fd>0.0){ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1);
           vec3 gr=sign(det)*(dFdx(gH)*r1+dFdy(gH)*r2);
-          // (not on the skirt that hangs from a block's edges, which stands upright under the ground's own normal)
-          if (abs(det)>0.3*length(cross(sx,sy))) normal=normalize(abs(det)*normal-2.2*fd*gr); } }
+          // (not on the skirt that hangs from a block's edges, which stands upright under the ground's own normal, and less
+          // and less where a triangle turns away from the normal, as along a fold; and a slope too steep to
+          // be the ground's is let go, as the differences between pixels are no measure of it where the ground is seen almost edge on)
+          float face=abs(det)/max(length(cross(sx,sy)),1e-12); vec3 tl=2.2*gr/max(abs(det),1e-12); tl/=1.0+dot(tl,tl)*6.0;
+          normal=normalize(normal-fd*smoothstep(0.75,0.97,face)*tl); } }
       // and the paving's, from the exact slope of its stones (gG, per metre across the ground), sharp however close:
       // faded where a pixel grows wider than the stones' bevel, and from 20 to 45 m
       { float fd=(1.0-smoothstep(20.0,45.0,length(_wp-_cp)))*(1.0-smoothstep(0.012,0.04,max(length(fwidth(vWP.xz)),1e-4)))*(1.0-uwK)*uGDet*uRelief;
@@ -9811,7 +9818,7 @@ function patchGround(mat){
         if (uOwnMark>0.5 && uwK>0.0) gl_FragColor.a=0.5;`);   // only in the water's own render, and only for the seabed
     Object.assign(sh.uniforms,UW.uniforms);
   };
-  mat.customProgramCacheKey=()=>'ground12';
+  mat.customProgramCacheKey=()=>'ground13';
 }
 const nightU={value:0};
 const matB=new THREE.MeshLambertMaterial({vertexColors:true}); patchBuildings(matB,true);
@@ -22183,7 +22190,7 @@ function frame0(now){
   // the waves on the shore are drawn while there is water within 60 m of the eye, looked for twice a second
   if ((sfScanT-=dt)<=0){ sfScanT=0.5; const ex=camera.position.x+ORIGIN.x, ez=camera.position.z+ORIGIN.z; sfNear=GFX.waves && camera.position.y+ORIGIN.y<40 && heightAt(ex,ez)<tideY+0.3;
     for (let r=15;GFX.waves && r<=60 && !sfNear;r+=15) for (let k=0;k<12 && !sfNear;k++){ const a=k*Math.PI/6+r; if (heightAt(ex+Math.cos(a)*r,ez+Math.sin(a)*r)<tideY-0.1) sfNear=camera.position.y+ORIGIN.y<40; } }
-  sfOnU.value=clamp(sfOnU.value+(sfNear?dt:-dt)/1.5,0,1); surfDepthMat.visible=sfOnU.value>0;
+  sfOnU.value=clamp(sfOnU.value+(sfNear?dt:-dt)/1.5,0,1); surfDepthMat.visible=sfOnU.value>0 && !seaHidden;
   updateFleet(dt);
   updateGulls(dt);
   updateShadowFrame(); shadowDue(); headShadow();
