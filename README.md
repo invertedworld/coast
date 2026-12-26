@@ -183,6 +183,26 @@ A game controller is supported through the Gamepad API (`pollPad`). The left sti
 
 On a touch screen, a touch on the left part of the screen places a virtual joystick there for walking, and a drag elsewhere looks round. A short tap elsewhere goes, through the telescope, to the place in the middle of the view, as a double click does, and in a gallery, on a picture, to the place and time it was taken, as a click does. The touch menu is laid out in the help panel's tabs, Scene, Environment, Graphics and Pictures, with the same sections, labels and settings (the clouds, the crescent moon, the torch, the compass, the four levels of reflection and the number of people among them), and adds the camera's distance, nearer and further, under View; the tab last shown is kept in localStorage as `coast.tmenuTab`. Fly, Camp and Telescope close the menu, as the places do; the other switches leave it open. The menu button and the buttons in the menu act as the finger is lifted (`tapBtn`), without waiting for the browser's click, which Safari does not always send. After a turn of the phone the page is put back to the top if it has been left scrolled, as iOS 27 leaves it by the height of the status bar when the game was opened from an icon on the Home Screen: the buttons would otherwise be drawn in one place and answer a touch in another. The camera button in the row at the foot of the screen takes a snapshot, as Enter does; the camera is raised from the Pictures tab.
 
+### Phone controls on a local network
+
+The optional preview leaves the view on the computer clear while one person explores from a phone. It serves Coast on the computer's loopback address, using a local copy of three.js r160 and the fallback fonts. The ordinary static page has no phone service, SDK import or extra preparation. It keeps its usual references to three.js and the fonts.
+
+With Node 22 or later, prepare the two dependencies outside the repository. From the root of Coast, with an unused neighbouring directory called `coast-preview`:
+
+```sh
+git clone --depth 1 --branch v0.40.5 https://github.com/controller-plus/sdk.git ../coast-preview/sdk
+test "$(git -C ../coast-preview/sdk rev-parse HEAD)" = 35e3a4132e9a8eced61333e1b179463ba9e55c09 &&
+  npm ci --prefix ../coast-preview/sdk --omit=dev --ignore-scripts --no-audit --no-fund
+npm install --prefix ../coast-preview --no-save --package-lock=false --ignore-scripts --no-audit --no-fund three@0.160.0
+node phone/serve.mjs 127.0.0.1 ../coast-preview/sdk ../coast-preview/node_modules/three
+```
+
+For a phone, replace `127.0.0.1` in the last command with the computer's private IPv4 address on a trusted network shared with the phone. The loopback address is for a second browser on the computer. In either case open <http://127.0.0.1:8765/> on the computer. See [Phone controls](docs/user-guide.md#phone-controls) for pairing and play. Stop the preview with Ctrl+C. The usual static server needs none of these files. Run the input checks with `node --test tests/phone.mjs`.
+
+Only **Connect** or **Retry** loads the local Controller+ client and asks the loopback server for an invitation. Its Node adapter (`adapters/node-host.mjs`, `ControllerHost` and `ws`) opens a single seat on port 8766 at the address given. Coast draws the invitation with its own QR encoder. The host connection details stay on the computer. The phone opens `/join` with the invitation in the fragment. Both browsers use `Session` from the SDK's `src/client.mjs` and its local imports. The phone uses `NEUTRAL` from `src/controls.mjs`. The SDK stays in its own directory under the Controller+ SDK Integration License 0.1. Keep its `LICENSE.md` and notices with it. The preview serves that licence at `/sdk/LICENSE.md` and three.js's MIT licence at `/three-LICENSE` on the computer.
+
+HTTP and WebSocket traffic is unencrypted. Anyone with the invitation and access to the network can take the vacant seat. Keep the code private and do not forward the ports. The local host handles pairing, seat and connection messages, stick and button input and named actions. The game sends the paired phone a private layout as the controls change. Pictures, sounds, the seed and the scene stay on the computer. Neither peer connections nor the public Controller+ service are used. There is no phone account, tracking or saved pairing.
+
 ## Interface conventions
 
 The user interface follows three rules, which apply to every change.
