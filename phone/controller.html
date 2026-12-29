@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Coast · Phone controls</title>
+<style>
+:root{--sea:#123761;--plaster:#f5e9d7;--green:#7cc3ad;--line:#f5e9d747;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;color:var(--plaster);background:linear-gradient(#1d5189,var(--sea));font:500 clamp(14px,2vw,18px) system-ui;
+  height:100dvh;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  display:flex;flex-direction:column;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+header{display:flex;align-items:center;gap:14px;min-height:44px}
+header{border-bottom:1px solid var(--line);padding-bottom:6px}
+strong{font:normal 1.55em Georgia,serif;letter-spacing:.04em}
+#seat{color:var(--green)}
+#status{margin-left:auto}
+button{color:inherit;font:inherit;min-height:44px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;
+  background:linear-gradient(#ffffff29,#ffffff12);box-shadow:0 2px 0 #06122280;touch-action:none}
+button:active,button.on{background:var(--green);color:var(--sea);transform:translateY(1px)}
+button[data-action=photo]{background:#b9463d}
+button[data-action=menu],#retry{background:var(--plaster);color:var(--sea)}
+[hidden]{display:none}
+main{flex:1;display:grid;grid-template-columns:1fr minmax(224px,36%) 1fr;align-items:center;gap:10px;touch-action:none}
+#keys{display:grid;grid-template-columns:repeat(2,1fr);gap:clamp(5px,1.7vh,12px)}
+#keys button{height:clamp(44px,13vh,70px)}
+#keys button:last-child:nth-child(odd){grid-column:1/-1}
+main.full #keys{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}
+.stick{text-align:center;letter-spacing:.12em;text-transform:uppercase;font-size:.85em;touch-action:none}
+.disc{position:relative;margin:10px auto 0;width:min(100%,46vh,245px);aspect-ratio:1;border-radius:50%;border:1px solid var(--line);
+  background:radial-gradient(circle,#061d36 0%,#0f3156 65%,#284f75 70%);box-shadow:inset 0 3px 9px #06122280}
+.disc::before,.disc::after{content:"";position:absolute;inset:50% 5% auto;height:1px;background:var(--line)}
+.disc::after{transform:rotate(90deg)}
+.disc i{position:absolute;inset:31%;z-index:1;border-radius:50%;background:var(--plaster);box-shadow:0 4px 5px #06122270,inset 0 -4px 0 #d9c8b0}
+.disc.on i{background:var(--green);box-shadow:0 4px 6px #06122280}
+#right{grid-column:3}
+#keys{grid-column:2;grid-row:1}
+@media (orientation:portrait){
+  header{flex-wrap:wrap;gap:6px 10px}
+  main{grid-template-columns:1fr 1fr;align-content:center;gap:30px 12px}
+  #keys,main.full #keys{grid-column:1/-1;grid-template-columns:repeat(2,1fr)}
+  #keys button{height:clamp(44px,7vh,66px)}
+  #right{grid-column:2}
+}
+</style>
+<header><strong>Coast</strong><span id="seat"></span><span role="status" id="status">Connecting…</span>
+  <button id="retry" hidden>Retry</button><button id="leave">Leave</button></header>
+<main hidden>
+  <div class="stick" id="left"><span></span><div class="disc"><i></i></div></div>
+  <div id="keys"></div>
+  <div class="stick" id="right"><span></span><div class="disc"><i></i></div></div>
+</main>
+<script type="module">
+import { Session } from '/sdk/client.mjs';
+import { NEUTRAL } from '/sdk/controls.mjs';
+
+const main=document.querySelector('main'), keys=document.getElementById('keys'), seat=document.getElementById('seat');
+const status=document.getElementById('status'), retry=document.getElementById('retry'), leave=document.getElementById('leave');
+const sticks=[document.getElementById('left'),document.getElementById('right')];
+const fingers=new Map();
+let session, input=NEUTRAL(), title;
+function release(){
+  for (const up of [...fingers.values()]) up();
+  input=NEUTRAL(); session?.neutralize(); }
+function hold(el,start){
+  el.onpointerdown=e=>{
+    if (e.button!==0 || el.classList.contains('on')) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on');
+    const stop=start(e);
+    fingers.set(e.pointerId,()=>{ fingers.delete(e.pointerId); el.classList.remove('on'); stop(); }); };
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>fingers.get(e.pointerId)?.();
+}
+sticks.forEach((stick,i)=>{
+  const disc=stick.querySelector('.disc'), knob=disc.querySelector('i');
+  disc.oncontextmenu=e=>e.preventDefault();
+  hold(disc,e=>{
+    const r=disc.getBoundingClientRect(), d=r.width/2;
+    function set(x,y){
+      const k=Math.max(d*0.62,Math.hypot(x,y));
+      input.axes[2*i]=x/k; input.axes[2*i+1]=y/k;
+      knob.style.transform='translate('+x/k*d*0.62+'px,'+y/k*d*0.62+'px)';
+      session.input(input); }
+    disc.onpointermove=m=>{ if (e.pointerId===m.pointerId) set(m.clientX-r.left-d,m.clientY-r.top-d); };
+    disc.onpointermove(e);
+    return ()=>{ disc.onpointermove=null; set(0,0); };
+  });
+});
+function show({view}){
+  const page=view.coast; if (!page) return;
+  release(); retry.hidden=true; title=page.title; main.hidden=false; main.classList.toggle('full',!page.right);
+  status.textContent=title+(page.paused?' · Paused':''); seat.textContent=view.playerLabel;
+  keys.replaceChildren();
+  for (const [action,label] of page.keys){
+    const b=document.createElement('button'); b.textContent=label; b.dataset.action=action;
+    if (typeof action==='number'){
+      b.oncontextmenu=e=>e.preventDefault();
+      const press=v=>{ input.buttons[action]=v; session.input(input,true); };
+      hold(b,()=>{ press(1); return ()=>press(0); });
+      b.onkeydown=e=>{ if ((e.key===' '||e.key==='Enter') && !e.repeat) press(1); };
+      b.onkeyup=b.onblur=()=>press(0);
+    } else {
+      b.onclick=()=>session.event('coast',{action,title});
+      // As in the touch menu, Safari may omit the click with another finger on a stick.
+      b.ontouchend=e=>{
+        if (!e.cancelable) return;
+        e.preventDefault();
+        const t=e.changedTouches[0];
+        if (document.elementFromPoint(t.clientX,t.clientY)===b) b.click(); };
+    }
+    keys.append(b); }
+  for (const [i,label] of [page.left,page.right].entries()){
+    sticks[i].hidden=!label; sticks[i].querySelector('span').textContent=label; }
+}
+function message(text,again=false){
+  release(); main.hidden=true; seat.textContent=''; status.textContent=text; retry.hidden=!again; }
+function join(){
+  message('Connecting…');
+  let s;
+  try{
+    s=Session.fromQR(location.href,{name:'Phone',peer:false,relayMove:false,features:[],resume:session?.resume});
+    if (s.endpoint!=='ws://'+location.host+'/ws') throw Error();
+  }catch{ message('Scan a new code'); return; }
+  session?.close(); session=s;
+  s.on('view',e=>{ if (session===s) show(e); });
+  s.on('disconnected',()=>{
+    if (session!==s) return;
+    if (!s.resume) message('Could not join',true);
+    else message(s.reconnect?'Reconnecting':'Connection closed',true); });
+  s.connect().catch(()=>{ if (session===s) message('Could not join',true); });
+}
+retry.onclick=join;
+leave.onclick=()=>{
+  message('Left'); session?.event('controller-leave'); session?.close(); session=null; leave.hidden=true; };
+// A second scan can open in this tab, changing only the invitation after the #.
+addEventListener('hashchange',()=>{
+  if (session?.ready) return;
+  session?.close(); session=null; leave.hidden=false; join(); });
+addEventListener('blur',release);
+addEventListener('resize',release);
+document.addEventListener('visibilitychange',release);
+addEventListener('pagehide',()=>{ release(); session?.close(); });
+addEventListener('pageshow',e=>{ if (e.persisted && session) join(); });
+join();
+</script>
+</html>

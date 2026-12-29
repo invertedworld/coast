@@ -14812,7 +14812,7 @@ function followStep(dt){
       const sd=shoreSide(b.x,b.z), x=b.x+FOL.dir*(150+Math.random()*110), off=-50+Math.random()*170, z=coastZ(sd,x)-sd*off;
       let top=0; for (let k=0;k<=8;k++){ const t=k/8; top=Math.max(top,gullTopAt(lerp(b.x,x,t),lerp(b.z,z,t))); }
       b.lead={x,z,y:top+15+Math.random()*20}; } }
-  const zk=((keys.Minus||keys.NumpadSubtract)?1:0)-((keys.Equal||keys.NumpadAdd)?1:0);
+  const zk=padZoom();
   if (zk) FOL.d=clamp(FOL.d*Math.exp(zk*dt*1.5),4,120);
   // the gull's heading and position are eased, so that the camera does not swing with every turn and wingbeat
   const P=FOL.p, wet=FOL.kind==='dolphin'||FOL.kind==='whale', kh=FOL.kind==='gull'?1.2:FOL.kind==='whale'?1.5:3;
@@ -18427,7 +18427,7 @@ function standableAt(x,z){
 const keys={};
 let mode='street', started=true;
 // while the scene panel (Shift+I) is open the game takes no keys: taken before every other listener
-addEventListener('keydown',e=>{ if (sceneEdShown()) sceneEdKey(e); },true);
+addEventListener('keydown',e=>{ if (phone?.open) e.stopImmediatePropagation(); else if (sceneEdShown()) sceneEdKey(e); },true);
 const helpEl=document.getElementById('help');
 // the About box, opened from the help panel. Its build number is written into the page when it is published
 // (publish-site.sh): the number of commits, and the commit itself
@@ -18956,9 +18956,19 @@ function padLookSave(){ try{ localStorage.setItem('coast.padLook',JSON.stringify
   for (const el of [inv,sen]) el.addEventListener('keydown',e=>e.stopPropagation()); }
 let padRun=false, padL3=false;   // pressing the left stick switches between running and walking
 const padKey=(code,down)=>dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code}));
+// The optional phone supplies its own holds. Letting go must not release a key or a physical button.
+let phone=null, handset=null;
+const phoneHeld=i=>handset && handset.buttons[i]>0.5;
+const padZoom=()=>((keys.Minus||keys.NumpadSubtract||(!PHOTO.on&&phoneHeld(4)))?1:0)-((keys.Equal||keys.NumpadAdd||(!PHOTO.on&&phoneHeld(5)))?1:0);
 function pollPad(dt){
-  const gp=[...(navigator.getGamepads?navigator.getGamepads():[])].find(g=>g&&g.connected);
-  if (!gp){ pad.x=pad.y=pad.lt=pad.rt=0; if (pad.yCode){ padKey(pad.yCode,false); pad.yCode=null; } for (const c of pad.held) padKey(c,false); pad.held.clear(); if (padRun){ padRun=false; padKey('ShiftLeft',false); } return; }
+  handset=phone?.poll();
+  let gp=[...(navigator.getGamepads?navigator.getGamepads():[])].find(g=>g&&g.connected);
+  if (!gp){ pad.x=pad.y=pad.lt=pad.rt=0; if (pad.yCode){ padKey(pad.yCode,false); pad.yCode=null; } for (const c of pad.held) padKey(c,false); pad.held.clear(); if (padRun){ padRun=false; padKey('ShiftLeft',false); }
+    if (!handset) return;
+    gp={axes:[],buttons:[]}; }
+  if (handset){
+    const axes=handset.axes.map((v,i)=>v || gp.axes[i] || 0);
+    gp={axes,buttons:gp.buttons}; }
   const btn=i=>{ const b=gp.buttons[i]; return !!b&&(b.pressed||b.value>0.5); };
   { const on=btn(10); if (on && !padL3){ padRun=!padRun; padKey('ShiftLeft',padRun); } padL3=on; }
   // radial dead zones, rescaled so that the response starts at nothing just outside them: wider for the left stick, so
@@ -18979,7 +18989,8 @@ function pollPad(dt){
   if (rx||ry) look(cv(rx)*dt*1250*ks*boost, cv(ry)*dt*900*ks*boost*(padLook.invert?-1:1));
   // at the helm the triggers trim the sail
   const helm=mode==='dinghy';
-  pad.lt=helm&&gp.buttons[6]?gp.buttons[6].value:0; pad.rt=helm&&gp.buttons[7]?gp.buttons[7].value:0;
+  pad.lt=helm?Math.max(gp.buttons[6]?.value||0,phoneHeld(6)?1:0):0;
+  pad.rt=helm?Math.max(gp.buttons[7]?.value||0,phoneHeld(7)?1:0):0;
   const cam=PHOTO.api, camOn=cam.state.on;
   // B: lowers the camera when it is raised; otherwise crouches at street level, and dives while it is held in the water
   { const on=btn(1);
@@ -18989,8 +19000,8 @@ function pollPad(dt){
   { const on=!helm && btn(7); if (on && !pad.ltOn){ if (camOn) cam.shoot(); else cam.quick(); } pad.ltOn=on; }
   if (camOn){
     const st=cam.state;
-    if (btn(4)) cam.setFocal(st.focal*Math.exp(-dt*1.2)); if (btn(5)) cam.setFocal(st.focal*Math.exp(dt*1.2));
-    if (btn(12)) cam.setFocus(st.focus*Math.exp(dt*1.5)); if (btn(13)) cam.setFocus(st.focus*Math.exp(-dt*1.5));
+    if (btn(4)||phoneHeld(4)) cam.setFocal(st.focal*Math.exp(-dt*1.2)); if (btn(5)||phoneHeld(5)) cam.setFocal(st.focal*Math.exp(dt*1.2));
+    if (btn(12)||phoneHeld(12)) cam.setFocus(st.focus*Math.exp(dt*1.5)); if (btn(13)||phoneHeld(13)) cam.setFocus(st.focus*Math.exp(-dt*1.5));
     for (const [i,d] of [[14,-1],[15,1]]){ const on=btn(i); if (on && !pad.dOn[i]) cam.setEV(st.ev+d/3); pad.dOn[i]=on; }
   }
   // Y opens the gallery while the camera is raised
@@ -19008,7 +19019,7 @@ let helpShutT=-1e9;
 addEventListener('pointerdown',e=>{ if (helpEl.hidden || helpEl.contains(e.target) || aboutEl.contains(e.target)) return;
   helpEl.hidden=true; aboutEl.hidden=true; helpShutT=performance.now(); e.stopPropagation(); e.preventDefault(); },true);
 for (const t of ['mousedown','click','touchstart']) addEventListener(t,e=>{ if (performance.now()-helpShutT<600){ e.stopPropagation(); if (t!=='touchstart') e.preventDefault(); } },true);
-function lockPointer(){ if (!helpEl.hidden || !shareEl.hidden || sceneEdShown()) return; try{ const p=canvas.requestPointerLock(); if (p&&p.catch) p.catch(()=>{}); }catch(_){} }
+function lockPointer(){ if (phone?.acting || !helpEl.hidden || !shareEl.hidden || sceneEdShown()) return; try{ const p=canvas.requestPointerLock(); if (p&&p.catch) p.catch(()=>{}); }catch(_){} }
 // with the camera raised the mouse is never captured, so that its controls on the screen can be clicked: a drag turns the view
 // in a gallery, with the pointer free, a click on a picture goes to the place and time it was taken (as Go there in the
 // gallery does), the picture growing from where it hangs on the screen; the pointer over a picture shows a hand
@@ -20280,7 +20291,7 @@ function flyStep(dt,mx,mz){
   if (!flying()) return;
   if (voy){ voyStep(dt); return; }
   const ml=Math.hypot(mx,mz); if (ml>1){ mx/=ml; mz/=ml; }
-  const up=(keys.Space?1:0)-(keys.KeyZ?1:0), g0=flyGround(player.x,player.z);
+  const up=(keys.Space||phoneHeld(0)?1:0)-(keys.KeyZ||phoneHeld(1)?1:0), g0=flyGround(player.x,player.z);
   const sh=keys.ShiftLeft||keys.ShiftRight, ct=FLY_MAC&&(keys.ControlLeft||keys.ControlRight);
   const sp=Math.max(8,(flyY-g0)*0.6)*(sh&&ct?10:sh?3:1), cp=Math.cos(fpPitch);
   // forward is the way the view looks, as the camera is turned (rotation fpPitch, yaw in the order YXZ)
@@ -21486,7 +21497,7 @@ function swimLeaveHere(){ const S=swimmer.state; swimToStreet({x:S.x,y:Math.max(
 function swimStep(dt){
   const I=swimIn;
   I.fwd=clamp((keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y-pad.y,-1,1); I.strafe=clamp((keys.KeyD?1:0)-(keys.KeyA?1:0)+joy.x+pad.x,-1,1);
-  I.rise=clamp((keys.Space?1:0)-(keys.KeyC?1:0),-1,1); I.sprint=!!(keys.ShiftLeft||keys.ShiftRight); I.yaw=yaw; I.pitch=fpPitch;
+  I.rise=clamp((keys.Space||phoneHeld(0)?1:0)-(keys.KeyC||phoneHeld(1)?1:0),-1,1); I.sprint=!!(keys.ShiftLeft||keys.ShiftRight); I.yaw=yaw; I.pitch=fpPitch;
   // the ladders of the harbours near by, the ways out where a wall stands out of the water
   swimExitT-=dt; if (swimExitT<=0){ swimExitT=0.5; const L=swimmer.options.exits; L.length=0; const cx=Math.floor(player.x/C), cz=Math.floor(player.z/C);
     for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++){ const ch=chunks.get(key(cx+i,cz+j)); if (ch && ch.ladders) for (const e of ch.ladders) L.push(e); } }
@@ -22007,9 +22018,10 @@ function frame0(now){
   }
   if (ledgeHold && (!moving || aerFly || mode!=='street' || player.y<ledgeHold.y-LEDGE_DROP)) ledgeHold=null;
   if (!onBoard() && !sailD && mode!=='above' && mode!=='swim'){
-  if (keys.Space && !ledgeSpace) ledgeHold=null;   // jump pressed afresh
-  ledgeSpace=!!keys.Space;
-  if (started && keys.Space && player.grounded && !(sit&&sit.dir>0) && !mantle){ player.vy=JUMP_V; player.grounded=false; }
+  const jumping=!!keys.Space || !!phoneHeld(0);
+  if (jumping && !ledgeSpace) ledgeHold=null;   // jump pressed afresh
+  ledgeSpace=jumping;
+  if (started && jumping && player.grounded && !(sit&&sit.dir>0) && !mantle){ player.vy=JUMP_V; player.grounded=false; }
   playerRadius(dt); doorsStep(dt);
   const wasG=player.grounded; if (wasG) player.ty=player.y;   // the height last stood at
   const ground=collide();
@@ -22109,7 +22121,7 @@ function frame0(now){
   } else if (mode==='dinghy' && sailD && dgyChase){
     // from astern: the camera stands 11 m off the boat, and the mouse carries it round her and up and down
     // + and − bring the camera nearer to or further from the boat, between 5 and 80 m
-    const zk=((keys.Minus||keys.NumpadSubtract)?1:0)-((keys.Equal||keys.NumpadAdd)?1:0);
+    const zk=padZoom();
     if (zk) dgyChaseD=clamp(dgyChaseD*Math.exp(zk*dt*1.5),5,80);
     // the further off, the higher the lowest angle, so that from a distance the camera looks over the roofs of a harbour
     const B=sailD.mesh.position, a=sailD.state.head+Math.PI+dgyLook.yaw, D=dgyChaseD, p=clamp(dgyLook.pitch,0.04+0.36*clamp((D-11)/69,0,1),1.2);
@@ -22162,7 +22174,7 @@ function frame0(now){
     camera.quaternion.copy(m.quaternion).multiply(_fq.setFromEuler(_fe.set(fe.pitch,Math.PI+fe.yaw,0,'YXZ')));
     if (feChase){
       // from astern: the camera stands off the ship, 70 m at first, + and − bringing it between 25 and 400 m
-      const zk=((keys.Minus||keys.NumpadSubtract)?1:0)-((keys.Equal||keys.NumpadAdd)?1:0);
+      const zk=padZoom();
       if (zk) feChaseD=clamp(feChaseD*Math.exp(zk*dt*1.5),25,400);
       const B=m.position, a=m.rotation.y+Math.PI+feLook.yaw, D=feChaseD, p=feLook.pitch;
       const want=_feW.set(B.x+Math.sin(a)*Math.cos(p)*D, 6+Math.sin(p)*D, B.z+Math.cos(a)*Math.cos(p)*D);
@@ -22226,7 +22238,7 @@ function frame0(now){
         camLookAt(camTarget); }
     } else {
       // chase view: behind and above the locomotive, orbited with the mouse, kept clear of the ground
-      const zk=((keys.Minus||keys.NumpadSubtract)?1:0)-((keys.Equal||keys.NumpadAdd)?1:0);
+      const zk=padZoom();
       if (zk) chase.d=clamp(chase.d*Math.exp(zk*dt*1.5),10,160);
       const loco=RT.lead, a=rot+chase.yaw, cp=Math.cos(chase.pitch);
       camTarget.set(loco.position.x+Math.sin(rot)*4, cam.y-0.4, loco.position.z+Math.cos(rot)*4);
@@ -23347,6 +23359,19 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
   tod.addEventListener('input',()=>{ hour=+tod.value; SNDS.hour=Math.floor(hour); updateDaylight(); updateClocks(); refresh(); });
   ppl.addEventListener('input',()=>{ setPeopleLevel(+ppl.value); refresh(); });
   for (const r of [tod,ppl]){ r.addEventListener('keydown',e=>e.stopPropagation()); r.addEventListener('change',()=>r.blur()); }
+  // Only the local phone preview sets this flag. Reuse the same menu actions, without taking the mouse.
+  if (document.querySelector('meta[name=coast-phone]')) import('./phone/monitor.mjs').then(({install})=>{
+    const cam=PHOTO.api, touch=document.querySelector('.tmenu');
+    const state=()=>{
+      if (!H.hidden || !aboutEl.hidden || (touch&&!touch.hidden) || islandShown() || shareShown() ||
+          sceneEdShown() || cam.studio.isOpen || cam.studio.artOpen || !seedEl.hidden) return {mode:'busy'};
+      if (PHOTO.on) return {mode:'camera',paused,move:!onBoard()||mode==='coach'||mode==='ferry'};
+      return {mode:flying()?'flight':mode,paused,crouch,seated:!!sit,returning:!!uwReturn,
+        astern:mode==='dinghy'?dgyChase:mode==='ferry'?feChase:mode==='chase'&&!chase.side,manual:sailD?.state.mode==='realistic'}; };
+    const actions={...ACT,crouch:()=>{ crouch=!crouch; },photo:()=>PHOTO.on?cam.shoot():cam.quick(),
+      auto:()=>cam.setFocus(null),darker:()=>cam.setEV(cam.state.ev-1/3),lighter:()=>cam.setEV(cam.state.ev+1/3)};
+    phone=install({state,actions,toast,draw:(cv,url)=>qrDraw(cv,qrEncode(url),6),close:()=>{ close(); if (touch) touch.hidden=true; }});
+  }).catch(()=>toast('Phone controls','Unavailable'));
   // kept in step with the keys while the panel is open
   setInterval(()=>{ if (!H.hidden) refresh(); },250); refresh(); }
 
