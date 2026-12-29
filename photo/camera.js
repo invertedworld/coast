@@ -47,8 +47,9 @@
        fn(canvas, meta) is called on every picture taken with the shutter, in the order added. It may return (or
        resolve to) a canvas, which replaces the picture for the next hook and for the gallery, or nothing to keep it.
    photo.gallery
-       The photos kept, oldest first (at most 100): { n, canvas, meta, time, works }, where works holds the artworks
-       made from the photo in the Art Studio, { canvas, meta, time, style }, meta.effect naming the style and
+       The photos kept, oldest first (at most 100): { n, blob, meta, time, works }, where works holds the artworks
+       made from the photo in the Art Studio, { blob, meta, time, style }, blob being the PNG and
+       photo.studio.picture(item) resolving to a canvas with the picture at its full size, meta.effect naming the style and
        meta.settings its settings. photo.download(i, j?) saves photo i, or its artwork j, as PNG;
        photo.openGallery() and photo.closeGallery() show and hide the gallery; photo.studio is the gallery itself.
        The option onChange() is called whenever the pictures kept change: loaded, taken, deleted or painted.
@@ -474,11 +475,14 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
   const vignette = document.querySelector('.vignette');
 
   const G = createGallery({ renderer, scene, camera, origin, goTo, onChange, onClose: () => { canvas.focus && canvas.focus(); onGalleryClose && onGalleryClose(); }, onLoad: () => setRoll() });
-  function setRoll(c) {
+  let rollN = 0;
+  async function setRoll() {
+    const run = ++rollN;
     const n = G.photos.length; rollEl.querySelector('b').textContent = n ? String(n) : '';
     const p = G.photos[n - 1]; rollEl.classList.toggle('has', !!p);
     if (!p) { rollEl.style.backgroundImage = ''; return; }
-    if (!p.roll) { const t = document.createElement('canvas'), h = 104; t.width = Math.round(h * p.canvas.width / p.canvas.height); t.height = h; t.getContext('2d').drawImage(p.canvas, 0, 0, t.width, t.height); p.roll = t.toDataURL('image/jpeg', 0.8); }
+    if (!p.roll) try { p.roll = (await G.picture(p, { h: 104 })).toDataURL('image/jpeg', 0.8); } catch (e) { console.warn('The last picture could not be read:', e); return; }
+    if (run !== rollN) return;
     rollEl.style.backgroundImage = `url(${p.roll})`;
   }
 

@@ -14,9 +14,11 @@
    gallery does not hold.
 
    createGallery({ renderer, scene, camera, origin, onClose }) -> { add(canvas), open(), close(), get isOpen,
-     photos, download(item), handleKey(e), backupBlob() -> Promise<Blob>, readBackup(file), restoreConfirmed() }
-   photos: [{ n, canvas, meta, time, show, works: [{ canvas, meta, time, style, show }] }], oldest first, at most 100
-   photos. show is true for a picture chosen for the exhibition in the village galleries, false for one set aside and
+     photos, picture(item, { h, max }) -> Promise<canvas>, download(item), handleKey(e), backupBlob() -> Promise<Blob>, readBackup(file), restoreConfirmed() }
+   photos: [{ n, blob, view, meta, time, show, works: [{ blob, view, meta, time, style, show }] }], oldest first, at most
+   100 photos. A picture is kept as its PNG (blob) and decoded only while it is looked at or worked on (picture), since
+   decoded it takes some 80 MB in the page and on the graphics card; canvas holds a new one until its PNG has been made. view is
+   the picture at no more than 1,024 pixels across, kept while it hangs in the village galleries. show is true for a picture chosen for the exhibition in the village galleries, false for one set aside and
    absent for one left to the gallery's own choice (pickPictures in artgallery.js); the rosette on each picture shows
    whether it is hung and changes it.
 */
@@ -101,8 +103,6 @@ function zoomPan(box, pick) {
 }
 
 export function createGallery({ renderer, scene, camera, origin, onClose, onLoad, onChange = null, goTo = null }) {
-  // the pictures kept have changed: loaded, taken, deleted or painted
-  const changed = () => { if (onChange) try { onChange(); } catch (e) { console.warn(e); } };
   const photos = [];
   let count = 0, sel = null;   // sel: { p: photo, w: artwork or null }, the item shown
   // the items selected: the one shown, and more added with Cmd or Ctrl (one at a time) or Shift (a run of them)
@@ -290,11 +290,33 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   const fmtEV = ev => (Math.abs(ev) < 0.05 ? '±0.0' : (ev > 0 ? '+' : '−') + Math.abs(ev).toFixed(1)) + ' EV';
   const fmtF = N => 'f/' + (Number.isInteger(N) ? N : N.toFixed(1));
   const hhmm = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()); };
-  const thumb = item => {
-    if (!item.thumb) { const c = item.canvas, t = document.createElement('canvas'), h = 168; t.width = Math.round(h * c.width / c.height); t.height = h;
-      t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); item.thumb = t.toDataURL('image/jpeg', 0.82); }
+  // a picture as a canvas of its own: at its full size, h pixels high, or no more than max across
+  async function picture(item, { h = 0, max = 0 } = {}) {
+    const src = item.canvas || await createImageBitmap(await pngOf(item)), W = src.width, H = src.height;
+    const k = h ? h / H : max ? Math.min(1, max / Math.max(W, H)) : 1, c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
+    if (src.close) src.close();
+    return c;
+  }
+  // a canvas no longer looked at gives its pixels back at once, rather than when the browser next collects what is unused
+  const letGo = c => { if (c) c.width = c.height = 0; };
+  async function thumb(item) {
+    if (!item.thumb) { const c = await picture(item, { h: 168 }); item.thumb = c.toDataURL('image/jpeg', 0.82); letGo(c); }
     return item.thumb;
-  };
+  }
+  // tells the host that the pictures kept have changed (loaded, taken, deleted or painted), once those that hang in the village galleries now have their views
+  let viewsN = 0;
+  async function changed() {
+    const run = ++viewsN, hang = new Set(pickPictures(photos).map(x => x.item.w || x.item.p));
+    const made = [];
+    for (const it of hang) { if (it.view) continue;
+      try { made.push([it, await picture(it, { max: 1024 })]); } catch (e) { console.warn('A picture could not be hung:', e); }
+      if (run !== viewsN) return; }
+    for (const [it, v] of made) it.view = v;
+    for (const p of photos) for (const it of [p, ...p.works]) if (it.view && !hang.has(it)) delete it.view;
+    if (onChange) try { onChange(); } catch (e) { console.warn(e); }
+  }
 
   function card(p, w) {
     const item = w || p, b = document.createElement('button'); b.type = 'button';
@@ -346,19 +368,20 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     return { left: (W - w) / 2, top: (Hp - h) / 2, width: w, height: h }; };
   let going = false;
   // from is the element the picture lies in, or the rectangle on the screen it covers ({ left, top, width, height })
-  function goThere(p, w, from) {
+  async function goThere(p, w, from) {
     const sc = sceneOfItem(p, w); if (!sc || !goTo || going) return; going = true;
-    const item = w || p, src = item.canvas, m = p.meta || {}, a = src.width / src.height;
+    let src; try { src = await picture(w || p); } catch (e) { going = false; console.warn('The picture could not be read:', e); return; }
+    const m = p.meta || {}, a = src.width / src.height;
     const r = from.getBoundingClientRect ? from.getBoundingClientRect() : from, f = goFrame(innerWidth, innerHeight, a);
     const ov = document.createElement('div');
     ov.style.cssText = `position:fixed;inset:0;z-index:1000;background:${GO_GROUND};opacity:0;pointer-events:auto`;
-    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0);
+    const c = src;
     c.style.cssText = `position:fixed;z-index:1001;object-fit:cover;box-sizing:border-box;border:${GO_BORDER}px solid #f4efe6;box-shadow:0 6px 26px rgba(0,0,0,.55);left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
     document.body.append(ov, c);
     const px = v => v + 'px', T = 800;
     ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T, easing: 'ease-in-out', fill: 'forwards' });
     const zoom = c.animate([{}, { left: px(f.left), top: px(f.top), width: px(f.width), height: px(f.height) }], { duration: T, easing: 'cubic-bezier(.55,0,.2,1)', fill: 'forwards' });
-    const undo = () => { ov.remove(); c.remove(); going = false; };
+    const undo = () => { ov.remove(); c.remove(); letGo(c); going = false; };
     Promise.resolve(goTo(sc, { canvas: src, fov: m.fov, aspect: a, ready: zoom.finished }))
       .then(ok => { if (ok === false) undo(); else if (ok === 'here') { undo(); close(); } }, undo);
   }
@@ -394,9 +417,11 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   }
   function thumbsRun() {
     cancelAnimationFrame(thumbsRAF); pendTotal = pend.length; progress();
-    const step = () => { const t0 = performance.now();
-      while (pend.length && performance.now() - t0 < 12) { const { item, im } = pend.shift(); im.src = thumb(item); }
-      progress(); if (pend.length) thumbsRAF = requestAnimationFrame(step); };
+    const mine = pend;   // (a sheet built afresh has a list of its own, and this one is then left)
+    const step = async () => { const { item, im } = mine[0];
+      try { im.src = await thumb(item); } catch (e) { console.warn('A picture kept could not be read:', e); }
+      if (mine !== pend) return;
+      mine.shift(); progress(); if (mine.length) thumbsRAF = requestAnimationFrame(step); };
     if (pend.length) thumbsRAF = requestAnimationFrame(step);
   }
   function buildSheet() {
@@ -415,8 +440,21 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     thumbsRun();
     $(gal, '.sum').textContent = photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · ${nw} ${nw === 1 ? 'artwork' : 'artworks'} · ${hung.size} selected for exhibition (maximum ${GALLERY_SLOTS})` : '';
   }
+  // the pictures shown large, each with its canvas, for as long as they are shown; run marks the showing they belong to
+  const shown = { run: 0, L: [] };
+  function clearBig() { shown.run++; bigZoom.reset(); for (const s of shown.L) letGo(s.c); shown.L = []; big.textContent = ''; }
+  // the pictures of L are decoded and laid down together once all are there; those beneath others need not be so large
+  async function layBig(L, place) {
+    const run = ++shown.run, out = [];
+    for (let k = 0; k < L.length; k++) {
+      try { out.push({ k, c: await picture(L[k], k < L.length - 1 ? { max: 1600 } : {}) }); } catch (e) { console.warn('The picture could not be read:', e); }
+      if (run !== shown.run) { for (const s of out) letGo(s.c); return; } }
+    clearBig(); shown.L = out;
+    for (const { k, c } of out) { place && place(c, k); big.appendChild(c); }
+  }
   function showSel() {
-    bigZoom.reset(); big.textContent = ''; info.textContent = '';
+    info.textContent = '';
+    if (!sel) clearBig();
     if (!sel) big.innerHTML = photos.length ? '<span class="none">No picture selected</span>' : '';
     else {
       const item = sel.w || sel.p, m = item.meta;
@@ -424,10 +462,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       if (picked.size > 1){
         // several selected: they lie in a loose pile, each turned and shifted a little, the one last chosen on top
         const L = [...picked].filter(it => it !== item).slice(-7); L.push(item);
-        L.forEach((it, k) => { const c = it.canvas, h = (k * 2654435761 >>> 0) / 4294967296, h2 = (k * 40503 + 17) % 97 / 97, top = k === L.length - 1;
-          c.style.transform = top ? 'rotate(-1deg)' : `translate(${((h - 0.5) * 16).toFixed(1)}%, ${((h2 - 0.5) * 12).toFixed(1)}%) rotate(${((h2 - 0.5) * 16).toFixed(1)}deg)`;
-          big.appendChild(c); });
-      } else { item.canvas.style.transform = ''; big.appendChild(item.canvas); }
+        layBig(L, (c, k) => { const h = (k * 2654435761 >>> 0) / 4294967296, h2 = (k * 40503 + 17) % 97 / 97, top = k === L.length - 1;
+          c.style.transform = top ? 'rotate(-1deg)' : `translate(${((h - 0.5) * 16).toFixed(1)}%, ${((h2 - 0.5) * 12).toFixed(1)}%) rotate(${((h2 - 0.5) * 16).toFixed(1)}deg)`; });
+      } else layBig([item]);
       const b = document.createElement('b'); b.textContent = sel.w ? styleName(sel.w.style) : `Photo ${sel.p.n}`;
       const rest = sel.w ? `${m.width} × ${m.height} · Photo ${sel.p.n}`
         : `${m.width} × ${m.height}` + (m.on ? ` · ${Math.round(m.focalLength)} mm · ${fmtF(m.fNumber)} · ${fmtDist(m.focusDistance)} · ${fmtEV(m.ev)}` : '');
@@ -471,17 +508,19 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   /* A picture's PNG. A Blob read back from IndexedDB is backed by a file of the browser's, which Safari removes when the
      record is written again (as it is whenever an artwork is added or removed), after which reading the Blob fails
      with NotFoundError ("The object can not be found here"). The Blob is therefore tried first, and where it cannot
-     be read the PNG is made again from the picture's canvas, which holds the same pixels, and kept in its place.
+     be read the picture's record is read again (store.again), whose Blob is a new one, and kept in its place.
      pngOf tries the first byte only; pngBytes reads the whole of it. */
   const canvasPng = c => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('The picture could not be made into a PNG image.')), 'image/png'));
-  const stale = e => console.warn('A kept picture could not be read, and is made again from its canvas:', e);
+  const stale = e => console.warn('A kept picture could not be read, and is read from the storage again:', e);
   async function pngOf(it) {
     if (it.blob) try { await it.blob.slice(0, 1).arrayBuffer(); return it.blob; } catch (e) { stale(e); }
-    return (it.blob = await canvasPng(it.canvas));
+    // a new picture's PNG is made from its canvas, which is then let go
+    if (!it.canvas) return (it.blob = await store.again(it));
+    it.blob = await canvasPng(it.canvas); delete it.canvas; return it.blob;
   }
   async function pngBytes(it) {
     if (it.blob) try { return new Uint8Array(await it.blob.arrayBuffer()); } catch (e) { stale(e); }
-    it.blob = await canvasPng(it.canvas); return new Uint8Array(await it.blob.arrayBuffer());
+    it.blob = null; return new Uint8Array(await (await pngOf(it)).arrayBuffer());
   }
 
   /* ---------- keeping the pictures: the photos and their artworks are kept in the browser's IndexedDB as PNG images,
@@ -505,38 +544,42 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       } catch (e) { console.warn('The picture could not be kept:', e); }
     }
     function del(p) { tx('readwrite', s => s.delete(idOf(p))).catch(() => {}); }
-    const toCanvas = async b => { const bm = await createImageBitmap(b), c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0); bm.close && bm.close(); return c; };
+    // the PNG of a picture, from its record as it is now
+    async function again(it) {
+      const p = photos.find(q => q === it || q.works.includes(it)), r = p && await tx('readonly', s => s.get(idOf(p)));
+      const b = r && (p === it ? r.png : (r.works || []).find(w => w.time === it.time && w.style === it.style)?.png);
+      if (!b) throw new Error('The picture is not in the storage.');
+      return b;
+    }
     async function load() {
       try {
         const recs = (await tx('readonly', s => s.getAll())) || [];
         recs.sort((a, b) => a.time - b.time);
         const keep = recs.slice(-KEEP);
-        Object.assign(loading, { on: keep.length > 0, done: 0, total: keep.reduce((k, r) => k + 1 + (r.works || []).length, 0) }); if (!gal.hidden) build();
-        const tick = () => { loading.done++; if (!gal.hidden) progress(); };
+        Object.assign(loading, { on: keep.length > 0, done: 0, total: keep.length });
         for (const r of keep) {
-          const c = await toCanvas(r.png); c.photo = r.meta; tick();
-          const works = [];
-          for (const w of r.works || []) { const wc = await toCanvas(w.png); wc.photo = w.meta; tick(); works.push({ canvas: wc, meta: w.meta, time: w.time, style: w.style, blob: w.png, show: w.show }); }
-          photos.push({ id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works, blob: r.png, show: r.show }); count = Math.max(count, r.n);
+          const works = (r.works || []).map(w => ({ meta: w.meta, time: w.time, style: w.style, blob: w.png, show: w.show }));
+          photos.push({ id: r.id, n: r.n, meta: r.meta, time: r.time, works, blob: r.png, show: r.show }); count = Math.max(count, r.n);
         }
         photos.sort((a, b) => a.time - b.time);
         loading.on = false; loading.shown = !gal.hidden; if (!gal.hidden) build();
         onLoad && onLoad(); changed();
       } catch (e) { loading.on = false; if (!gal.hidden) build(); console.warn('The pictures kept could not be read:', e); }
     }
-    return { put, del, load, toCanvas };
+    return { put, del, load, again };
   })();
   store.load();
   function open() { if (document.pointerLockElement) document.exitPointerLock(); sel = null; picked.clear(); build(); gal.hidden = false; }
   function close() {
     if (!art.hidden) return leaveArt(close);
-    gal.hidden = true; big.textContent = ''; onClose && onClose();
+    gal.hidden = true; clearBig(); onClose && onClose();
   }
-  function download(item) {
+  async function download(item) {
     if (!item) return;
     const d = new Date(item.time), p = n => String(n).padStart(2, '0');
     const name = `coast-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}${item.style ? '-' + item.style : ''}.png`;
-    item.canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
+    let b; try { b = await pngOf(item); } catch (e) { console.warn('The picture could not be read:', e); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   gal.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
@@ -567,7 +610,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     else if (a === 'restore') pickBackup();
     else if (a === 'rs-yes') restoreConfirmed();
     else if (a === 'rs-no') { rask.hidden = true; pendingRestore = null; }
-    else if (a === 'go' && sel && goTo) { const it = sel.w || sel.p; if (sceneOfItem(sel.p, sel.w)) goThere(sel.p, sel.w, big.contains(it.canvas) ? it.canvas : big); }
+    else if (a === 'go' && sel && goTo) { if (sceneOfItem(sel.p, sel.w)) goThere(sel.p, sel.w, $(big, 'canvas') || big); }
   });
 
   /* ---------- backing up and restoring: every photo and its artworks, with their details, in one zip file ----------
@@ -644,13 +687,15 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   async function restoreConfirmed() {
     const plan = pendingRestore; pendingRestore = null; rask.hidden = true; if (!plan) return;
     const blobOf = name => new Blob([plan.files.get(name)], { type: 'image/png' });
-    const work = async w => { const blob = blobOf(w.file), c = await store.toCanvas(blob); c.photo = w.meta; return { canvas: c, meta: w.meta, time: w.time, style: w.style, blob, show: w.show }; };
+    // (each is decoded once, so that a damaged backup is refused rather than kept)
+    const sound = async blob => { (await createImageBitmap(blob)).close(); return blob; };
+    const work = async w => { const blob = await sound(blobOf(w.file)); return { meta: w.meta, time: w.time, style: w.style, blob, show: w.show }; };
     const touched = new Set(), added = new Set();
     let nW = 0;
     try {
       for (const { r, works } of plan.photos) {
-        const blob = blobOf(r.file), c = await store.toCanvas(blob); c.photo = r.meta;
-        const p = { id: r.id, n: r.n, canvas: c, meta: r.meta, time: r.time, works: [], blob, show: r.show };
+        const blob = await sound(blobOf(r.file));
+        const p = { id: r.id, n: r.n, meta: r.meta, time: r.time, works: [], blob, show: r.show };
         for (const w of works) p.works.push(await work(w));
         photos.push(p); touched.add(p); added.add(p); count = Math.max(count, r.n || 0);
       }
@@ -684,7 +729,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   document.body.append(gal, art);
   const stage = $(art, '.stage canvas'), g2 = stage.getContext('2d'), form = $(art, 'form'), stateEl = $(art, '.state'), ask = $(art, '.ask');
   // A: the photo, its style, the job in progress and the finished render, and whether it has been saved
-  const A = { p: null, style: null, job: null, run: 0, result: null, saved: false, after: null };
+  // src: the photo at its full size, for as long as the Art Studio is open
+  const A = { p: null, src: null, style: null, job: null, run: 0, result: null, saved: false, after: null };
 
   function setState(text, frac, done) {
     $(stateEl, '.st').textContent = text; $(stateEl, '.bar i').style.width = (frac == null ? 0 : Math.round(frac * 100)) + '%';
@@ -704,7 +750,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   new ResizeObserver(() => { if (!art.hidden) fitStage(); }).observe($(art, '.stage'));
   const stageZoom = zoomPan($(art, '.stage'), () => stage);
   const sizeStage = (w, h) => { if (stage.width !== w || stage.height !== h) { stage.width = w; stage.height = h; fitStage(); } };
-  function showSource() { stageZoom.reset(); sizeStage(A.p.canvas.width, A.p.canvas.height); g2.drawImage(A.p.canvas, 0, 0); }
+  function showSource() { stageZoom.reset(); sizeStage(A.src.width, A.src.height); g2.drawImage(A.src, 0, 0); }
 
   // the settings groups shown for the chosen style: the painting time and the style's own
   const formGroups = () => ['all', A.style];
@@ -729,7 +775,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
           const sel2 = document.createElement('select'); sel2.name = name;
           for (const o of f.opts) {
             let [ov, t] = Array.isArray(o) ? o : [o, String(o)];
-            if (f.size) t = `${Math.round(A.p.canvas.width * ov)} × ${Math.round(A.p.canvas.height * ov)}`;
+            if (f.size) t = `${Math.round(A.src.width * ov)} × ${Math.round(A.src.height * ov)}`;
             const op = new Option(t, ov); if (ov === v) op.selected = true; sel2.add(op);
           }
           l.append(f.label, sel2);
@@ -749,8 +795,11 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     storeQS(); syncReset();
   });
 
-  function openArt(p) {
-    Object.assign(A, { p, style: null, result: null, saved: false });
+  let artN = 0;
+  async function openArt(p) {
+    const run = ++artN; let src; try { src = await picture(p); src.photo = p.meta; } catch (e) { console.warn('The picture could not be read:', e); return; }
+    if (run !== artN || gal.hidden) { letGo(src); return; }
+    letGo(A.src); Object.assign(A, { p, src, style: null, result: null, saved: false });
     $(art, '.src').textContent = `Photo ${p.n}`;
     for (const b of art.querySelectorAll('[data-style]')) b.setAttribute('aria-pressed', 'false');
     ask.hidden = true; art.hidden = false; buildForm(); showSource(); fitStage(); setState('', null); syncButtons();
@@ -770,7 +819,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   async function render() {
     if (!A.style) return;
     const prev = A.job; if (prev) { prev.ctl.abort(); try { await prev.done; } catch (e) { /* stopped */ } }
-    const run = ++A.run, ctl = new AbortController(), style = A.style, p = A.p;
+    const run = ++A.run, ctl = new AbortController(), style = A.style, p = A.p, src = A.src;
     A.result = null; A.saved = false;
     const job = { ctl, done: null }; A.job = job; syncButtons();
     const live = () => A.run === run && !ctl.signal.aborted;
@@ -779,7 +828,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       const { applyEffect } = await import('./effects.js');
       const dur = QS.all.duration * 1000;
       setState('Painting', 0);
-      return await applyEffect(style, p.canvas, { ...QS[style], seed: (Date.now() & 0xffff), duration: dur, signal: ctl.signal,
+      return await applyEffect(style, src, { ...QS[style], seed: (Date.now() & 0xffff), duration: dur, signal: ctl.signal,
         onFrame: (c, k) => { if (!live()) return; sizeStage(c.width, c.height);
           g2.drawImage(c, 0, 0); setState(`Painting ${Math.round(k * 100)} %`, k); } });
     })();
@@ -812,8 +861,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     shutArt(); then && then();
   }
   function shutArt() {
-    if (A.job) stopJob();
-    A.result = null; ask.hidden = true; art.hidden = true; A.after = null; build();
+    // (a render under way still reads the photo until it has wound up)
+    const src = A.src; if (A.job) stopJob().then(() => letGo(src)); else letGo(src);
+    A.src = null; A.result = null; ask.hidden = true; art.hidden = true; A.after = null; build();
     sheet.querySelector('.card.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   art.addEventListener('click', e => {
     const s = e.target.closest('[data-style]'); if (s) return pickStyle(s.dataset.style);
@@ -849,6 +899,6 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     return true;
   }
 
-  return { add, open, close, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
+  return { add, open, close, picture, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
     get settings() { return QS; }, openArt: i => openArt(photos[i]), select: (i, j) => select(photos[i], j == null ? null : photos[i].works[j]) };
 }

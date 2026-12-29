@@ -551,6 +551,9 @@ const cloudTex=(()=>{ const N=CLOUD_N, acc=new Float32Array(N*N), R=rng(SEED*791
   const d=new Uint8Array(N*N); for (let i=0;i<N*N;i++){ const b=Math.round(clamp(acc[i],0,1)*255); d[i]=b; CLOUD_HIST[b]+=1/(N*N); }
   const T=new THREE.DataTexture(d,N,N,THREE.RedFormat,THREE.UnsignedByteType);
   T.wrapS=T.wrapT=THREE.RepeatWrapping; T.magFilter=THREE.LinearFilter; T.minFilter=THREE.LinearMipmapLinearFilter; T.generateMipmaps=true; T.needsUpdate=true;
+  // three.js clones the uniforms that every lit material shares, and a cloned texture is sent to the graphics card again,
+  // which stopped the frame whenever a material was first drawn; all of them are given this one
+  T.clone=()=>T;
   return T; })();
 const cloudTU={value:cloudTex};
 // the share of the sky covered at a cover c, where a pixel spans many clouds
@@ -8248,7 +8251,7 @@ const canvas=document.getElementById('scene');
    resolution that follows the frame rate (MOBILE_PR, from 0.75 to 1.5 pixels
    to the point), so that its GPU keeps up at 60 frames a second. */
 const MOBILE=matchMedia('(pointer: coarse)').matches || /[?&]touch\b/.test(location.search);
-const renderer=new THREE.WebGLRenderer({canvas,antialias:!MOBILE,stencil:true,powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({canvas,antialias:false,stencil:true,powerPreference:'high-performance'});
 const MOBILE_PR_MAX=Math.min(window.devicePixelRatio,1.5); let MOBILE_PR=Math.min(1.25,MOBILE_PR_MAX);
 renderer.setPixelRatio(MOBILE?MOBILE_PR:Math.min(window.devicePixelRatio,2));
 renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -8622,8 +8625,9 @@ function orbitalSky(){
 // horizontal at the eye; the stars, the aurora and the haze at the foot of the sky are measured from it, so that from
 // high ground they come down to the horizon rather than stopping short of it. Set by the sky before it is drawn)
 const starU={uStarTex:{value:new THREE.Texture()},uStarK:{value:2.4},uSkyDip:{value:0}};
-new THREE.TextureLoader().load(MOBILE?'sky/stars-4k.jpg':'sky/stars-8k.jpg',t=>{ t.colorSpace=THREE.SRGBColorSpace; t.wrapS=THREE.RepeatWrapping;
-  t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy()); starU.uStarTex.value=t; });
+// (the world is not shown until the picture is on the graphics card, since sending it takes a good part of a tenth of a second)
+const starsReady=new Promise(done=>new THREE.TextureLoader().load(MOBILE?'sky/stars-4k.jpg':'sky/stars-8k.jpg',t=>{ t.colorSpace=THREE.SRGBColorSpace; t.wrapS=THREE.RepeatWrapping;
+  t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy()); starU.uStarTex.value=t; done(t); },undefined,()=>done(null)));
 const STARS_GLSL=`
     uniform sampler2D uStarTex; uniform float uStarK, uSkyDip;
     vec3 starsAt(vec3 e, float bias){
@@ -14034,8 +14038,10 @@ ${GLSL} uniform float uPx; attribute vec2 aPar; varying float vA;
     scene.traverse(o=>{ const m=o.material; if (!m) return; const ms=Array.isArray(m)?m:[m]; let n=false; for (const x of ms) if (!warmed.has(x)){ warmed.add(x); n=true; } if (n) fresh.push(o); });
     if (fresh.length){ const rt0=r.getRenderTarget(); r.setRenderTarget(sceneRT); try { r.compile(few,camera,scene); } finally { r.setRenderTarget(rt0); } }
     fresh.length=0; return performance.now()-t; }
+  // the targets, each as large as the canvas or nearly, are let go while the eye is out of the water; render sizes them again
+  function release(){ for (const T of [sceneRT,splitRT,rayRT,underRT]) if (T.width>1) T.setSize(1,1); }
   function dispose(){ sceneRT.dispose(); splitRT.dispose(); rayRT.dispose(); underRT.dispose(); mixMat.dispose(); rayMat.dispose(); compMat.dispose(); surfMat.dispose(); partMat.dispose(); disc.dispose(); pg.dispose(); tri.dispose(); surf.removeFromParent(); parts.removeFromParent(); }
-  return {update,render,prewarm,warm,splash,splashTick,isUnder,get lens(){ return st.lens; },get wet(){ return st.lens==='under'?1:st.lens==='above'?0:st.wet; },setOptions,dispose,glsl:GLSL,uniforms:U,surface:surf,particles:parts,options:O,passes:{rayMat,compMat,sceneRT,rayRT},get under(){ return st.under; }};
+  return {update,render,prewarm,release,warm,splash,splashTick,isUnder,get lens(){ return st.lens; },get wet(){ return st.lens==='under'?1:st.lens==='above'?0:st.wet; },setOptions,dispose,glsl:GLSL,uniforms:U,surface:surf,particles:parts,options:O,passes:{rayMat,compMat,sceneRT,rayRT},get under(){ return st.under; }};
 }
 /* ================= end of underwater ================= */
 
@@ -18244,7 +18250,7 @@ function galleryTexture(img){ let t=galTex.get(img); if (t) return t;
   c.width=Math.max(1,Math.round((img.width||1)*k)); c.height=Math.max(1,Math.round((img.height||1)*k)); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
   t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; galTex.set(img,t); return t; }
 // the pictures a gallery hangs, best first: the paintings kept, newest first, or the photographs where there are none
-function galleryPictures(){ let ph=[]; try{ ph=PHOTO.api.gallery; }catch(_){ return []; } return pickPictures(ph); }
+function galleryPictures(){ let ph=[]; try{ ph=PHOTO.api.gallery; }catch(_){ return []; } return pickPictures(ph).filter(p=>p.image); }   // (those whose view has been made)
 /* The fittings of a church, besides its pews, font, lectern, lamps, altar and cross: a moulded cornice round the nave
    under the roof; pilasters with capitals and a keystone framing the apse arch; the fourteen Stations of the Cross,
    seven along each side wall in gilt frames; on the altar a frontal with a gold border and
@@ -18470,11 +18476,25 @@ const SOUND_DEF={
   ferry_horn:{g:1,ref:35}, ferry_gangway:{g:0.8,ref:5}, ferry_gate:{g:0.6,ref:3}, ferry_fender:{g:0.7,ref:4},
   bow_wave:{g:0.8}, splash:{g:0.9}, whale_breach:{g:1,ref:30}, whale_song:{g:0.9,ref:30}, sail_flap:{g:0.5}, sail_wind:{g:0.8}, sail_over:{g:0.8}, gybe_bang:{g:0.9}, hull_knock:{g:0.8},
 };
-const SND={asked:{}, ready:false, buf:{}, last:{}, master:null, rev:null, revOut:null, bus:{}, cut:{}, gmul:{}, send:{}, voices:[], t:{}};
+const SND={asked:{}, ready:false, buf:{}, src:{}, sweep:0, last:{}, master:null, rev:null, revOut:null, bus:{}, cut:{}, gmul:{}, send:{}, voices:[], t:{}};
 // sounds without recordings of their own borrow those of a like sound until they have them
 const SOUND_ALIAS={goods_run:'train_run',goods_idle:'train_idle',goods_start:'train_start',goods_stop:'train_stop',goods_horn:'train_horn',goods_buffer:'rail_joint'};
-function sndBuf(id){ let L=SND.buf[id]; if ((!L||!L.length) && SOUND_ALIAS[id]) L=SND.buf[SOUND_ALIAS[id]]; if (!L||!L.length) return null; if (L.length===1) return L[0];
-  let i; do i=Math.floor(Math.random()*L.length); while (i===SND.last[id] && L.length>1); SND.last[id]=i; return L[i]; }
+/* A second of sound decoded takes 384 KB, some twenty times what it takes as a file, and all of them together 200 MB. The files
+   are therefore kept as they are (SND.src, by identifier) and decoded when they are first to be heard; what has not been
+   heard for a minute is let go again (sndSweep), except for the short ones, which are decoded at the start and kept so
+   that a shutter or a splash is heard at once. */
+const SND_SHORT=1e5, SND_KEEP=60;
+const sndFiles=id=>{ let L=SND.buf[id]; if (L&&L.length) return L; L=SND.src[id]; if (!L||!L.length) L=SND.src[SOUND_ALIAS[id]]; return L&&L.length?L:null; };
+// one of the recordings of a sound, a different one each time where there are several: {buf, bytes, used}, with buf null
+// until it is decoded; or null where the sound has none
+function sndTake(id){ const L=sndFiles(id); if (!L) return null; if (L.length===1) return L[0];
+  let i; do i=Math.floor(Math.random()*L.length); while (i===SND.last[id]); SND.last[id]=i; return L[i]; }
+function sndDecode(e){ e.used=audioCtx.currentTime; if (e.buf || e.dead) return Promise.resolve(e.buf);
+  // (decoding takes the bytes it is given for itself, so it is given a copy)
+  return e.busy||(e.busy=audioCtx.decodeAudioData(e.bytes.slice(0)).then(b=>{ e.used=audioCtx.currentTime; return e.buf=b; },err=>{ e.dead=true; console.warn('Sound file unavailable:',e.f,err); return null; }).finally(()=>{ e.busy=null; })); }
+function sndSweep(dt){ if ((SND.sweep-=dt)>0) return; SND.sweep=5; const t=audioCtx.currentTime;
+  for (const v of SND.voices) if (v.src) v.e.used=t;
+  for (const L of Object.values(SND.src)) for (const e of L) if (e.buf && e.bytes.byteLength>SND_SHORT && t-e.used>SND_KEEP) e.buf=null; }
 // a tunnel's reverberation: a few early slaps off the lining, then a dense tail whose highs die away first
 function tunnelIR(ctx){
   const sr=ctx.sampleRate, len=Math.floor(sr*2.8), b=ctx.createBuffer(2,len,sr);
@@ -18496,8 +18516,10 @@ async function startAudio(){
       const b=ctx.createGain(); b.connect(f); SND.bus[g]={in:b,lp:f}; }
     SND.rev=ctx.createConvolver(); SND.rev.buffer=tunnelIR(ctx); SND.revOut=ctx.createGain(); SND.revOut.gain.value=0; SND.rev.connect(SND.revOut); SND.revOut.connect(SND.master);
     let man={}; try{ const r=await fetch('sounds.json',{cache:'no-cache'}); if (r.ok) man=await r.json(); }catch(_){}
+    const got={};   // (a file named by several sounds is held once)
     await Promise.all(Object.entries(man).map(async([id,v])=>{ const files=(Array.isArray(v)?v:[v]).filter(Boolean);
-      SND.buf[id]=(await Promise.all(files.map(async f=>{ try{ return await ctx.decodeAudioData(await (await fetch(f)).arrayBuffer()); }catch(err){ console.warn('Sound file unavailable:',f); return null; } }))).filter(Boolean); }));
+      SND.src[id]=(await Promise.all(files.map(f=>got[f]||(got[f]=(async()=>{ try{ const r=await fetch(f); if (!r.ok) throw r.status; const e={f,bytes:await r.arrayBuffer(),buf:null,busy:null,used:0}; if (e.bytes.byteLength<=SND_SHORT) await sndDecode(e); return e; }
+        catch(err){ console.warn('Sound file unavailable:',f); return null; } })())))).filter(e=>e&&!e.dead); }));
     synthSailSounds(ctx);
     SND.ready=true;
   }catch(err){ console.warn('Sound unavailable:',err); }
@@ -18525,16 +18547,20 @@ function sndParam(p,v,tc=0.05){ p.setTargetAtTime(v,audioCtx.currentTime,tc); }
 const airCut=d=>Math.max(1800,20000*Math.exp(-d/220));
 function mkPanner(ref){ const p=audioCtx.createPanner(); p.panningModel='HRTF'; p.distanceModel='inverse'; p.refDistance=ref||5; p.rolloffFactor=1; p.maxDistance=1e5; return p; }
 // a looping sound; positioned when pos is true. Its level and pitch are set every frame through sndVoice()
+// (its recording is decoded and set going when it is first to be heard, and stopped when it has been silent for a while)
 function mkVoice(id,group,pos){
-  const buf=sndBuf(id); if (!buf) return null;
-  const ctx=audioCtx, src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+  const e=sndTake(id); if (!e) return null;
+  const ctx=audioCtx;
   const g=ctx.createGain(); g.gain.value=0; const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=20000; lp.Q.value=0.5;
-  src.connect(g); g.connect(lp); let out=lp, pan=null;
+  g.connect(lp); let out=lp, pan=null;
   if (pos){ pan=mkPanner(SOUND_DEF[id]&&SOUND_DEF[id].ref); lp.connect(pan); out=pan; }
   out.connect(SND.bus[group].in); const send=ctx.createGain(); send.gain.value=0; out.connect(send); send.connect(SND.rev);
-  src.start(0,Math.random()*buf.duration);
-  const v={id,group,src,g,lp,pan,send,x:0,y:0,z:0,d:null,vr:0,placed:false}; SND.voices.push(v); return v;
+  const v={id,group,e,src:null,quiet:0,g,lp,pan,send,x:0,y:0,z:0,d:null,vr:0,placed:false}; SND.voices.push(v); return v;
 }
+function voiceRun(v,dt,on){
+  if (on){ v.quiet=0; if (v.src) return; if (!v.e.buf){ sndDecode(v.e); return; }
+    const src=v.src=audioCtx.createBufferSource(); src.buffer=v.e.buf; src.loop=true; src.connect(v.g); src.start(0,Math.random()*v.e.buf.duration); }
+  else if (v.src && (v.quiet+=dt)>10){ v.src.stop(); v.src.disconnect(); v.src=null; } }
 // level: 0..1 times the sound's own level; rate: playback rate before Doppler; occl: extra muffling (0..1)
 function sndVoice(v,dt,level,x,y,z,rate=1,occl=0){
   if (!v) return;
@@ -18549,7 +18575,7 @@ function sndVoice(v,dt,level,x,y,z,rate=1,occl=0){
     // no point keeping a sound running that is far beyond hearing
     if ((def.ref||5)/Math.max(d,1)*gain<0.0005) gain=0; }
   if (occl>0){ gain*=1-0.75*occl; cut=Math.min(cut,lerp(20000,500,occl)); }
-  sndParam(v.g.gain,gain,v.gtc||0.1); sndParam(v.lp.frequency,cut,0.1); sndParam(v.src.playbackRate,rate,0.08); sndParam(v.send.gain,SND.send[grp]*(gain>0?1:0),0.1);
+  sndParam(v.g.gain,gain,v.gtc||0.1); sndParam(v.lp.frequency,cut,0.1); voiceRun(v,dt,gain>0.0005); if (v.src) sndParam(v.src.playbackRate,rate,0.08); sndParam(v.send.gain,SND.send[grp]*(gain>0?1:0),0.1);
 }
 // a one-off sound, positioned at (x,y,z) unless pos is null; vel gives the source's velocity for its Doppler shift
 // the ferry's horn, its echo from the hills the recording's own, raised after the blast (testbench/horn-echoes.html); it carries some
@@ -18561,8 +18587,13 @@ function hornWithEchoes(pos,opts={}){
   sndPlay('ferry_horn','ferry',pos,{...opts,gain:(opts.gain??1)*far});
 }
 function sndPlay(id,group,pos,{gain=1,rate=1,vel=null,delay=0,occl=0}={}){
-  if (!SND.ready) return; SND.asked[id]=(SND.asked[id]||0)+1; const buf=sndBuf(id); if (!buf) return;
-  const ctx=audioCtx, def=SOUND_DEF[id]||{}, src=ctx.createBufferSource(); src.buffer=buf;
+  if (!SND.ready) return; SND.asked[id]=(SND.asked[id]||0)+1; const e=sndTake(id); if (!e) return;
+  const ctx=audioCtx, def=SOUND_DEF[id]||{};
+  // (too far off to be heard: not worth decoding)
+  if (pos && (def.ref||5)/Math.max(Math.hypot(pos[0]-_sl.x,pos[1]-_sl.y,pos[2]-_sl.z),1)*gain*(def.g??1)*SND.gmul[group]<0.0005) return;
+  const t0=ctx.currentTime; e.used=t0;
+  const go=()=>{ if (!e.buf || ctx.currentTime-t0>1) return;
+  const src=ctx.createBufferSource(); src.buffer=e.buf;
   const g=ctx.createGain(), lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.Q.value=0.5;
   let cut=20000, gg=gain*(def.g??1)*SND.gmul[group];
   src.connect(g); g.connect(lp); let out=lp;
@@ -18573,7 +18604,8 @@ function sndPlay(id,group,pos,{gain=1,rate=1,vel=null,delay=0,occl=0}={}){
   if (occl>0){ gg*=1-0.75*occl; cut=Math.min(cut,lerp(20000,500,occl)); }
   g.gain.value=gg; lp.frequency.value=cut; src.playbackRate.value=rate;
   out.connect(SND.bus[group].in); if (SND.send[group]>0){ const s=ctx.createGain(); s.gain.value=SND.send[group]; out.connect(s); s.connect(SND.rev); }
-  src.start(ctx.currentTime+delay);
+  src.start(Math.max(ctx.currentTime,t0+delay)); };
+  if (e.buf) go(); else sndDecode(e).then(go);
 }
 
 /* where the player stands decides the footstep: paving and structures, sand, grass or bare soil */
@@ -18634,6 +18666,7 @@ const SNDS={prevX:null,prevZ:null,grounded:true,vy:0,hour:null,scan:0,trainWait:
 const _bv=new THREE.Vector3();
 
 function sndUpdate(dt){
+  if (SND.ready) sndSweep(dt);
   // the island falls silent while the gallery or the Art Studio covers it, and is heard again when they close
   { const G=PHOTO.api.studio, h=!!(G && (G.isOpen || G.artOpen));
     if (h!==!!SND.hushed){ SND.hushed=h; if (SND.master) SND.master.gain.setTargetAtTime(muted||h?0:1,audioCtx.currentTime,0.12); } }
@@ -18670,7 +18703,7 @@ function sndUpdate(dt){
   SNDS.scan-=dt; if (SNDS.scan<=0){ SNDS.scan=0.1; shoreScan(); }
   const atSea=mode==='ferry'||heightAt(player.x,player.z)<tideY-0.5, inland=atSea?0:clamp((shore.dist-25)/90,0,1);
   if (!SNDS.tr || (SNDS.trT=(SNDS.trT??0)-dt)<=0){ SNDS.trT=0.5; SNDS.tr=nearTrees(30); SNDS.src=nearSources(3); SNDS.boats=nearBoats(70); }
-  sndVoice(sv('day','amb_day','world',false),dt,easeTo('day',day*(SND.buf.amb_dawn&&SND.buf.amb_dawn.length?1-0.5*dawn:1),dt),0,0,0);
+  sndVoice(sv('day','amb_day','world',false),dt,easeTo('day',day*(sndFiles('amb_dawn')?1-0.5*dawn:1),dt),0,0,0);
   // at night on an island, or deep inland (from 250 m to 450 m in from the coast), a quieter night without the sea
   // takes the place of the night by the coast
   const sdN=seaDist(player.x,player.z), quietN=atSea?0:sdN<-150?1:smooth((sdN-250)/200);
@@ -18795,16 +18828,16 @@ function sndGoods(dt){
    luffs, the boom slamming across in a gybe and the hull touching ground, which have no recordings and are made
    here (synthSailSounds) unless sounds.json names files for them */
 function synthSailSounds(ctx){
-  const sr=ctx.sampleRate, mk=(sec,f)=>{ const b=ctx.createBuffer(1,Math.floor(sr*sec),sr), d=b.getChannelData(0); f(d,sr); let pk=0; for (const v of d) pk=Math.max(pk,Math.abs(v)); for (let i=0;i<d.length;i++) d[i]*=0.8/(pk||1); return [b]; };
+  const sr=ctx.sampleRate, mk=(sec,f)=>{ const b=ctx.createBuffer(1,Math.floor(sr*sec),sr), d=b.getChannelData(0); f(d,sr); let pk=0; for (const v of d) pk=Math.max(pk,Math.abs(v)); for (let i=0;i<d.length;i++) d[i]*=0.8/(pk||1); return [{buf:b,used:0}]; };
   // flapping: rustling noise beaten in irregular pulses about six times a second, as a loop of two seconds
-  if (!SND.buf.sail_flap||!SND.buf.sail_flap.length) SND.buf.sail_flap=mk(2,(d,sr)=>{ let lp=0, bp=0; const N=d.length;
+  if (!sndFiles('sail_flap')) SND.buf.sail_flap=mk(2,(d,sr)=>{ let lp=0, bp=0; const N=d.length;
     for (let i=0;i<N;i++){ const t=i/sr, w=Math.sin(2*Math.PI*6*t+0.6*Math.sin(2*Math.PI*1*t)), env=Math.pow(Math.max(0,w),3)+0.15;
       const n=Math.random()*2-1; lp+=(n-lp)*0.35; bp+=(lp-bp)*0.08; d[i]=(lp-bp)*env*Math.min(1,i/400,(N-i)/400); } });
   // the boom slamming across: a sharp crack over a deep thud
-  if (!SND.buf.gybe_bang||!SND.buf.gybe_bang.length) SND.buf.gybe_bang=mk(0.6,(d,sr)=>{ let lp=0;
+  if (!sndFiles('gybe_bang')) SND.buf.gybe_bang=mk(0.6,(d,sr)=>{ let lp=0;
     for (let i=0;i<d.length;i++){ const t=i/sr, n=Math.random()*2-1; lp+=(n-lp)*0.25; d[i]=lp*Math.exp(-t*28)*1.2+Math.sin(2*Math.PI*(95-60*t)*t)*Math.exp(-t*9)*0.9; } });
   // the hull touching the bottom or a wall: a dull knock
-  if (!SND.buf.hull_knock||!SND.buf.hull_knock.length) SND.buf.hull_knock=mk(0.45,(d,sr)=>{ let lp=0;
+  if (!sndFiles('hull_knock')) SND.buf.hull_knock=mk(0.45,(d,sr)=>{ let lp=0;
     for (let i=0;i<d.length;i++){ const t=i/sr, n=Math.random()*2-1; lp+=(n-lp)*0.06; d[i]=lp*Math.exp(-t*14)*2+Math.sin(2*Math.PI*70*t)*Math.exp(-t*16)*0.8; } });
 }
 function sndDinghy(dt){
@@ -20987,8 +21020,9 @@ const postMat=new THREE.ShaderMaterial({uniforms:postU,depthTest:false,depthWrit
 // the same blur for a picture already tone-mapped and encoded as the canvas is (the frame the water draws)
 const postMatEnc=new THREE.ShaderMaterial({uniforms:postU,depthTest:false,depthWrite:false,vertexShader:postMat.vertexShader,
   fragmentShader:postMat.fragmentShader.replace('#include <tonemapping_fragment>','').replace('#include <colorspace_fragment>','')});
-// the water's frame, drawn into a target that three.js treats as it treats the canvas
-const rtDive=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true}); rtDive.isXRRenderTarget=true; rtDive.texture.colorSpace=THREE.SRGBColorSpace; rtDive.texture.internalFormat='RGBA8';
+// a picture already encoded for the screen, put on the canvas as it is
+const copyMat=new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null}},depthTest:false,depthWrite:false,toneMapped:false,vertexShader:postMat.vertexShader,
+  fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor=vec4(texture2D(tDiffuse,vUv).rgb,1.0); }`});
 const postScene=new THREE.Scene(), postCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const postQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat); postScene.add(postQuad);
 
@@ -21304,12 +21338,13 @@ function diveRender(){
   if (window.__diveNoSplit){   // for tests: the plain frame above the water, to compare with the split's upper half
     const u=UW.uniforms.uUnderOn.value; UW.uniforms.uUnderOn.value=0; try { renderMain(); } finally { UW.uniforms.uUnderOn.value=u; } return true; }
   let out=null;
-  if (tiltShift){ renderer.getDrawingBufferSize(_sz); out=rtDive; if (out.width!==_sz.x||out.height!==_sz.y) out.setSize(_sz.x,_sz.y); }
+  // (the water's frame goes to the antialiased target too, and from there to the canvas; on a phone, only for tilt-shift)
+  if (tiltShift || !MOBILE){ renderer.getDrawingBufferSize(_sz); out=AO.scene; if (out.width!==_sz.x||out.height!==_sz.y) out.setSize(_sz.x,_sz.y); }
   let done=false;
   if (UW.lens!=='under') done=UW.render(renderer,scene,camera,diveAbove,out);
   else { const v=[farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]; farMesh.visible=farGlow.visible=outMesh.visible=sky.visible=false;
     try { done=UW.render(renderer,scene,camera,diveAbove,out); } finally { [farMesh.visible,farGlow.visible,outMesh.visible,sky.visible]=v; } }
-  if (done && out){ const inf=renderer.info.render, calls=inf.calls, tris=inf.triangles; tiltPasses(out.texture,postMatEnc); inf.calls=calls; inf.triangles=tris; }
+  if (done && out){ const inf=renderer.info.render, calls=inf.calls, tris=inf.triangles; if (tiltShift) tiltPasses(out.texture,postMatEnc); else copyToCanvas(out); inf.calls=calls; inf.triangles=tris; }
   return done; }
 // the camera, while it is raised, draws the frame through its lens instead
 const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>glowScale(),allowed:()=>started,onShutter:()=>sndPlay('camera_shutter','held',null),quickOk:()=>!islandShown(),cameraKeyOk:()=>mode!=='swim',sceneOf:()=>sceneState(),goTo:goThere,onChange:()=>galleryChanged(),
@@ -21323,7 +21358,9 @@ const PHOTO=createPhoto({renderer,scene,camera,canvas,origin:ORIGIN,onFov:()=>gl
 function renderMain(){
   if (PHOTO.on && PHOTO.renderLens()) return;
   const tilt=tiltShift, ao=aoDue();
-  if (!tilt && !ao){ renderer.setRenderTarget(null); renderer.render(scene,camera); return; }
+  // the canvas itself is not antialiased: the scene goes there by way of a target that is, AO.scene or tilt-shift's own,
+  // so that the samples are held once. (On a phone the plain frame is drawn without antialiasing, straight to the canvas)
+  if (!tilt && !ao && MOBILE){ renderer.setRenderTarget(null); renderer.render(scene,camera); return; }
   renderer.getDrawingBufferSize(_sz);
   let src=tilt?rtScene:AO.scene;
   if (src.width!==_sz.x||src.height!==_sz.y) src.setSize(_sz.x,_sz.y);
@@ -21348,7 +21385,9 @@ function renderPost(src,tilt,ao){
     if (!AO.lit) AO.lit=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
     if (AO.lit.width!==_sz.x||AO.lit.height!==_sz.y) AO.lit.setSize(_sz.x,_sz.y);
     renderer.setRenderTarget(AO.lit); renderer.render(postScene,postCam); src=AO.lit; }
+  if (!tilt){ copyToCanvas(src); return; }
   tiltPasses(src.texture,postMat); }
+function copyToCanvas(src){ copyMat.uniforms.tDiffuse.value=src.texture; postQuad.material=copyMat; renderer.setRenderTarget(null); renderer.render(postScene,postCam); postQuad.material=postMat; }
 // the two passes of the blur, from the picture in tex to the canvas; mat is postMat, or postMatEnc for a picture
 // already encoded
 function tiltPasses(tex,mat){
@@ -21487,7 +21526,7 @@ function diveFrame(dt,wdt){
   if (!wetView() && (uwWarmT-=dt)<=0){ uwWarmT=3; uwWarmMs=UW.warm(renderer,scene,camera); }
   if (!wetView()) UW.splashTick(dt);
   // on foot the torch lights the way, in a tunnel or at night
-  if (!wetView()){ torch.intensity=torchOn && mode==='street' ? 60 : 0; if (diveOn){ diveOn=false; UW.uniforms.uUnderOn.value=0; UW.surface.visible=UW.particles.visible=false; if (seabedLife) seabedLife.update(0,{active:false}); } return; }
+  if (!wetView()){ torch.intensity=torchOn && mode==='street' ? 60 : 0; if (diveOn){ diveOn=false; UW.release(); UW.uniforms.uUnderOn.value=0; UW.surface.visible=UW.particles.visible=false; if (seabedLife) seabedLife.update(0,{active:false}); } return; }
   diveOn=true; const S=swimmer.state, L=seabedLifeNow(), sw=mode==='swim';
   // taken under by a key (6), the swimmer is simply there: the rush of bubbles belongs to jumping or diving in
   const quiet=sw && diveQuiet; if (sw && S.under) diveQuiet=false;
@@ -21502,8 +21541,8 @@ function diveFrame(dt,wdt){
   L.update(dt,{eye:_dvEye,active:true,fish:sw,paused,surge:clamp(SEA.info().hs*0.8+0.4,0,1)}); }
 // the frame above the water, into a target, for the view split at the waterline; the shadows are already drawn
 function diveAbove(target){ const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; renderer.setRenderTarget(target);
-  // (into rtDive, under tilt-shift, the fog's and the background's colours are encoded as three.js encodes them for the canvas)
-  const enc=target===rtDive, fog=scene.fog.color, bg=scene.background;
+  // (into AO.scene the fog's and the background's colours are encoded as three.js encodes them for the canvas)
+  const enc=target===AO.scene, fog=scene.fog.color, bg=scene.background;
   if (enc){ scene.fog.color=_aoFog.copy(fog).convertLinearToSRGB(); if (bg&&bg.isColor) scene.background=_aoBg.copy(bg).convertLinearToSRGB(); }
   try { renderer.render(scene,camera); } finally { if (enc){ scene.fog.color=fog; scene.background=bg; } renderer.shadowMap.autoUpdate=au; } }
 // the dive and the surfacing; made here, since they have no recordings.
@@ -21512,7 +21551,7 @@ let swimNoise=null;
 // the plunge of a jump into the water (dive_in), heard with the splash: the player's own sound, through the player's
 // group so that it is not silenced under the water as the world is, but through a low-pass filter of its own that
 // closes as the ears go under (SNDS.wet), so that the rush of the water is heard muffled from below the surface
-function diveIn(gain){ if (!SND.ready || !audioCtx) return; const buf=sndBuf('dive_in'); if (!buf) return;
+function diveIn(gain){ if (!SND.ready || !audioCtx) return; const e=sndTake('dive_in'), buf=e&&e.buf; if (!buf) return;   // (short, and so always decoded)
   const ac=audioCtx, src=ac.createBufferSource(), g=ac.createGain(), lp=ac.createBiquadFilter();
   src.buffer=buf; lp.type='lowpass'; lp.Q.value=0.5; lp.frequency.value=20000; g.gain.value=gain*(SOUND_DEF.dive_in?.g??1);
   src.connect(lp); lp.connect(g); g.connect(SND.bus.player.in); src.start();
@@ -21530,7 +21569,46 @@ function swimSound(k,v){
 wrapHooks.push(d=>{ if (mode==='swim') swimmer.state.z+=d; }); xWrapHooks.push(d=>{ if (mode==='swim') swimmer.state.x+=d; });
 // the programs and targets of the water are made ready at the start, so that the first dive does not stall
 function divePrewarm(){ const L=seabedLifeNow(), M=[...Object.values(L.meshes),...Object.values(L.fishMeshes).map(F=>F.m)], v=M.map(m=>m.visible);
-  M.forEach(m=>m.visible=true); UW.uniforms.uUnderOn.value=1; UW.prewarm(renderer,scene,camera,diveAbove,world); UW.uniforms.uUnderOn.value=0; M.forEach((m,i)=>m.visible=v[i]); }
+  M.forEach(m=>m.visible=true); UW.uniforms.uUnderOn.value=1; UW.prewarm(renderer,scene,camera,diveAbove,world); UW.uniforms.uUnderOn.value=0; UW.release(); M.forEach((m,i)=>m.visible=v[i]); }
+
+/* Before the world is first shown, every program that play will call for is compiled behind the loading bar. A program
+   depends not only on its material but on how it is drawn: to the screen, into the sea's mirrored picture (with a clipping
+   plane) or into the shadow map; and some materials join the scene only later, as blocks fade in, tiles go far off and
+   cats and small creatures come near. One object of each material and kind, with stand-ins for those still to come, is
+   drawn once in each of these ways into targets a few pixels wide. The compiling is first set going for all of them
+   together (compile), which the driver does side by side, and waited for with the page left free. */
+const progsReady=async()=>{ const t0=performance.now(); while (performance.now()-t0<20000 && renderer.info.programs.some(p=>!p.isReady())) await new Promise(r=>setTimeout(r,30)); };
+async function worldWarm(step){
+  FAUNA.update(0);   // (the first update makes the small creatures)
+  const stand=new THREE.Group(), ch=[...chunks.values()].find(c=>c.lod===0) || chunks.values().next().value, lv=FADE_STEPS>>1;
+  if (ch){ const add=(g,m)=>{ if (!g) return; const o=new THREE.Mesh(g,m); o.castShadow=o.receiveShadow=true; o.layers.enable(REFL_L); stand.add(o); };
+    for (const inv of [false,true]){ add(ch.geo,fadeMat('B',lv,inv)); add(ch.groundGeo,fadeMat('G',lv,inv)); const L=[...chunks.values()].find(c=>c.leafGeo); if (L) add(L.leafGeo,LEAF.fade(lv,inv)); }
+    add(ch.geo,matBFar); add(ch.groundGeo,matGFar); }
+  world.add(stand);
+  for (let c=0;c<CAT_COATS.length;c++){ cats.list.push(makeCat(c)); step(0.4*(c+1)/CAT_COATS.length); await nextPaint(); }
+  scene.updateMatrixWorld();
+  // one object of each material and kind is left to be seen, wherever it stands
+  const was=[], seen=new Set(), up=new Set();
+  scene.traverse(o=>{ if (!o.material || !o.geometry) return; const m=[].concat(o.material), k=m.map(x=>x.uuid).join()+(o.isInstancedMesh?'i':'')+(o.isSkinnedMesh?'s':'')+(o.instanceColor?'c':'')+(o.castShadow?'h':'')+(o.customDepthMaterial?o.customDepthMaterial.uuid:'')+Object.keys(o.geometry.attributes).join();
+    if (m.every(x=>x.visible) && !seen.has(k)){ seen.add(k); for (let p=o;p;p=p.parent) up.add(p); } });
+  scene.traverse(o=>{ if (o.isLight || o.isCamera) return; was.push([o,o.visible,o.frustumCulled]); o.frustumCulled=false; o.visible=up.has(o); });
+  const cam=camera.clone(); cam.layers.enableAll();
+  const sm=renderer.shadowMap, au=sm.autoUpdate, nu=sm.needsUpdate, cps=renderer.clippingPlanes, bg=scene.background, plane=[new THREE.Plane(new THREE.Vector3(0,1,0),0)], none=new THREE.Scene();
+  const size=(T,w,h)=>{ const r=[T.width,T.height]; T.setSize(w,h); return r; }, a0=size(AO.scene,8,8), r0=size(seaRefl.rt,8,8);
+  try {
+    // (an empty scene drawn first sets the number of clipping planes for which compile then compiles)
+    for (const [T,pl] of [[AO.scene,cps],[seaRefl.rt,plane]]){ scene.background=T===AO.scene?bg:null; renderer.clippingPlanes=pl; renderer.setRenderTarget(T); renderer.render(none,cam); renderer.compile(scene,cam); step(T===AO.scene?0.45:0.5); await nextPaint(); }
+    await progsReady(); step(0.8); await nextPaint();
+    sm.autoUpdate=false;
+    for (const [T,pl,sh] of [[AO.scene,cps,true],[seaRefl.rt,plane,false]]){ scene.background=T===AO.scene?bg:null; sm.needsUpdate=sh; renderer.clippingPlanes=pl; renderer.setRenderTarget(T); renderer.render(scene,cam); step(sh?0.95:1); await nextPaint(); }
+  } finally {
+    // (the empty scene once more, so that what is compiled next is compiled without the clipping plane)
+    renderer.clippingPlanes=cps; renderer.setRenderTarget(AO.scene); renderer.render(none,cam); renderer.setRenderTarget(null); scene.background=bg; sm.autoUpdate=au; sm.needsUpdate=true;
+    for (const [o,v,f] of was){ o.visible=v; o.frustumCulled=f; } AO.scene.setSize(...a0); seaRefl.rt.setSize(...r0); }
+  // and for the water's own passes, with the stand-ins still in the scene
+  try { divePrewarm(); } catch(err){ console.warn('The water could not be prepared:',err); }
+  world.remove(stand);
+}
 
 /* ================= main loop ================= */
 function glowScale(){ glowU.uScale.value=renderer.getPixelRatio()*innerHeight/(2*Math.tan(camera.fov*Math.PI/360)); }
@@ -23162,10 +23240,16 @@ requestAnimationFrame(()=>setTimeout(async ()=>{
   // the water's programs are compiled by drawing it once, from wherever the camera stands before the first frame: the
   // canvas is hidden until the first frame has replaced that drawing
   canvas.style.visibility='hidden';
-  try { divePrewarm(); } catch(err){ console.warn('The water could not be prepared:',err); }
+  await Promise.race([starsReady.then(t=>{ if (t) renderer.initTexture(t); }),new Promise(r=>setTimeout(r,4000))]);
+  show(0.82,W); await nextPaint();
+  try { await worldWarm(k=>show(0.82+0.16*k,W)); } catch(err){ console.warn('The materials could not all be prepared:',err); }
   show(1,W); await nextPaint();
   if (SCENE) try{ sceneRestore(SCENE); }catch(err){ console.warn('The shared scene could not be restored:',err); }
   last=performance.now(); requestAnimationFrame(frame);
+  // the bar stays over the first frames, which are slow while the last buffers go to the graphics card, until two in a
+  // row have come quickly, though for no more than a second and a half
+  const t1=performance.now(); let tl=t1, quick=0;
+  await new Promise(done=>{ const f=()=>{ const t=performance.now(); quick=t-tl<70?quick+1:0; tl=t; if (quick>=2 || t-t1>1500) done(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ canvas.style.visibility=''; seedEl.hidden=true; const went=!!window.__goThere; goThereReveal();
     // on a desktop, a greeting naming the help key, once the world is on the screen (not on arriving by Go there)
     if (!MOBILE && !went) toast('','Welcome! Press H for help',6000); }));
@@ -23177,7 +23261,7 @@ window.__village={ glMem:()=>({...renderer.info.memory,programs:renderer.info.pr
   findHarbour(){ for (let d=0;d<12;d++) for (const sd of SIDES) for (const n of [Math.floor(player.x/HARB)+d,Math.floor(player.x/HARB)-d]){ const H=harbourInfo(sd,n); if (H) return {x:H.x,z:coastZ(sd,H.x)+sd*7,W:H.W,sd,qz:coastZ(sd,H.x+H.W/2-1)+sd*2.5}; } return null; },
   findBeach(){ for (let x=player.x; x<player.x+3000; x+=10) for (const sd of SIDES){ const z=coastZ(sd,x)+sd*5; if (heightAt(x,z)<0.6 && heightAt(x,z)>0.1 && !harbourAt(sd,x)) return {x,z,sd}; } return null; },
   ridge(x){ return {x,z:ridgeZ(x)}; },
-  sea,farMesh,scene,setTilt,setAO,AO,get aoOn(){ return aoOn; },render,audioState:()=>({ctx:audioCtx&&audioCtx.state,muted,ready:SND.ready,loaded:Object.keys(SND.buf)}),SND,SNDV,SNDS,shore,surfaceAt,startAudio,updateChunks:(x,z)=>updateChunks(x,z,1e9),disposeChunk,farPoint(gi,gj){ COVE_FAST++; try{ return farPoint(gi,gj); } finally{ COVE_FAST--; } },FS,findCitadels(n=3){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK), out=[]; for (let r=0;r<30 && out.length<n;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ if (Math.max(Math.abs(i),Math.abs(j))!==r) continue; const P=peakInfo(i0+i,j0+j); const c=P&&citadelOf(P); if (c){ citHeights(c); out.push({x:P.x,z:P.z,H:P.H,R:P.R,f:c.f,n:c.N,stairs:c.stairs.map(S=>S.length),ring:c.pts.filter((p,i)=>i%15===0).map(p=>({x:p.x,z:p.z,walk:p.walk,ux:p.ux,uz:p.uz,nx:p.nx,nz:p.nz})),stairList:c.stairs.map(S=>({top:S[0],foot:S[S.length-1],n:S.length,steps:S})),gates:c.gates.map(g=>({x:g.x,z:g.z,rot:g.rot,yR:g.yR,top:g.top,main:!!g.main,r:g.r}))}); } } return out; },citadelOf,vRoadX,hRoadZ,findPeak(){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK); for (let r=0;r<30;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const P=peakInfo(i0+i,j0+j); if (P) return P; } return null; },toggleTrain,get tsk(){ return TSK; },get camObj(){ return camera; },get skipRing(){ return skipRing; },get tunVis(){ return tunV.vis; },get tunnelK(){return tunnelK;},get chase(){return chase;},cats,railPerp,railZ,railY,railState,findStation(){ const n0=Math.floor(player.x/ST_SP); for (let k=0;k<200;k++) for (const sg of [1,-1]){ const S=stationInfo(n0+sg*k); if (S) return S; } return null; },findBridge(){ const i0=Math.round(player.x/C); for (let k=0;k<300;k++) for (const sg of [1,-1]){ const X=railCross(i0+sg*k); if (X) return X; } return null; },get view(){return VIEW;},findRail(kind){ for (let x=player.x; x<player.x+6000; x+=8){ if (railState(x)===kind) return {x,z:railZ(x),y:railY(x)}; } return null; },findCountry(kind){ for (let r=0;r<20;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const cx=Math.floor(player.x/C)+i, cz=Math.floor(player.z/C)+j; if (chunkKind(cx,cz)===kind) return {x:cx*C+C/2,z:cz*C+C/2}; } return null; },train,setHour:v=>{hour=v;}, get hour(){ return hour; }, get tide(){ return tideY; }, setTide(y){ tideForce=y; }, tidalBoats(){ const o=[]; for (const ch of chunks.values()) for (const b of ch.boats) if (b.tidal) o.push({x:b.m.position.x,y:b.m.position.y,z:b.m.position.z,rest:b.y,lift:b.lift,roll:b.m.rotation.z,rot:b.m.rotation.y}); return o; }, pontoons(){ const o=[]; for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) if (f.m.isGroup && f.m.children.length>6) o.push({x:f.m.position.x,y:f.m.position.y,z:f.m.position.z}); return o; }, lightHour(h){ hour=h; updateDaylight(); updateShadowFrame(); },
+  sea,farMesh,scene,setTilt,setAO,AO,get aoOn(){ return aoOn; },render,audioState:()=>({ctx:audioCtx&&audioCtx.state,muted,ready:SND.ready,loaded:[...Object.keys(SND.src),...Object.keys(SND.buf)]}),SND,SNDV,SNDS,shore,surfaceAt,startAudio,updateChunks:(x,z)=>updateChunks(x,z,1e9),disposeChunk,farPoint(gi,gj){ COVE_FAST++; try{ return farPoint(gi,gj); } finally{ COVE_FAST--; } },FS,findCitadels(n=3){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK), out=[]; for (let r=0;r<30 && out.length<n;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ if (Math.max(Math.abs(i),Math.abs(j))!==r) continue; const P=peakInfo(i0+i,j0+j); const c=P&&citadelOf(P); if (c){ citHeights(c); out.push({x:P.x,z:P.z,H:P.H,R:P.R,f:c.f,n:c.N,stairs:c.stairs.map(S=>S.length),ring:c.pts.filter((p,i)=>i%15===0).map(p=>({x:p.x,z:p.z,walk:p.walk,ux:p.ux,uz:p.uz,nx:p.nx,nz:p.nz})),stairList:c.stairs.map(S=>({top:S[0],foot:S[S.length-1],n:S.length,steps:S})),gates:c.gates.map(g=>({x:g.x,z:g.z,rot:g.rot,yR:g.yR,top:g.top,main:!!g.main,r:g.r}))}); } } return out; },citadelOf,vRoadX,hRoadZ,findPeak(){ const i0=Math.floor(player.x/PEAK), j0=Math.floor(player.z/PEAK); for (let r=0;r<30;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const P=peakInfo(i0+i,j0+j); if (P) return P; } return null; },toggleTrain,get tsk(){ return TSK; },get camObj(){ return camera; },get skipRing(){ return skipRing; },get tunVis(){ return tunV.vis; },get tunnelK(){return tunnelK;},get chase(){return chase;},cats,railPerp,railZ,railY,railState,findStation(){ const n0=Math.floor(player.x/ST_SP); for (let k=0;k<200;k++) for (const sg of [1,-1]){ const S=stationInfo(n0+sg*k); if (S) return S; } return null; },findBridge(){ const i0=Math.round(player.x/C); for (let k=0;k<300;k++) for (const sg of [1,-1]){ const X=railCross(i0+sg*k); if (X) return X; } return null; },get view(){return VIEW;},findRail(kind){ for (let x=player.x; x<player.x+6000; x+=8){ if (railState(x)===kind) return {x,z:railZ(x),y:railY(x)}; } return null; },findCountry(kind){ for (let r=0;r<20;r++) for (let i=-r;i<=r;i++) for (let j=-r;j<=r;j++){ const cx=Math.floor(player.x/C)+i, cz=Math.floor(player.z/C)+j; if (chunkKind(cx,cz)===kind) return {x:cx*C+C/2,z:cz*C+C/2}; } return null; },train,setHour:v=>{hour=v;}, get hour(){ return hour; }, get tide(){ return tideY; }, setTide(y){ tideForce=y; }, tidalBoats(){ const o=[]; for (const ch of chunks.values()) for (const b of ch.boats) if (b.tidal) o.push({x:b.m.position.x,y:b.m.position.y,z:b.m.position.z,rest:b.y,lift:b.lift,roll:b.m.rotation.z,rot:b.m.rotation.y}); return o; }, pontoons(){ const o=[]; for (const ch of chunks.values()) if (ch.floats) for (const f of ch.floats) if (f.m.isGroup && f.m.children.length>6) o.push({x:f.m.position.x,y:f.m.position.y,z:f.m.position.z}); return o; }, lightHour(h){ hour=h; updateDaylight(); updateShadowFrame(); },
   boatCam(){ for (const ch of chunks.values()) for (const b of ch.boats) if (b.floating) return {x:b.m.position.x,z:b.m.position.z,rot:b.m.rotation.y}; return null; },
   ferries,fwash,islandRoute,coastZ,harbourInfo,ferryLanding,ferryPortInfo,hbS,sailers,harbourAt,
   // whether a walker starting at (x0,z0,y0) can reach a point where goal(x,z) holds, under the player's own rules:

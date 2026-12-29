@@ -18,8 +18,8 @@
    pickPictures(set): the pictures a gallery shows, at most GALLERY_SLOTS: those chosen for the exhibition (show true),
    newest first, and after them, while slots remain, the paintings, newest first, or the photographs where there are no
    paintings that may be hung, leaving out any set aside (show false, as a new artwork is until it is
-   chosen); set is the gallery's list of photos ({ canvas, time, show,
-   works: [{ canvas, time, show }] }). Each is marked glow where it records the scene it was taken in, so that it can
+   chosen); set is the gallery's list of photos ({ view, time, show,
+   works: [{ view, time, show }] }; view is the picture as it hangs, a canvas, undefined until it has been made). Each is marked glow where it records the scene it was taken in, so that it can
    be gone to.
    pictureGlow(ow, oh): a faint warm glow round a frame ow by oh, on the wall behind it, for a picture marked glow.
 */
@@ -36,8 +36,8 @@ const hasScene = (p, w) => !!((w && w.meta && w.meta.scene) || (p.meta && p.meta
 export function pickPictures(photos) {
   const all = [];
   for (const p of photos) {
-    all.push({ image: p.canvas, painting: false, time: p.time, glow: hasScene(p, null), show: p.show, item: { p, w: null } });
-    for (const w of p.works || []) all.push({ image: w.canvas, painting: true, time: w.time || p.time, glow: hasScene(p, w), show: w.show, item: { p, w } });
+    all.push({ image: p.view, painting: false, time: p.time, glow: hasScene(p, null), show: p.show, item: { p, w: null } });
+    for (const w of p.works || []) all.push({ image: w.view, painting: true, time: w.time || p.time, glow: hasScene(p, w), show: w.show, item: { p, w } });
   }
   all.sort((a, b) => b.time - a.time);
   // (the paintings fill the places left where any painting may be hung, the photographs otherwise)
